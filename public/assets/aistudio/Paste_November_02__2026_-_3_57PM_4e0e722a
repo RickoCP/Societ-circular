@@ -1,0 +1,3201 @@
+Lakukan FULL SYSTEM AUDIT terhadap aplikasi TPS 3R Management System yang sudah dibuat.
+
+Tujuan audit adalah memastikan sistem benar-benar memenuhi seluruh kebutuhan produk, business flow, technical requirement, security, mobile usability, dan testing yang telah ditentukan.
+
+JANGAN hanya memeriksa apakah menu atau halaman tersedia.
+
+Sebuah fitur hanya boleh dinyatakan DONE apabila seluruh lapisan implementasinya benar-benar tersedia dan berfungsi:
+
+- UI;
+- UX;
+- database;
+- migration;
+- API/backend;
+- validation;
+- business logic;
+- authorization;
+- audit trail bila diperlukan;
+- error handling;
+- loading state;
+- empty state;
+- responsive/mobile;
+- automated test;
+- integration dengan modul terkait.
+
+Jika hanya UI yang tersedia tetapi backend belum tersedia, status harus:
+
+PARTIAL
+
+Jika belum ada:
+
+NOT IMPLEMENTED
+
+Jika ada tetapi tidak berfungsi:
+
+BROKEN
+
+Jika implementasi ada tetapi terdapat risiko serius:
+
+NEEDS IMPROVEMENT
+
+Jangan memberikan nilai DONE berdasarkan asumsi.
+
+Periksa source code, schema database, migration, API, service, test, component, routing, authorization, dan integration secara langsung.
+
+---
+
+1. OUTPUT AUDIT
+
+Buat file:
+
+"TPS3R-FULL-SYSTEM-AUDIT.md"
+
+Gunakan format:
+
+ID| Modul| Requirement| UI| Backend| DB| Auth| Test| Mobile| Status| Evidence| Gap| Action
+
+Status hanya boleh:
+
+- DONE
+- PARTIAL
+- NOT IMPLEMENTED
+- BROKEN
+- NEEDS IMPROVEMENT
+- NOT APPLICABLE
+
+Setiap status harus memiliki evidence.
+
+Evidence dapat berupa:
+
+- file path;
+- component;
+- route;
+- API endpoint;
+- database table;
+- migration;
+- service;
+- test;
+- screenshot/reference halaman jika tersedia.
+
+Contoh:
+
+"apps/web/src/app/pickups/page.tsx"
+
+"apps/api/src/modules/pickup/pickup.service.ts"
+
+"POST /api/pickups"
+
+"waste_pickup_requests"
+
+"pickup.e2e.spec.ts"
+
+Jangan mengatakan:
+
+«"Sepertinya sudah ada."»
+
+Gunakan bukti konkret dari codebase.
+
+---
+
+2. EXECUTIVE SUMMARY
+
+Di bagian awal laporan tampilkan:
+
+Overall Completion
+
+Contoh:
+
+Total requirements: 214
+
+DONE: 152
+
+PARTIAL: 31
+
+NOT IMPLEMENTED: 18
+
+BROKEN: 4
+
+NEEDS IMPROVEMENT: 9
+
+Completion Score: XX%
+
+Critical Completion Score: XX%
+
+---
+
+Kemudian berikan:
+
+Critical Blockers
+
+High Priority Gaps
+
+Medium Priority Gaps
+
+Low Priority Improvements
+
+Technical Debt
+
+Security Risk
+
+Data Integrity Risk
+
+UX Risk
+
+Operational Risk
+
+---
+
+3. AUTHENTICATION
+
+Periksa:
+
+[ ] Login tersedia.
+
+[ ] Logout tersedia.
+
+[ ] Session management benar.
+
+[ ] Unauthorized user tidak dapat mengakses dashboard.
+
+[ ] Expired session ditangani.
+
+[ ] User aktif/nonaktif didukung.
+
+[ ] Password/token tidak disimpan secara insecure.
+
+[ ] Authentication error memiliki pesan yang benar.
+
+[ ] API tidak hanya mengandalkan frontend authorization.
+
+[ ] Server-side authentication benar-benar dilakukan.
+
+---
+
+4. RBAC
+
+Pastikan minimal role:
+
+[ ] Super Admin.
+
+[ ] Admin Organisasi/Desa.
+
+[ ] Manager/Ketua TPS 3R.
+
+[ ] Koordinator Lapangan.
+
+[ ] Collector/Petugas.
+
+[ ] Operator TPS.
+
+[ ] Operator Bank Sampah.
+
+[ ] Bendahara.
+
+[ ] Warga.
+
+[ ] Mitra Usaha.
+
+Periksa:
+
+[ ] Role tersimpan di database.
+
+[ ] Permission tersedia.
+
+[ ] UI mengikuti permission.
+
+[ ] API mengikuti permission.
+
+[ ] Direct URL access tetap dilindungi.
+
+[ ] User tidak dapat menaikkan role sendiri.
+
+[ ] User dari tenant berbeda tidak dapat melihat data tenant lain.
+
+Buat RBAC matrix aktual berdasarkan implementasi.
+
+---
+
+5. MULTI-TENANCY
+
+Periksa:
+
+[ ] Tenant/Organization tersedia.
+
+[ ] TPS terkait tenant.
+
+[ ] User terkait tenant melalui membership.
+
+[ ] Household memiliki organization/tenant.
+
+[ ] Pickup memiliki tenant context.
+
+[ ] Bank Sampah memiliki tenant context.
+
+[ ] Green Point memiliki tenant context.
+
+[ ] Finance memiliki tenant context.
+
+[ ] Inventory memiliki tenant context.
+
+[ ] Complaint memiliki tenant context.
+
+[ ] Query backend selalu tenant-scoped.
+
+[ ] Tidak terjadi cross-tenant data leak.
+
+Tambahkan automated test khusus tenant isolation.
+
+---
+
+6. STRUKTUR WILAYAH
+
+Pastikan sistem mendukung:
+
+Organization
+
+→ Desa
+
+→ RW
+
+→ RT
+
+→ Household/Business.
+
+Checklist:
+
+[ ] Desa.
+
+[ ] RW.
+
+[ ] RT.
+
+[ ] Zone.
+
+[ ] Household.
+
+[ ] Business.
+
+[ ] Hierarchy relationship benar.
+
+[ ] Filtering berdasarkan wilayah.
+
+[ ] Assignment wilayah ke TPS.
+
+[ ] Assignment wilayah ke route.
+
+[ ] Geolocation rumah.
+
+[ ] Latitude.
+
+[ ] Longitude.
+
+[ ] QR household.
+
+---
+
+7. HOUSEHOLD MANAGEMENT
+
+Periksa fitur:
+
+[ ] Create household.
+
+[ ] Edit household.
+
+[ ] View household.
+
+[ ] Activate/deactivate household.
+
+[ ] Household code.
+
+[ ] QR code.
+
+[ ] Address.
+
+[ ] RT/RW.
+
+[ ] Zone.
+
+[ ] Coordinates.
+
+[ ] Service plan.
+
+[ ] Pickup schedule.
+
+[ ] Green Point.
+
+[ ] Bank Sampah balance.
+
+[ ] Waste Score.
+
+[ ] Pickup history.
+
+[ ] Complaint history.
+
+[ ] Waste history.
+
+[ ] Search household.
+
+[ ] Filter household.
+
+---
+
+8. BUSINESS / MITRA
+
+Periksa:
+
+[ ] Business customer tersedia.
+
+[ ] Business category.
+
+[ ] Volume berbeda dengan rumah.
+
+[ ] Service plan berbeda.
+
+[ ] Pickup schedule configurable.
+
+[ ] Tariff configurable.
+
+[ ] Waste history.
+
+[ ] Invoice.
+
+[ ] Bank Sampah bila berlaku.
+
+---
+
+9. MASTER DATA SAMPAH
+
+Pastikan tersedia:
+
+[ ] Waste Category.
+
+[ ] Waste Material.
+
+[ ] Organic.
+
+[ ] Recyclable.
+
+[ ] Residue.
+
+[ ] Special/B3 household waste.
+
+[ ] Unit.
+
+[ ] Material code.
+
+[ ] Active/inactive.
+
+[ ] Processing destination.
+
+[ ] Material price mapping.
+
+---
+
+10. PICKUP REQUEST WARGA
+
+Periksa end-to-end.
+
+Warga harus dapat:
+
+[ ] Klik "Sampah Siap Diambil".
+
+[ ] Pilih jenis sampah.
+
+[ ] Pilih jumlah kantong/volume.
+
+[ ] Tambahkan foto.
+
+[ ] Tambahkan catatan.
+
+[ ] Menggunakan alamat household otomatis.
+
+[ ] Request mendapat timestamp.
+
+[ ] Request mendapat status.
+
+[ ] Request muncul di dashboard petugas.
+
+[ ] Request muncul di map.
+
+[ ] Warga melihat status request.
+
+[ ] Warga dapat membatalkan request sesuai aturan.
+
+[ ] Duplicate request ditangani.
+
+---
+
+11. PICKUP LIFECYCLE
+
+Pastikan state tersedia:
+
+[ ] REPORTED.
+
+[ ] SCHEDULED.
+
+[ ] ASSIGNED.
+
+[ ] ON_ROUTE.
+
+[ ] ARRIVED.
+
+[ ] COLLECTED.
+
+[ ] DELIVERED_TO_TPS.
+
+[ ] WEIGHED.
+
+[ ] PROCESSED.
+
+Exception:
+
+[ ] FAILED_PICKUP.
+
+[ ] CANCELLED.
+
+[ ] REJECTED.
+
+[ ] RESCHEDULED.
+
+Periksa state transition.
+
+Tidak boleh memungkinkan transition ilegal.
+
+Contoh:
+
+REPORTED langsung menjadi PROCESSED tanpa tahapan yang valid.
+
+Buat automated tests untuk state machine.
+
+---
+
+12. JADWAL PICKUP
+
+Pastikan configurable.
+
+[ ] Organik harian.
+
+[ ] Anorganik mingguan.
+
+[ ] Residu configurable.
+
+[ ] Sampah khusus configurable.
+
+[ ] Per TPS.
+
+[ ] Per wilayah.
+
+[ ] Per RT/RW.
+
+[ ] Per customer type.
+
+[ ] Holiday exception.
+
+[ ] Temporary schedule override.
+
+---
+
+13. WASTE COLLECTION MAP
+
+Periksa halaman peta.
+
+Harus menampilkan household marker.
+
+Status warna:
+
+[ ] Abu-abu = tidak ada request.
+
+[ ] Biru = request baru.
+
+[ ] Hijau = sudah diambil.
+
+[ ] Kuning = 1 hari overdue.
+
+[ ] Oranye = 2 hari overdue.
+
+[ ] Merah = >=3 hari/SLA breach.
+
+[ ] Ungu = pickup gagal/perlu perhatian.
+
+Periksa marker berdasarkan data aktual, bukan mock.
+
+Klik marker harus menampilkan:
+
+[ ] Household.
+
+[ ] Alamat.
+
+[ ] RT/RW.
+
+[ ] Waste type.
+
+[ ] Request age.
+
+[ ] Collector.
+
+[ ] Route.
+
+[ ] Pickup history.
+
+[ ] Sorting quality.
+
+[ ] Complaint.
+
+[ ] Waste Score.
+
+---
+
+14. MAP FILTER
+
+Periksa filter:
+
+[ ] Waste type.
+
+[ ] Status.
+
+[ ] Request age.
+
+[ ] RT.
+
+[ ] RW.
+
+[ ] Zone.
+
+[ ] Collector.
+
+[ ] Route.
+
+[ ] TPS.
+
+[ ] Overdue only.
+
+[ ] Failed pickup.
+
+[ ] Search household.
+
+---
+
+15. MAP ADVANCED FEATURES
+
+Periksa:
+
+[ ] Marker clustering.
+
+[ ] Heatmap.
+
+[ ] Route overlay.
+
+[ ] Collector/vehicle live location.
+
+[ ] Overdue visualization.
+
+[ ] Mobile map usability.
+
+[ ] Map performance untuk ribuan household.
+
+---
+
+16. SLA
+
+Periksa:
+
+[ ] Request age dihitung otomatis.
+
+[ ] Warning >=24 jam atau sesuai config.
+
+[ ] Critical >=48 jam.
+
+[ ] SLA breach >=72 jam.
+
+[ ] SLA configurable.
+
+[ ] SLA berdasarkan waste category bila diperlukan.
+
+[ ] Dashboard overdue.
+
+[ ] Supervisor notification.
+
+[ ] Manager escalation.
+
+[ ] SLA metrics.
+
+---
+
+17. ROUTE MANAGEMENT
+
+Periksa:
+
+[ ] Create route.
+
+[ ] Auto-generate route.
+
+[ ] Manual route.
+
+[ ] Assign collector.
+
+[ ] Assign vehicle.
+
+[ ] Route stop.
+
+[ ] Stop ordering.
+
+[ ] Route progress.
+
+[ ] Route status.
+
+[ ] Route completion.
+
+[ ] Route history.
+
+[ ] Route distance.
+
+[ ] Estimated duration.
+
+---
+
+18. ROUTE OPTIMIZATION
+
+Periksa apakah sistem mempertimbangkan:
+
+[ ] Distance.
+
+[ ] Waste age.
+
+[ ] Waste category.
+
+[ ] Complaint priority.
+
+[ ] Vehicle capacity.
+
+[ ] Collector zone.
+
+[ ] Estimated volume.
+
+[ ] TPS destination.
+
+[ ] SLA.
+
+Jika hanya nearest-neighbor sederhana, tandai:
+
+NEEDS IMPROVEMENT.
+
+---
+
+19. COLLECTOR MOBILE APP
+
+Audit khusus mobile.
+
+Pastikan tersedia:
+
+[ ] Tugas Hari Ini.
+
+[ ] Route Hari Ini.
+
+[ ] Progress.
+
+[ ] Start Route.
+
+[ ] Navigate.
+
+[ ] Household detail.
+
+[ ] Waste request detail.
+
+[ ] Scan QR.
+
+[ ] Arrived.
+
+[ ] Pickup complete.
+
+[ ] Pickup failed.
+
+[ ] Sorting quality.
+
+[ ] Photo.
+
+[ ] Notes.
+
+[ ] Next stop.
+
+[ ] Complete route.
+
+---
+
+20. GPS VALIDATION
+
+Periksa:
+
+[ ] Pickup menyimpan GPS.
+
+[ ] GPS timestamp.
+
+[ ] Collector location.
+
+[ ] Geofence validation bila tersedia.
+
+[ ] Distance household vs collector.
+
+[ ] GPS permission failure ditangani.
+
+[ ] GPS unavailable memiliki fallback.
+
+---
+
+21. QR VALIDATION
+
+Periksa:
+
+[ ] QR dibuat untuk household.
+
+[ ] QR dapat discan.
+
+[ ] QR membawa household ID yang aman.
+
+[ ] QR tidak mengekspos data pribadi sensitif.
+
+[ ] Invalid QR ditangani.
+
+[ ] Duplicate scan ditangani.
+
+---
+
+22. FAILED PICKUP
+
+Pastikan reason tersedia:
+
+[ ] Sampah tidak ditemukan.
+
+[ ] Belum dikeluarkan.
+
+[ ] Tidak terpilah.
+
+[ ] Akses tertutup.
+
+[ ] Kendaraan penuh.
+
+[ ] Kendaraan rusak.
+
+[ ] Jalan tidak dapat dilalui.
+
+[ ] Kondisi berbahaya.
+
+[ ] Other.
+
+Periksa:
+
+[ ] Foto opsional/wajib configurable.
+
+[ ] Notes.
+
+[ ] Reschedule.
+
+[ ] Supervisor review.
+
+[ ] Failed pickup muncul di map.
+
+---
+
+23. SORTING QUALITY
+
+Pastikan tersedia:
+
+[ ] Sangat Baik.
+
+[ ] Baik.
+
+[ ] Ada Kontaminasi.
+
+[ ] Tidak Terpilah.
+
+Jenis kontaminasi:
+
+[ ] Plastik pada organik.
+
+[ ] Popok.
+
+[ ] Residu.
+
+[ ] Kaca.
+
+[ ] Logam.
+
+[ ] Hazardous material.
+
+Periksa:
+
+[ ] Riwayat household.
+
+[ ] Green Point terpengaruh.
+
+[ ] Waste Score terpengaruh.
+
+[ ] Edukasi warga dapat dipicu.
+
+---
+
+24. TPS DELIVERY
+
+Periksa flow:
+
+Pickup
+
+→ Route
+
+→ Delivery
+
+→ TPS.
+
+Checklist:
+
+[ ] Delivery record.
+
+[ ] TPS destination.
+
+[ ] Vehicle.
+
+[ ] Collector.
+
+[ ] Route.
+
+[ ] Arrival timestamp.
+
+[ ] Waste category.
+
+[ ] Source area.
+
+[ ] Status delivered.
+
+---
+
+25. WEIGHING
+
+Periksa:
+
+[ ] Gross weight.
+
+[ ] Tare.
+
+[ ] Net weight.
+
+[ ] Validation net weight.
+
+[ ] Scale operator.
+
+[ ] Timestamp.
+
+[ ] Waste type.
+
+[ ] Route relation.
+
+[ ] Vehicle relation.
+
+[ ] Source zone.
+
+[ ] Manual adjustment audit.
+
+Tidak boleh ada negative weight.
+
+---
+
+26. ORGANIC PROCESSING
+
+Periksa:
+
+[ ] Organic intake.
+
+[ ] Compost.
+
+[ ] Maggot.
+
+[ ] Other processing method.
+
+[ ] Processing batch.
+
+[ ] Input weight.
+
+[ ] Output weight.
+
+[ ] Reject/residue.
+
+[ ] Processing date.
+
+[ ] Operator.
+
+[ ] Batch status.
+
+[ ] Inventory output.
+
+---
+
+27. GREEN POINT
+
+Audit logic secara detail.
+
+Pastikan:
+
+[ ] Green Point Account.
+
+[ ] Green Point Transaction.
+
+[ ] Earn.
+
+[ ] Deduction.
+
+[ ] Redemption.
+
+[ ] History.
+
+[ ] Balance.
+
+Poin mempertimbangkan:
+
+[ ] Participation.
+
+[ ] Sorting consistency.
+
+[ ] Quality.
+
+[ ] Low contamination.
+
+[ ] Residue reduction.
+
+Pastikan:
+
+[ ] Tidak hanya berdasarkan berat sampah.
+
+[ ] Duplicate reward dicegah.
+
+[ ] Adjustment diaudit.
+
+---
+
+28. REWARD CATALOG
+
+Periksa:
+
+[ ] Reward master.
+
+[ ] Bibit.
+
+[ ] Kompos.
+
+[ ] Tanaman.
+
+[ ] Reward lainnya.
+
+[ ] Point cost.
+
+[ ] Stock.
+
+[ ] Redemption.
+
+[ ] Redemption history.
+
+[ ] Insufficient point validation.
+
+[ ] Inventory deduction.
+
+---
+
+29. BANK SAMPAH
+
+Periksa end-to-end:
+
+Household
+
+→ Material
+
+→ Weight
+
+→ Price
+
+→ Transaction
+
+→ Balance.
+
+Checklist:
+
+[ ] Waste Bank Account.
+
+[ ] Material weighing.
+
+[ ] Material category.
+
+[ ] Price.
+
+[ ] Net weight.
+
+[ ] Amount.
+
+[ ] Operator.
+
+[ ] Timestamp.
+
+[ ] Household.
+
+[ ] Transaction history.
+
+---
+
+30. MATERIAL PRICE
+
+Pastikan:
+
+[ ] Harga tidak di-hardcode.
+
+[ ] Effective date.
+
+[ ] Price history.
+
+[ ] Purchase price.
+
+[ ] Selling price.
+
+[ ] Unit.
+
+[ ] Material.
+
+[ ] Off-taker reference.
+
+[ ] Harga lama tetap dapat digunakan untuk transaksi historis.
+
+---
+
+31. BANK SAMPAH WALLET
+
+Periksa:
+
+[ ] Balance.
+
+[ ] Credit.
+
+[ ] Debit.
+
+[ ] Withdrawal.
+
+[ ] Adjustment.
+
+[ ] Redemption jika ada.
+
+[ ] Transaction ledger.
+
+[ ] Double spending protection.
+
+[ ] Negative balance prevention.
+
+[ ] Audit log.
+
+Saldo harus dihitung secara konsisten.
+
+---
+
+32. GREEN POINT VS BANK BALANCE
+
+Pastikan kedua sistem benar-benar terpisah.
+
+Green Point:
+
+environmental reward.
+
+Bank Sampah Balance:
+
+nilai uang.
+
+Periksa agar:
+
+[ ] Tidak menggunakan ledger yang sama tanpa pemisahan jelas.
+
+[ ] UI membedakan keduanya.
+
+[ ] API membedakan keduanya.
+
+---
+
+33. OFF-TAKER
+
+Periksa:
+
+[ ] Off-taker master.
+
+[ ] Contact.
+
+[ ] Accepted material.
+
+[ ] Purchase price.
+
+[ ] Minimum pickup.
+
+[ ] Quality requirement.
+
+[ ] Payment term.
+
+[ ] Active status.
+
+[ ] Contract/reference.
+
+---
+
+34. MATERIAL SALES
+
+Periksa flow:
+
+Inventory
+
+→ Sales Order/Transaction
+
+→ Off-taker
+
+→ Stock deduction
+
+→ Revenue.
+
+Checklist:
+
+[ ] Material.
+
+[ ] Weight.
+
+[ ] Price.
+
+[ ] Buyer.
+
+[ ] Date.
+
+[ ] Invoice/reference.
+
+[ ] Inventory deduction.
+
+[ ] Finance integration.
+
+[ ] Margin calculation.
+
+---
+
+35. INVENTORY
+
+Periksa:
+
+[ ] Inventory location.
+
+[ ] Inventory material.
+
+[ ] Stock.
+
+[ ] Stock movement.
+
+[ ] Inbound.
+
+[ ] Outbound.
+
+[ ] Adjustment.
+
+[ ] Transfer.
+
+[ ] Processing output.
+
+[ ] Sale.
+
+[ ] Residue.
+
+[ ] Stock aging.
+
+[ ] Minimum threshold.
+
+[ ] Negative stock prevented.
+
+---
+
+36. RESIDUE MANAGEMENT
+
+Periksa:
+
+[ ] Residue weighing.
+
+[ ] Temporary storage.
+
+[ ] Source.
+
+[ ] Transfer.
+
+[ ] Destination.
+
+[ ] Vehicle.
+
+[ ] Date.
+
+[ ] Disposal/final processing record.
+
+[ ] Residue Rate.
+
+[ ] Historical trend.
+
+---
+
+37. SPECIAL / B3 HOUSEHOLD WASTE
+
+Periksa:
+
+[ ] Separate category.
+
+[ ] Separate storage.
+
+[ ] Quantity.
+
+[ ] Source.
+
+[ ] Handler.
+
+[ ] Handover.
+
+[ ] Document/reference.
+
+[ ] Tidak tercampur ke workflow recycle biasa.
+
+---
+
+38. COMPLAINT
+
+Periksa:
+
+[ ] Citizen complaint form.
+
+[ ] Category.
+
+[ ] Household.
+
+[ ] Pickup relation.
+
+[ ] Route relation.
+
+[ ] Collector relation.
+
+Status:
+
+[ ] OPEN.
+
+[ ] ASSIGNED.
+
+[ ] IN_PROGRESS.
+
+[ ] RESOLVED.
+
+[ ] CLOSED.
+
+Periksa:
+
+[ ] Assignment.
+
+[ ] Notes.
+
+[ ] Timeline.
+
+[ ] Resolution.
+
+[ ] SLA.
+
+---
+
+39. AUTOMATIC ESCALATION
+
+Periksa:
+
+[ ] >24h warning.
+
+[ ] >48h supervisor alert.
+
+[ ] >72h manager escalation.
+
+[ ] Configurable.
+
+[ ] Notification generated.
+
+[ ] No duplicate spam.
+
+---
+
+40. WASTE SCORE
+
+Periksa bahwa Household Waste Score menggunakan:
+
+[ ] Sorting consistency.
+
+[ ] Organic sorting.
+
+[ ] Recyclable sorting.
+
+[ ] Low contamination.
+
+[ ] Participation.
+
+[ ] Residue reduction.
+
+Pastikan jumlah sampah besar tidak otomatis memberikan score tinggi.
+
+---
+
+41. GAMIFICATION
+
+Periksa:
+
+[ ] Bronze.
+
+[ ] Silver.
+
+[ ] Gold.
+
+[ ] Green Champion.
+
+Leaderboard:
+
+[ ] Household.
+
+[ ] RT.
+
+[ ] RW.
+
+[ ] Community.
+
+Metric:
+
+[ ] Lowest residue.
+
+[ ] Best sorting.
+
+[ ] Lowest contamination.
+
+[ ] Participation.
+
+[ ] Most improved.
+
+Pastikan leaderboard tidak memberi insentif untuk menghasilkan lebih banyak sampah.
+
+---
+
+42. RT/RW PERFORMANCE
+
+Periksa:
+
+[ ] Participation Rate.
+
+[ ] Sorting Rate.
+
+[ ] Residue Rate.
+
+[ ] Recycling Rate.
+
+[ ] Organic Recovery.
+
+[ ] Contamination Rate.
+
+[ ] Complaint.
+
+[ ] SLA.
+
+[ ] Comparison antar RT/RW.
+
+---
+
+43. VEHICLE MANAGEMENT
+
+Periksa:
+
+[ ] Vehicle master.
+
+[ ] Plate.
+
+[ ] Type.
+
+[ ] Capacity.
+
+[ ] Status.
+
+[ ] Collector/driver assignment.
+
+[ ] Route.
+
+[ ] Odometer.
+
+[ ] Fuel.
+
+[ ] Maintenance.
+
+Status:
+
+[ ] AVAILABLE.
+
+[ ] ASSIGNED.
+
+[ ] ON_ROUTE.
+
+[ ] FULL.
+
+[ ] MAINTENANCE.
+
+[ ] BROKEN.
+
+---
+
+44. VEHICLE MAINTENANCE
+
+Periksa:
+
+[ ] Schedule.
+
+[ ] Maintenance type.
+
+[ ] Odometer trigger.
+
+[ ] Date trigger.
+
+[ ] Cost.
+
+[ ] Workshop/vendor.
+
+[ ] History.
+
+[ ] Reminder.
+
+[ ] Vehicle unavailable during maintenance.
+
+---
+
+45. STAFF MANAGEMENT
+
+Periksa:
+
+[ ] Staff profile.
+
+[ ] Role.
+
+[ ] Shift.
+
+[ ] Attendance.
+
+[ ] Assignment.
+
+[ ] Workload.
+
+[ ] Performance.
+
+[ ] Complaint relation.
+
+[ ] Active/inactive.
+
+---
+
+46. STAFF PERFORMANCE
+
+Periksa:
+
+[ ] Completed pickup.
+
+[ ] SLA performance.
+
+[ ] Failed pickup.
+
+[ ] Distance.
+
+[ ] Complaint.
+
+[ ] Attendance.
+
+[ ] Workload.
+
+Pastikan scoring tidak mendorong:
+
+- overspeeding;
+- unsafe driving;
+- manipulasi completion.
+
+---
+
+47. FINANCE
+
+Periksa income:
+
+[ ] Iuran warga.
+
+[ ] Iuran bisnis.
+
+[ ] Recyclable sales.
+
+[ ] Compost sales.
+
+[ ] Maggot sales.
+
+[ ] Other products.
+
+[ ] CSR/grant.
+
+[ ] Other income.
+
+Expense:
+
+[ ] Salary.
+
+[ ] Fuel.
+
+[ ] Electricity.
+
+[ ] Maintenance.
+
+[ ] Equipment.
+
+[ ] Vehicle.
+
+[ ] Utilities.
+
+[ ] Processing.
+
+[ ] Other operational cost.
+
+---
+
+48. FINANCIAL REPORTING
+
+Periksa:
+
+[ ] Cashflow.
+
+[ ] Income.
+
+[ ] Expense.
+
+[ ] Profit/loss sederhana.
+
+[ ] Cost per kg.
+
+[ ] Revenue per kg.
+
+[ ] OPEX Coverage.
+
+[ ] Bank Sampah liability.
+
+[ ] Date filter.
+
+[ ] TPS filter.
+
+---
+
+49. IURAN
+
+Periksa:
+
+[ ] Service plan.
+
+[ ] Residential plan.
+
+[ ] Business plan.
+
+[ ] Configurable tariff.
+
+[ ] Invoice.
+
+[ ] Due date.
+
+[ ] Payment.
+
+[ ] Outstanding.
+
+[ ] Overdue.
+
+[ ] Discount.
+
+[ ] Subsidy.
+
+[ ] Payment history.
+
+---
+
+50. COMMAND CENTER
+
+Pastikan dashboard Manager menampilkan data aktual:
+
+[ ] Pickup Request.
+
+[ ] Completed.
+
+[ ] Pending.
+
+[ ] Overdue.
+
+[ ] SLA Breach.
+
+[ ] Active Collector.
+
+[ ] Active Vehicle.
+
+[ ] Organic Collected.
+
+[ ] Recyclable.
+
+[ ] Residue.
+
+[ ] Recovery Rate.
+
+[ ] Diversion Rate.
+
+[ ] Complaint.
+
+[ ] Financial summary.
+
+---
+
+51. ACTIONABLE ALERT
+
+Periksa alert seperti:
+
+[ ] Household overdue.
+
+[ ] Route terlambat.
+
+[ ] Vehicle maintenance due.
+
+[ ] Vehicle breakdown.
+
+[ ] Inventory full.
+
+[ ] PET ready to sell.
+
+[ ] Contamination meningkat.
+
+[ ] Complaint SLA breach.
+
+[ ] Abnormal waste volume.
+
+Dashboard bukan hanya angka.
+
+Harus memberikan tindakan yang disarankan.
+
+---
+
+52. KPI ENGINE
+
+Periksa perhitungan:
+
+[ ] Service Coverage.
+
+[ ] Collection Rate.
+
+[ ] On-Time Pickup.
+
+[ ] Average Pickup Time.
+
+[ ] Source Sorting Rate.
+
+[ ] Contamination Rate.
+
+[ ] Organic Recovery Rate.
+
+[ ] Recycling Rate.
+
+[ ] Recovery Rate.
+
+[ ] Residue Rate.
+
+[ ] Waste Diversion Rate.
+
+[ ] Complaint Rate.
+
+[ ] OPEX Coverage.
+
+[ ] Revenue per Kg.
+
+[ ] Cost per Kg.
+
+Untuk setiap KPI:
+
+dokumentasikan formula aktual.
+
+Pastikan denominator benar.
+
+---
+
+53. NORTH STAR METRIC
+
+Pastikan terdapat:
+
+Waste Diversion Rate
+
+Periksa:
+
+[ ] Daily.
+
+[ ] Weekly.
+
+[ ] Monthly.
+
+[ ] Yearly.
+
+[ ] TPS filter.
+
+[ ] RT/RW filter jika relevan.
+
+[ ] Trend.
+
+[ ] Formula terdokumentasi.
+
+---
+
+54. ANALYTICS
+
+Periksa chart:
+
+[ ] Waste collected.
+
+[ ] Organic.
+
+[ ] Recyclable.
+
+[ ] Residue.
+
+[ ] Diversion.
+
+[ ] Revenue.
+
+[ ] Expense.
+
+[ ] Complaint.
+
+[ ] Green Point.
+
+[ ] Bank Sampah.
+
+[ ] RT/RW comparison.
+
+[ ] Month-over-month.
+
+---
+
+55. NOTIFICATION
+
+Periksa:
+
+[ ] In-app.
+
+[ ] Push-ready.
+
+[ ] WhatsApp abstraction.
+
+[ ] Email abstraction.
+
+Trigger:
+
+[ ] Pickup collected.
+
+[ ] Pickup upcoming.
+
+[ ] Pickup overdue.
+
+[ ] Bank balance change.
+
+[ ] Green Point earned.
+
+[ ] Reward redemption.
+
+[ ] Complaint update.
+
+[ ] SLA breach.
+
+---
+
+56. NON-SMARTPHONE USERS
+
+Pastikan layanan tetap tersedia.
+
+Periksa:
+
+[ ] Scheduled default pickup.
+
+[ ] Operator can create request.
+
+[ ] Assisted registration.
+
+[ ] QR household.
+
+[ ] Manual transaction support.
+
+[ ] Tidak wajib memiliki smartphone.
+
+---
+
+57. OFFLINE COLLECTOR
+
+Periksa:
+
+[ ] Route cache.
+
+[ ] Household cache.
+
+[ ] Pickup offline.
+
+[ ] Photo metadata offline.
+
+[ ] Sync queue.
+
+[ ] Retry.
+
+[ ] Conflict handling.
+
+[ ] Offline indicator.
+
+[ ] Tidak kehilangan data saat aplikasi ditutup.
+
+---
+
+58. PWA
+
+Periksa:
+
+[ ] Manifest.
+
+[ ] Service worker.
+
+[ ] Installability.
+
+[ ] Offline support sesuai kebutuhan.
+
+[ ] App icon.
+
+[ ] Splash/startup.
+
+[ ] Mobile navigation.
+
+[ ] Network state.
+
+---
+
+59. RESPONSIVE
+
+Test minimal:
+
+[ ] 360px.
+
+[ ] 390px.
+
+[ ] 430px.
+
+[ ] 768px.
+
+[ ] Desktop.
+
+Periksa:
+
+[ ] No accidental horizontal scroll.
+
+[ ] Button tap target cukup besar.
+
+[ ] Table memiliki mobile strategy.
+
+[ ] Map usable.
+
+[ ] Form usable.
+
+[ ] Modal usable.
+
+[ ] Bottom navigation tidak menutupi content.
+
+---
+
+60. ACCESSIBILITY
+
+Periksa:
+
+[ ] Form label.
+
+[ ] Keyboard navigation.
+
+[ ] Focus state.
+
+[ ] Button accessible name.
+
+[ ] Color contrast.
+
+[ ] Status tidak hanya mengandalkan warna.
+
+[ ] Screen reader semantics dasar.
+
+---
+
+61. SEARCH
+
+Pastikan search tersedia untuk:
+
+[ ] Household.
+
+[ ] Business.
+
+[ ] Pickup.
+
+[ ] Route.
+
+[ ] Staff.
+
+[ ] Vehicle.
+
+[ ] Material.
+
+[ ] Transaction.
+
+[ ] Complaint.
+
+---
+
+62. FILTER & PAGINATION
+
+Periksa tabel besar.
+
+[ ] Server-side pagination bila diperlukan.
+
+[ ] Filter.
+
+[ ] Sorting.
+
+[ ] Search.
+
+[ ] Date range.
+
+[ ] Loading state.
+
+[ ] Empty state.
+
+[ ] Error state.
+
+---
+
+63. AUDIT LOG
+
+Periksa tindakan berikut tercatat:
+
+[ ] Role change.
+
+[ ] Price change.
+
+[ ] Balance adjustment.
+
+[ ] Green Point adjustment.
+
+[ ] Pickup change.
+
+[ ] Weight adjustment.
+
+[ ] Inventory adjustment.
+
+[ ] Finance change.
+
+[ ] User activation/deactivation.
+
+Audit log harus menyimpan:
+
+[ ] Actor.
+
+[ ] Action.
+
+[ ] Entity.
+
+[ ] Before.
+
+[ ] After.
+
+[ ] Timestamp.
+
+---
+
+64. TRACEABILITY
+
+Pastikan satu sampah dapat ditelusuri:
+
+Household
+
+→ Pickup Request
+
+→ Pickup
+
+→ Route
+
+→ Vehicle
+
+→ TPS Delivery
+
+→ Weight
+
+→ Processing Batch
+
+→ Inventory
+
+→ Sale / Product / Residue.
+
+Identifikasi di mana traceability terputus.
+
+---
+
+65. DATA INTEGRITY
+
+Audit constraints.
+
+Pastikan:
+
+[ ] Foreign key.
+
+[ ] Unique constraint.
+
+[ ] Tenant constraint.
+
+[ ] No negative weight.
+
+[ ] No negative stock.
+
+[ ] No negative point jika tidak diperbolehkan.
+
+[ ] No invalid balance.
+
+[ ] No duplicate pickup completion.
+
+[ ] No double transaction.
+
+[ ] No duplicate reward.
+
+[ ] Valid state transition.
+
+---
+
+66. IDEMPOTENCY
+
+Periksa transaksi kritikal:
+
+[ ] Pickup completion.
+
+[ ] Waste weighing.
+
+[ ] Bank Sampah credit.
+
+[ ] Green Point reward.
+
+[ ] Payment.
+
+[ ] Inventory movement.
+
+[ ] Material sales.
+
+Repeated API request tidak boleh membuat transaksi ganda.
+
+---
+
+67. CONCURRENCY
+
+Audit kondisi seperti:
+
+dua operator menimbang transaksi yang sama;
+
+dua petugas mengambil request yang sama;
+
+dua redemption dalam waktu bersamaan;
+
+dua sales mengurangi stock yang sama.
+
+Pastikan menggunakan:
+
+- transaction;
+- locking;
+- optimistic concurrency;
+- unique constraint;
+
+sesuai kebutuhan.
+
+---
+
+68. API VALIDATION
+
+Audit seluruh endpoint.
+
+Periksa:
+
+[ ] Required field.
+
+[ ] Type validation.
+
+[ ] Enum validation.
+
+[ ] Date validation.
+
+[ ] Numeric validation.
+
+[ ] Authorization.
+
+[ ] Tenant ownership.
+
+[ ] Resource ownership.
+
+[ ] Invalid ID.
+
+[ ] Not found.
+
+---
+
+69. SECURITY
+
+Periksa:
+
+[ ] No secrets committed.
+
+[ ] Environment variables.
+
+[ ] Secure authentication.
+
+[ ] RBAC.
+
+[ ] Tenant isolation.
+
+[ ] Rate limiting.
+
+[ ] Input validation.
+
+[ ] XSS protection.
+
+[ ] SQL injection protection.
+
+[ ] CSRF sesuai architecture.
+
+[ ] Secure cookie/token.
+
+[ ] Sensitive log prevention.
+
+[ ] File upload validation.
+
+[ ] Authorization on backend.
+
+---
+
+70. PRIVACY
+
+Periksa:
+
+[ ] Data warga tidak terekspos sembarangan.
+
+[ ] Collector hanya melihat data yang dibutuhkan.
+
+[ ] QR tidak membawa data sensitif secara plaintext.
+
+[ ] Export dibatasi permission.
+
+[ ] Location data dibatasi role.
+
+[ ] Audit akses sensitif bila diperlukan.
+
+---
+
+71. FILE UPLOAD
+
+Jika mendukung foto:
+
+[ ] Type validation.
+
+[ ] Size limit.
+
+[ ] Secure filename.
+
+[ ] Storage abstraction.
+
+[ ] Access control.
+
+[ ] Broken upload handling.
+
+[ ] Orphan file handling.
+
+---
+
+72. ERROR HANDLING
+
+Periksa seluruh modul memiliki:
+
+[ ] Loading.
+
+[ ] Empty.
+
+[ ] Validation error.
+
+[ ] API error.
+
+[ ] Network error.
+
+[ ] Permission denied.
+
+[ ] Not found.
+
+[ ] Retry.
+
+[ ] Offline handling jika relevan.
+
+Jangan hanya console.error.
+
+---
+
+73. OBSERVABILITY
+
+Periksa:
+
+[ ] Structured log.
+
+[ ] API error log.
+
+[ ] Health endpoint.
+
+[ ] Database health.
+
+[ ] Application metrics.
+
+[ ] Error tracking integration-ready.
+
+[ ] Correlation/request ID.
+
+---
+
+74. PERFORMANCE
+
+Audit:
+
+[ ] N+1 query.
+
+[ ] Large table query.
+
+[ ] Missing database index.
+
+[ ] Map rendering.
+
+[ ] Household query.
+
+[ ] Dashboard aggregation.
+
+[ ] Image optimization.
+
+[ ] Bundle size.
+
+[ ] Slow API.
+
+Identifikasi query yang membutuhkan index.
+
+---
+
+75. DATABASE INDEX
+
+Periksa index minimal untuk field yang sering digunakan:
+
+tenant_id
+
+organization_id
+
+tps_id
+
+household_id
+
+rt_id
+
+rw_id
+
+zone_id
+
+status
+
+created_at
+
+scheduled_at
+
+collector_id
+
+route_id
+
+vehicle_id
+
+material_id
+
+complaint status.
+
+---
+
+76. TEST COVERAGE
+
+Audit test.
+
+Minimal harus ada:
+
+[ ] Unit test.
+
+[ ] Integration test.
+
+[ ] API test.
+
+[ ] E2E test.
+
+Critical flow:
+
+[ ] Login.
+
+[ ] RBAC.
+
+[ ] Tenant isolation.
+
+[ ] Create pickup.
+
+[ ] Route assignment.
+
+[ ] Pickup complete.
+
+[ ] Failed pickup.
+
+[ ] TPS delivery.
+
+[ ] Weight.
+
+[ ] Green Point.
+
+[ ] Bank Sampah.
+
+[ ] Wallet.
+
+[ ] Inventory.
+
+[ ] Material sales.
+
+[ ] Finance.
+
+[ ] Complaint.
+
+[ ] SLA.
+
+---
+
+77. NEGATIVE TESTING
+
+Test skenario gagal:
+
+[ ] Unauthorized access.
+
+[ ] Wrong tenant.
+
+[ ] Invalid transition.
+
+[ ] Duplicate pickup.
+
+[ ] Duplicate payment.
+
+[ ] Negative weight.
+
+[ ] Negative inventory.
+
+[ ] Insufficient balance.
+
+[ ] Insufficient Green Point.
+
+[ ] Invalid QR.
+
+[ ] Missing GPS.
+
+[ ] Offline network.
+
+---
+
+78. E2E BUSINESS FLOW
+
+Buat test otomatis untuk flow:
+
+Scenario A — Organic
+
+Citizen report
+
+→ route
+
+→ collector
+
+→ QR
+
+→ pickup
+
+→ TPS
+
+→ weighing
+
+→ processing
+
+→ Green Point.
+
+---
+
+Scenario B — Bank Sampah
+
+Citizen
+
+→ recyclable request
+
+→ collector
+
+→ material weighing
+
+→ price calculation
+
+→ wallet credit
+
+→ TPS inventory
+
+→ off-taker sale
+
+→ stock reduction
+
+→ income.
+
+---
+
+Scenario C — SLA
+
+Request
+
+→ overdue
+
+→ map changes
+
+→ alert
+
+→ reassignment
+
+→ pickup
+
+→ SLA metrics.
+
+---
+
+Scenario D — Complaint
+
+Citizen complaint
+
+→ assigned
+
+→ progress
+
+→ resolved
+
+→ closed.
+
+---
+
+79. SEED DATA
+
+Periksa seed tersedia untuk:
+
+[ ] Tenant.
+
+[ ] Desa.
+
+[ ] RW.
+
+[ ] RT.
+
+[ ] Household.
+
+[ ] Business.
+
+[ ] TPS.
+
+[ ] User roles.
+
+[ ] Collectors.
+
+[ ] Vehicles.
+
+[ ] Waste materials.
+
+[ ] Prices.
+
+[ ] Pickup.
+
+[ ] Routes.
+
+[ ] Bank transactions.
+
+[ ] Green Points.
+
+[ ] Complaints.
+
+Seed harus menghasilkan dashboard yang realistis.
+
+---
+
+80. DOCUMENTATION
+
+Pastikan tersedia dan sesuai implementasi:
+
+[ ] README.md.
+
+[ ] ARCHITECTURE.md.
+
+[ ] DATABASE.md.
+
+[ ] API.md.
+
+[ ] RBAC.md.
+
+[ ] WORKFLOW.md.
+
+[ ] TESTING.md.
+
+[ ] DEPLOYMENT.md.
+
+Dokumentasi outdated harus ditandai.
+
+---
+
+81. API DOCUMENTATION
+
+Pastikan setiap API memiliki:
+
+[ ] Method.
+
+[ ] Path.
+
+[ ] Auth.
+
+[ ] Permission.
+
+[ ] Request.
+
+[ ] Response.
+
+[ ] Error.
+
+[ ] Validation.
+
+[ ] Example.
+
+---
+
+82. ERD
+
+Bandingkan database aktual dengan ERD.
+
+Laporkan:
+
+- table missing;
+- relationship missing;
+- FK missing;
+- obsolete table;
+- duplicate concept;
+- inconsistent naming.
+
+---
+
+83. ARCHITECTURE QUALITY
+
+Pastikan domain terpisah:
+
+[ ] Identity.
+
+[ ] Organization.
+
+[ ] Pickup.
+
+[ ] Routing.
+
+[ ] TPS Operations.
+
+[ ] Waste Bank.
+
+[ ] Green Point.
+
+[ ] Inventory.
+
+[ ] Finance.
+
+[ ] Fleet.
+
+[ ] Complaint.
+
+[ ] Analytics.
+
+Laporkan business logic yang terlalu banyak berada di:
+
+- React component;
+- controller;
+- route handler;
+- UI layer.
+
+---
+
+84. CODE QUALITY
+
+Cari:
+
+- duplicate logic;
+- huge component;
+- huge service;
+- dead code;
+- TODO;
+- FIXME;
+- hardcoded data;
+- hardcoded pricing;
+- hardcoded role;
+- magic number;
+- mock production data;
+- unsafe type;
+- "any";
+- ignored error.
+
+Buat daftar Technical Debt.
+
+---
+
+85. MOCK DETECTION
+
+Ini penting.
+
+Cari seluruh:
+
+- mock data;
+- fake API;
+- hardcoded dashboard;
+- static chart;
+- fake GPS;
+- fake route;
+- fake balance;
+- fake notification.
+
+Bedakan:
+
+acceptable dev seed
+
+vs
+
+production feature yang masih mock.
+
+Semua fitur produksi yang masih mock harus ditandai PARTIAL.
+
+---
+
+86. AI FEATURES
+
+Audit apakah tersedia atau disiapkan architecture-nya:
+
+[ ] Route recommendation.
+
+[ ] Waste forecasting.
+
+[ ] Contamination photo analysis.
+
+[ ] Complaint classification.
+
+[ ] Anomaly detection.
+
+[ ] Operational recommendation.
+
+[ ] Price intelligence.
+
+AI tidak wajib untuk core workflow.
+
+Pastikan sistem tetap berfungsi jika AI unavailable.
+
+---
+
+87. PRODUCT GOAL VALIDATION
+
+Jawab secara eksplisit:
+
+Apakah aplikasi saat ini benar-benar sudah menjadi:
+
+TPS 3R Operating System
+
+atau masih sebatas:
+
+- dashboard;
+- CRUD application;
+- prototype;
+- frontend demo;
+- partially integrated system.
+
+Berikan penilaian objektif.
+
+---
+
+88. CORE BUSINESS QUESTION
+
+Pastikan sistem dapat menjawab dari database aktual:
+
+1. Rumah mana yang belum diambil sampahnya?
+
+2. Sudah berapa lama?
+
+3. Siapa collector yang bertanggung jawab?
+
+4. Route mana?
+
+5. Berapa sampah yang diambil hari ini?
+
+6. Berapa organik?
+
+7. Berapa recyclable?
+
+8. Berapa residu?
+
+9. Berapa Waste Diversion Rate?
+
+10. Rumah mana yang sering salah memilah?
+
+11. RT mana yang paling baik memilah?
+
+12. Berapa saldo Bank Sampah setiap warga?
+
+13. Berapa total liability Bank Sampah?
+
+14. Berapa Green Point outstanding?
+
+15. Berapa inventory material?
+
+16. Material mana yang siap dijual?
+
+17. Siapa off-taker terbaik?
+
+18. Berapa pendapatan TPS bulan ini?
+
+19. Berapa OPEX?
+
+20. Berapa cost per kg?
+
+21. Berapa sampah yang akhirnya dikirim ke TPA?
+
+Jika pertanyaan tersebut tidak dapat dijawab menggunakan data aktual sistem, identifikasi gap.
+
+---
+
+89. CRITICAL USER JOURNEY
+
+Berikan status khusus terhadap journey:
+
+Citizen
+
+Report Waste
+
+→ Track Pickup
+
+→ Pickup Completed
+
+→ Green Point/Balance.
+
+Collector
+
+Login
+
+→ Route
+
+→ Navigate
+
+→ Scan
+
+→ Pickup
+
+→ Complete Route
+
+→ Deliver TPS.
+
+TPS Operator
+
+Receive
+
+→ Weigh
+
+→ Sort
+
+→ Process
+
+→ Inventory.
+
+Bank Operator
+
+Weigh
+
+→ Price
+
+→ Transaction
+
+→ Wallet.
+
+Manager
+
+Dashboard
+
+→ Map
+
+→ Exception
+
+→ Action
+
+→ Report.
+
+Setiap journey harus diberi:
+
+PASS
+
+PARTIAL
+
+FAIL.
+
+---
+
+90. PRIORITY CLASSIFICATION
+
+Setiap gap beri priority:
+
+P0 — Critical
+
+Contoh:
+
+security leak;
+
+tenant isolation gagal;
+
+saldo salah;
+
+duplicate transaction;
+
+data loss;
+
+pickup workflow tidak bekerja.
+
+P1 — High
+
+Core business feature belum selesai.
+
+P2 — Medium
+
+Operasional dapat berjalan tetapi fitur penting belum lengkap.
+
+P3 — Low
+
+Polish/optimization.
+
+---
+
+91. REMEDIATION PLAN
+
+Setelah audit buat:
+
+"TPS3R-REMEDIATION-PLAN.md"
+
+Kelompokkan:
+
+Sprint 1 — Critical Fix
+
+P0.
+
+Sprint 2 — Core Completion
+
+P1.
+
+Sprint 3 — Operational Completion
+
+P2.
+
+Sprint 4 — Quality & Optimization
+
+P3.
+
+Setiap task harus memiliki:
+
+- task;
+- module;
+- problem;
+- expected result;
+- dependency;
+- files likely affected;
+- acceptance criteria;
+- required tests.
+
+---
+
+92. ACCEPTANCE CRITERIA
+
+Jangan menulis acceptance criteria abstrak seperti:
+
+"Feature works correctly."
+
+Gunakan format konkret.
+
+Contoh:
+
+GIVEN household memiliki pickup ORGANIC berstatus REPORTED
+
+WHEN coordinator assign collector
+
+THEN request berubah menjadi ASSIGNED
+
+AND route stop dibuat
+
+AND collector dapat melihat request
+
+AND warga dapat melihat status
+
+AND audit log tercatat.
+
+---
+
+93. FIX AFTER AUDIT
+
+Setelah audit selesai:
+
+JANGAN berhenti hanya dengan memberikan laporan.
+
+Lakukan perbaikan secara bertahap.
+
+Urutan:
+
+P0
+
+→ P1
+
+→ P2
+
+→ P3.
+
+Setelah setiap task:
+
+1. implement;
+2. test;
+3. jalankan typecheck;
+4. jalankan relevant unit/integration test;
+5. jalankan relevant E2E;
+6. update audit checklist;
+7. commit-ready state.
+
+Jangan menandai DONE sebelum test berhasil.
+
+---
+
+94. REGRESSION CHECK
+
+Setelah perbaikan:
+
+jalankan ulang audit critical flow.
+
+Pastikan perubahan tidak merusak:
+
+- authentication;
+- RBAC;
+- tenant isolation;
+- pickup;
+- route;
+- bank balance;
+- Green Point;
+- inventory;
+- finance.
+
+---
+
+95. FINAL REPORT
+
+Setelah seluruh pekerjaan yang bisa diselesaikan selesai, buat:
+
+"TPS3R-FINAL-COMPLIANCE-REPORT.md"
+
+Isi:
+
+Completion Score
+
+Critical Completion Score
+
+Module Completion
+
+Remaining Gaps
+
+Security Status
+
+Data Integrity Status
+
+Test Status
+
+Mobile Status
+
+Production Readiness
+
+Known Risks
+
+Recommended Next Steps
+
+---
+
+96. PRODUCTION READINESS SCORE
+
+Berikan score 0–100 untuk:
+
+- Product completeness;
+- Backend completeness;
+- Database integrity;
+- Security;
+- RBAC;
+- Multi-tenancy;
+- Mobile usability;
+- Offline readiness;
+- Testing;
+- Observability;
+- Performance;
+- Documentation;
+- Operational readiness.
+
+Hitung overall score.
+
+Jangan menaikkan nilai secara optimistis.
+
+Gunakan evidence.
+
+---
+
+97. DEFINITION OF DONE
+
+Gunakan Definition of Done berikut untuk SELURUH fitur.
+
+Feature = DONE hanya jika:
+
+[ ] Requirement terpenuhi.
+
+[ ] UI tersedia.
+
+[ ] Mobile usable.
+
+[ ] API tersedia.
+
+[ ] Database tersedia.
+
+[ ] Migration tersedia.
+
+[ ] Validation tersedia.
+
+[ ] Authorization tersedia.
+
+[ ] Tenant isolation tersedia.
+
+[ ] Business logic benar.
+
+[ ] Error handling tersedia.
+
+[ ] Loading state tersedia.
+
+[ ] Empty state tersedia.
+
+[ ] Audit log jika diperlukan.
+
+[ ] Unit/integration test tersedia.
+
+[ ] Critical E2E tersedia.
+
+[ ] Test PASS.
+
+[ ] Tidak menggunakan mock production data.
+
+Jika satu komponen penting belum terpenuhi:
+
+gunakan PARTIAL.
+
+---
+
+98. JANGAN LAKUKAN INI
+
+Jangan:
+
+- menganggap halaman berarti fitur selesai;
+- menganggap schema berarti backend selesai;
+- menganggap endpoint berarti business flow selesai;
+- menganggap test file berarti test PASS;
+- mengabaikan authorization;
+- mengabaikan mobile;
+- mengabaikan tenant isolation;
+- mengabaikan concurrency;
+- mengabaikan auditability;
+- menyembunyikan TODO;
+- menghapus requirement karena belum dibuat;
+- mengubah requirement agar sesuai implementasi yang ada.
+
+Audit aplikasi terhadap requirement.
+
+Bukan requirement yang disesuaikan dengan aplikasi.
+
+---
+
+99. MODE KERJA
+
+Kerjakan secara autonomous.
+
+Jika menemukan masalah kecil, perbaiki langsung.
+
+Jika menemukan keputusan minor yang belum didefinisikan:
+
+gunakan default terbaik dan dokumentasikan sebagai assumption.
+
+Jangan berhenti untuk meminta konfirmasi kecuali terdapat keputusan bisnis yang benar-benar mengubah fundamental sistem.
+
+Prioritaskan:
+
+correctness
+
+«data integrity»
+
+«security»
+
+«core business flow»
+
+«usability»
+
+«optimization»
+
+«visual polish.»
+
+---
+
+100. TUJUAN AKHIR
+
+Saya ingin mengetahui secara objektif:
+
+Apakah aplikasi TPS 3R yang dibuat benar-benar dapat digunakan untuk menjalankan operasional TPS 3R sehari-hari dari rumah warga sampai pengolahan dan pelaporan?
+
+Bukan sekadar mengetahui:
+
+Apakah halaman-halamannya sudah dibuat?
+
+Audit harus membuktikan bahwa alur berikut benar-benar bekerja:
+
+Warga
+
+→ melaporkan sampah
+
+→ Sistem
+
+→ menjadwalkan
+
+→ Collector
+
+→ mengambil
+
+→ TPS
+
+→ menerima dan menimbang
+
+→ Pengolahan
+
+→ memanfaatkan sampah
+
+→ Bank Sampah / Green Point
+
+→ memberikan insentif
+
+→ Inventory
+
+→ mencatat material
+
+→ Off-taker
+
+→ menerima material
+
+→ Finance
+
+→ mencatat nilai ekonomi
+
+→ Dashboard
+
+→ menunjukkan kondisi operasional secara akurat.
+
+North Star tetap:
+
+meningkatkan partisipasi pemilahan masyarakat dan menurunkan residu yang dikirim ke TPA.

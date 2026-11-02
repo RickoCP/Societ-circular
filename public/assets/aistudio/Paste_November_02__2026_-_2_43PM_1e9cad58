@@ -1,0 +1,2353 @@
+Buat sebuah aplikasi end-to-end bernama sementara **TPS3R Management System** untuk mengelola operasional TPS 3R, Bank Sampah, pengambilan sampah keliling, insentif pemilahan, pengolahan sampah, armada, petugas, warga, mitra, dan dashboard manajemen.
+
+Aplikasi harus dirancang sebagai platform yang dapat digunakan mulai dari skala RT/RW, desa, beberapa TPS 3R, hingga nantinya dapat dikembangkan menjadi platform multi-tenant.
+
+Prioritas utama sistem adalah:
+
+1. meningkatkan kesadaran masyarakat untuk memilah sampah dari sumber;
+2. memastikan pengambilan sampah dapat dipantau secara real-time;
+3. memberikan insentif atas pemilahan yang benar;
+4. meningkatkan jumlah sampah yang dialihkan dari TPA;
+5. meningkatkan transparansi operasional TPS 3R;
+6. membangun ekonomi sirkular dari sampah;
+7. memberikan data yang dapat digunakan untuk pengambilan keputusan.
+
+---
+
+# 1. PRINSIP SISTEM
+
+Jangan membuat aplikasi hanya sebagai aplikasi pencatatan sampah.
+
+Bangun sebagai:
+
+**Waste Collection & TPS3R Command Center**
+
+Sistem harus mampu menjawab:
+
+- siapa menghasilkan sampah;
+- rumah mana yang sudah memilah;
+- jenis sampah apa yang tersedia;
+- kapan warga mengeluarkan sampah;
+- siapa petugas yang mengambil;
+- kapan sampah diambil;
+- rute yang digunakan;
+- sampah dibawa ke TPS mana;
+- berapa berat aktual;
+- bagaimana kualitas pemilahannya;
+- bagaimana sampah diproses;
+- berapa yang masuk recycling;
+- berapa yang menjadi kompos/maggot;
+- berapa yang menjadi residu;
+- berapa yang akhirnya dikirim ke TPA;
+- berapa nilai ekonomi yang dihasilkan;
+- berapa saldo Bank Sampah warga;
+- berapa Green Point warga;
+- seberapa baik performa petugas dan TPS.
+
+---
+
+# 2. ROLE PENGGUNA
+
+Buat Role Based Access Control.
+
+Minimal terdapat role:
+
+## Super Admin
+
+Mengelola:
+
+- seluruh tenant;
+- TPS 3R;
+- konfigurasi sistem;
+- permission;
+- master data global.
+
+## Admin Desa / Organisasi
+
+Mengelola:
+
+- TPS 3R dalam wilayahnya;
+- RW;
+- RT;
+- wilayah layanan;
+- laporan agregat.
+
+## Ketua / Manager TPS 3R
+
+Memiliki akses penuh terhadap:
+
+- command center;
+- operasional;
+- petugas;
+- armada;
+- pickup;
+- bank sampah;
+- keuangan;
+- pengolahan;
+- stok;
+- penjualan;
+- KPI;
+- laporan;
+- komplain.
+
+## Koordinator Lapangan
+
+Mengelola:
+
+- petugas;
+- assignment;
+- rute;
+- SLA pickup;
+- kendaraan;
+- pickup gagal;
+- monitoring peta.
+
+## Petugas Pengangkut / Collector
+
+Mobile-first.
+
+Hanya melihat:
+
+- tugas hari ini;
+- rute;
+- daftar rumah;
+- detail pickup;
+- scan QR;
+- status pickup;
+- foto;
+- kualitas pemilahan;
+- navigasi;
+- pengiriman ke TPS.
+
+## Operator TPS
+
+Mengelola:
+
+- penerimaan sampah;
+- timbang;
+- sortir;
+- hasil pengolahan;
+- stok;
+- residu;
+- transfer sampah.
+
+## Operator Bank Sampah
+
+Mengelola:
+
+- timbang anorganik;
+- kategori material;
+- harga;
+- saldo;
+- transaksi;
+- pencairan;
+- off-taker.
+
+## Bendahara
+
+Mengelola:
+
+- pemasukan;
+- pengeluaran;
+- iuran;
+- Bank Sampah;
+- pembelian;
+- penjualan;
+- biaya operasional;
+- laporan keuangan.
+
+## Warga / Nasabah
+
+Dapat:
+
+- melihat profil rumah;
+- mengajukan pickup;
+- melihat jadwal;
+- melihat status pickup;
+- melihat histori sampah;
+- melihat Green Point;
+- melihat saldo Bank Sampah;
+- menukarkan reward;
+- membuat pengaduan.
+
+## Mitra Usaha
+
+Untuk:
+
+- toko;
+- UMKM;
+- restoran;
+- sekolah;
+- kantor;
+- fasilitas umum.
+
+Memiliki fungsi mirip warga tetapi dapat memiliki volume sampah dan tarif layanan berbeda.
+
+---
+
+# 3. STRUKTUR WILAYAH
+
+Gunakan hierarchy:
+
+Organization
+
+→ Village / Desa
+
+→ RW
+
+→ RT
+
+→ Household / Business
+
+Setiap household memiliki:
+
+- ID;
+- kode unik;
+- QR Code;
+- nama kepala keluarga;
+- anggota;
+- alamat;
+- latitude;
+- longitude;
+- RT;
+- RW;
+- zona pickup;
+- status aktif;
+- jenis layanan;
+- jadwal pickup;
+- saldo Bank Sampah;
+- Green Point;
+- Waste Score.
+
+Contoh ID:
+
+BS-RT05-0183
+
+---
+
+# 4. KATEGORI SAMPAH
+
+Minimal:
+
+## Organik
+
+Contoh:
+
+- sisa makanan;
+- sayur;
+- buah;
+- daun;
+- limbah dapur.
+
+Tujuan:
+
+- kompos;
+- maggot;
+- pengolahan organik.
+
+## Anorganik Bernilai
+
+Contoh:
+
+- PET;
+- HDPE;
+- PP;
+- kardus;
+- kertas;
+- logam;
+- aluminium;
+- kaca;
+- material lain.
+
+Masuk Bank Sampah.
+
+## Residu
+
+Contoh:
+
+- popok;
+- pembalut;
+- tisu kotor;
+- multilayer yang tidak diterima;
+- material tidak dapat dimanfaatkan.
+
+Tidak mendapatkan Green Point atau nilai jual.
+
+## Limbah Khusus
+
+Contoh:
+
+- baterai;
+- lampu;
+- elektronik;
+- B3 rumah tangga.
+
+Harus memiliki alur terpisah.
+
+---
+
+# 5. SISTEM PICKUP WARGA
+
+Pada aplikasi warga buat CTA utama:
+
+**Sampah Siap Diambil**
+
+Warga memilih:
+
+- Organik;
+- Anorganik;
+- Residu;
+- Sampah khusus.
+
+Tambahkan:
+
+- jumlah kantong;
+- estimasi volume;
+- foto opsional;
+- catatan;
+- lokasi otomatis;
+- jadwal pickup.
+
+Jangan meminta warga mengetik alamat setiap melakukan request.
+
+Ambil alamat dari household yang sudah terdaftar.
+
+---
+
+# 6. JADWAL PENGAMBILAN
+
+Default sistem:
+
+## Organik
+
+Pengambilan setiap hari.
+
+Contoh:
+
+06:00–10:00.
+
+## Anorganik
+
+Pengambilan 1 kali seminggu.
+
+Contoh:
+
+Sabtu = Bank Sampah Day.
+
+## Residu
+
+Configurable.
+
+Contoh:
+
+2–3 kali seminggu.
+
+## Sampah khusus
+
+Drop point atau pickup terjadwal.
+
+Jadwal harus configurable per:
+
+- TPS;
+- RW;
+- RT;
+- zona;
+- jenis sampah;
+- jenis pelanggan.
+
+---
+
+# 7. MAP / WASTE COLLECTION COMMAND CENTER
+
+Buat map sebagai salah satu halaman terpenting sistem.
+
+Tampilkan seluruh household pada peta.
+
+Status marker berdasarkan kondisi pickup.
+
+Gunakan warna:
+
+Abu-abu:
+tidak ada request.
+
+Biru:
+baru melaporkan sampah / <24 jam.
+
+Hijau:
+sudah diambil.
+
+Kuning:
+belum diambil 1 hari.
+
+Oranye:
+belum diambil 2 hari.
+
+Merah:
+belum diambil >=3 hari.
+
+Ungu:
+pickup gagal / membutuhkan perhatian.
+
+Klik marker harus membuka detail:
+
+- household;
+- RT/RW;
+- alamat;
+- jenis request;
+- jumlah;
+- umur request;
+- petugas;
+- rute;
+- histori pickup;
+- kualitas pemilahan;
+- complaint;
+- Green Score.
+
+Tambahkan filter:
+
+- jenis sampah;
+- status;
+- umur sampah;
+- RT;
+- RW;
+- zona;
+- petugas;
+- rute;
+- TPS.
+
+Tambahkan:
+
+- clustering;
+- heatmap;
+- live vehicle location;
+- route overlay;
+- overdue pickup visualization.
+
+---
+
+# 8. SLA PICKUP
+
+Hitung otomatis umur request.
+
+Contoh:
+
+<24 jam:
+normal.
+
+>=24 jam:
+warning.
+
+>=48 jam:
+critical.
+
+>=72 jam:
+SLA breach.
+
+Semua nilai harus configurable.
+
+Buat dashboard:
+
+- pending pickup;
+- overdue;
+- SLA breach;
+- average pickup time;
+- missed pickup;
+- failed pickup.
+
+---
+
+# 9. AUTO ROUTE MANAGEMENT
+
+Buat module route management.
+
+Route harus mempertimbangkan:
+
+- household location;
+- waste type;
+- request age;
+- priority;
+- vehicle capacity;
+- collector;
+- operating zone;
+- estimated volume;
+- distance;
+- TPS destination.
+
+Gunakan konsep Vehicle Routing Problem.
+
+Priority score configurable.
+
+Default:
+
+40% request age
+
+25% distance
+
+15% waste type
+
+10% complaint
+
+10% vehicle capacity consideration.
+
+Jangan hanya menggunakan shortest route.
+
+Request yang sudah terlalu lama harus mendapat prioritas lebih tinggi.
+
+---
+
+# 10. COLLECTOR MOBILE APP
+
+Mobile-first.
+
+Halaman utama:
+
+**Tugas Hari Ini**
+
+Tampilkan:
+
+- nama route;
+- jumlah titik;
+- wilayah;
+- jenis sampah;
+- estimasi jarak;
+- kapasitas kendaraan;
+- progress.
+
+Contoh:
+
+34 / 48 rumah selesai.
+
+Setiap route memiliki daftar stop.
+
+Untuk setiap rumah:
+
+- alamat;
+- map;
+- navigation;
+- waste request;
+- jumlah kantong;
+- foto;
+- catatan warga.
+
+Tombol:
+
+**Mulai Perjalanan**
+
+**Saya Sudah Sampai**
+
+**Scan QR**
+
+**Sampah Diambil**
+
+**Pickup Gagal**
+
+**Lanjut ke Titik Berikutnya**
+
+---
+
+# 11. VALIDASI PICKUP
+
+Saat collector melakukan pickup:
+
+Simpan:
+
+- collector;
+- household;
+- pickup request;
+- timestamp;
+- GPS;
+- vehicle;
+- route;
+- waste type;
+- jumlah kantong;
+- foto opsional.
+
+Opsional gunakan geofence.
+
+Contoh:
+
+collector harus berada maksimal 30–50 meter dari household.
+
+QR Code household juga dapat digunakan sebagai validasi tambahan.
+
+---
+
+# 12. PICKUP GAGAL
+
+Pickup gagal wajib memiliki alasan.
+
+Contoh:
+
+- sampah tidak ditemukan;
+- sampah belum dikeluarkan;
+- sampah tidak terpilah;
+- akses tertutup;
+- kendaraan penuh;
+- kendaraan rusak;
+- jalan tidak dapat dilewati;
+- kondisi berbahaya;
+- lainnya.
+
+Dukung:
+
+- foto;
+- catatan;
+- reschedule;
+- supervisor review.
+
+---
+
+# 13. PENILAIAN PEMILAHAN
+
+Saat mengambil sampah, collector harus dapat menilai:
+
+**Sangat Baik**
+
+**Baik**
+
+**Ada Kontaminasi**
+
+**Tidak Terpilah**
+
+Tambahkan jenis kontaminasi.
+
+Contoh:
+
+- plastik pada organik;
+- popok;
+- residu;
+- kaca;
+- logam;
+- bahan berbahaya.
+
+Riwayat contamination harus masuk ke profil household.
+
+Jika kualitas buruk:
+
+kirim edukasi ke warga.
+
+Contoh:
+
+"Sampah organik Anda masih mengandung plastik. Pisahkan plastik agar Green Point dapat diperoleh penuh."
+
+---
+
+# 14. PENERIMAAN DI TPS 3R
+
+Ketika kendaraan tiba di TPS:
+
+buat workflow:
+
+DELIVERED_TO_TPS
+
+→ WEIGHING
+
+→ SORTING
+
+→ PROCESSING
+
+→ STORAGE
+
+→ SOLD / DISTRIBUTED / RESIDUE.
+
+Timbang:
+
+- gross;
+- tare;
+- net.
+
+Relasikan timbang dengan:
+
+- route;
+- collector;
+- vehicle;
+- waste type;
+- source zone.
+
+---
+
+# 15. ORGANIK
+
+Untuk organik jangan wajib timbang per rumah pada tahap awal karena dapat memperlambat pickup.
+
+Di rumah cukup simpan:
+
+- household;
+- jumlah kantong;
+- kualitas pemilahan.
+
+Timbang total route ketika tiba di TPS.
+
+Support proses:
+
+- kompos;
+- maggot;
+- pencacahan;
+- fermentasi;
+- jenis pengolahan lainnya.
+
+Catat:
+
+input kg
+
+→ proses
+
+→ output kg
+
+→ reject/residu kg.
+
+---
+
+# 16. GREEN POINT
+
+Organik memberikan Green Point.
+
+Jangan memberikan Green Point hanya berdasarkan berat.
+
+Tujuan sistem adalah meningkatkan:
+
+- kepatuhan;
+- konsistensi;
+- kualitas pemilahan;
+- pengurangan residu.
+
+Contoh formula:
+
+base point
+
++ consistency bonus
+
++ sorting quality
+
++ low contamination bonus
+
++ waste reduction bonus.
+
+Kurangi poin ketika kontaminasi tinggi.
+
+Green Point dapat ditukar dengan:
+
+- bibit cabai;
+- tomat;
+- sayuran;
+- tanaman buah;
+- kompos;
+- paket kebun;
+- reward komunitas.
+
+Buat Reward Catalog.
+
+---
+
+# 17. BANK SAMPAH
+
+Anorganik menggunakan sistem Bank Sampah.
+
+Flow:
+
+warga memilah
+
+→ request pickup
+
+→ collector datang
+
+→ QR household
+
+→ timbang per jenis material
+
+→ harga aktual
+
+→ transaksi
+
+→ saldo warga.
+
+Setiap material memiliki:
+
+- code;
+- category;
+- unit;
+- purchase price;
+- selling price;
+- effective date;
+- off-taker;
+- quality grade.
+
+Harga harus memiliki history.
+
+Jangan hardcode harga.
+
+---
+
+# 18. TRANSAKSI BANK SAMPAH
+
+Contoh:
+
+PET Bening
+
+2.3 kg × harga beli.
+
+Kardus
+
+5.1 kg × harga beli.
+
+HDPE
+
+1.1 kg × harga beli.
+
+Simpan:
+
+- gross weight;
+- deduction;
+- net weight;
+- unit price;
+- amount;
+- timestamp;
+- operator;
+- customer.
+
+Saldo langsung masuk ke wallet Bank Sampah.
+
+---
+
+# 19. WALLET / SALDO BANK SAMPAH
+
+Warga memiliki saldo.
+
+Fitur:
+
+- transaction history;
+- balance;
+- deposit;
+- withdrawal;
+- redemption;
+- transfer jika nanti diperlukan.
+
+Jangan mencampur:
+
+Green Point
+
+dan
+
+Saldo Rupiah.
+
+Green Point = environmental reward.
+
+Saldo Bank Sampah = monetary value.
+
+---
+
+# 20. OFF-TAKER / BUYER
+
+Buat module Off-taker.
+
+Contoh:
+
+- recycler;
+- pengepul;
+- industri;
+- perusahaan pengolahan.
+
+Simpan:
+
+- material;
+- harga beli;
+- minimum pickup;
+- kualitas;
+- nomor kontak;
+- contract;
+- payment term.
+
+Saat TPS menjual material:
+
+buat Sales Transaction.
+
+Sistem harus menghitung margin:
+
+harga jual
+
+-
+
+harga beli warga
+
+-
+
+biaya proses
+
+=
+
+margin.
+
+---
+
+# 21. INVENTORY MATERIAL
+
+Bangun inventory.
+
+Contoh:
+
+PET:
+382 kg.
+
+Kardus:
+725 kg.
+
+HDPE:
+198 kg.
+
+Aluminium:
+52 kg.
+
+Kompos:
+1.240 kg.
+
+Maggot:
+80 kg.
+
+Residu:
+2.100 kg.
+
+Tampilkan:
+
+- stock;
+- aging;
+- location;
+- threshold;
+- estimated value.
+
+---
+
+# 22. RESIDU
+
+Residu tidak mendapatkan reward.
+
+Tetapi tetap dilayani.
+
+Flow:
+
+Household
+
+→ pickup
+
+→ TPS
+
+→ timbang
+
+→ temporary storage
+
+→ transfer
+
+→ final processing.
+
+Catat:
+
+- volume;
+- berat;
+- asal;
+- kendaraan;
+- tujuan;
+- tanggal pengiriman.
+
+Tujuan utama:
+
+Residue Rate harus terus turun.
+
+---
+
+# 23. B3 / SPECIAL WASTE
+
+Jangan campur dengan sampah biasa.
+
+Buat separate workflow.
+
+Simpan:
+
+- jenis;
+- quantity;
+- source;
+- temporary storage;
+- handover;
+- handler;
+- document.
+
+---
+
+# 24. COMPLAINT SYSTEM
+
+Warga dapat melaporkan:
+
+- belum diambil;
+- pickup terlambat;
+- sampah tercecer;
+- collector;
+- bau;
+- masalah TPS;
+- lainnya.
+
+Create ticket:
+
+WASTE-YYYYMMDD-XXXX
+
+Ticket memiliki:
+
+OPEN
+
+ASSIGNED
+
+IN_PROGRESS
+
+RESOLVED
+
+CLOSED.
+
+Relasikan complaint dengan:
+
+- household;
+- pickup;
+- collector;
+- route.
+
+---
+
+# 25. AUTOMATIC COMPLAINT / ESCALATION
+
+Jika pickup melewati SLA:
+
+buat alert otomatis.
+
+Contoh:
+
+>24 jam:
+warning.
+
+>48 jam:
+supervisor alert.
+
+>72 jam:
+manager alert.
+
+Warga juga dapat menekan:
+
+**Laporkan Belum Diambil**
+
+tanpa perlu WhatsApp Ketua.
+
+---
+
+# 26. HOUSEHOLD WASTE SCORE
+
+Buat Waste Score.
+
+Jangan memberi nilai tinggi karena jumlah sampah banyak.
+
+Scoring berdasarkan:
+
+- sorting consistency;
+- organic sorting;
+- recyclable sorting;
+- low contamination;
+- participation;
+- residue reduction.
+
+Contoh:
+
+Green Score: 92/100.
+
+Tampilkan level:
+
+Bronze
+
+Silver
+
+Gold
+
+Green Champion.
+
+---
+
+# 27. GAMIFICATION
+
+Tambahkan gamification pada:
+
+- household;
+- RT;
+- RW;
+- sekolah;
+- komunitas.
+
+Leaderboard jangan berdasarkan berat sampah terbanyak.
+
+Gunakan:
+
+- lowest residue;
+- best sorting;
+- lowest contamination;
+- highest participation;
+- most improved.
+
+---
+
+# 28. RT/RW PERFORMANCE
+
+Dashboard dapat membandingkan:
+
+RT05
+
+RT06
+
+RT07.
+
+KPI:
+
+- household participation;
+- sorting rate;
+- residue rate;
+- recycling;
+- organic recovery;
+- contamination;
+- complaint;
+- service SLA.
+
+---
+
+# 29. FINANCIAL MANAGEMENT
+
+Tambahkan modul keuangan TPS 3R.
+
+Income:
+
+- household subscription;
+- business subscription;
+- recyclable sales;
+- compost sales;
+- maggot sales;
+- other product sales;
+- grants;
+- CSR;
+- other income.
+
+Expense:
+
+- salaries;
+- fuel;
+- electricity;
+- maintenance;
+- equipment;
+- vehicle;
+- packaging;
+- utilities;
+- processing;
+- other operational costs.
+
+Buat:
+
+- cashflow;
+- income statement sederhana;
+- cost per kg;
+- revenue per kg;
+- operating ratio;
+- Bank Sampah liability.
+
+---
+
+# 30. IURAN
+
+Setiap household atau mitra dapat memiliki subscription.
+
+Contoh:
+
+Residential
+
+Business Small
+
+Business Medium
+
+Business Large.
+
+Track:
+
+- invoice;
+- due date;
+- payment;
+- overdue;
+- discount;
+- subsidy.
+
+Jangan hardcode nominal.
+
+---
+
+# 31. VEHICLE MANAGEMENT
+
+Kelola armada:
+
+- vehicle ID;
+- type;
+- capacity;
+- plate number;
+- status;
+- driver;
+- odometer;
+- maintenance;
+- fuel;
+- route history.
+
+Status:
+
+AVAILABLE
+
+ASSIGNED
+
+ON_ROUTE
+
+FULL
+
+MAINTENANCE
+
+BROKEN.
+
+---
+
+# 32. STAFF MANAGEMENT
+
+Simpan:
+
+- employee;
+- role;
+- shift;
+- attendance;
+- route;
+- performance;
+- complaint;
+- workload.
+
+Collector Performance:
+
+- pickup completed;
+- SLA;
+- failed pickup;
+- distance;
+- complaint;
+- attendance.
+
+Jangan membuat ranking yang mendorong petugas berkendara tidak aman.
+
+---
+
+# 33. COMMAND CENTER
+
+Dashboard Manager harus memiliki kartu utama:
+
+Hari Ini:
+
+Pickup Request
+
+Pickup Completed
+
+Pending Pickup
+
+Overdue
+
+SLA Breach
+
+Collectors Active
+
+Vehicles Active
+
+Organic Collected
+
+Recyclable Collected
+
+Residue
+
+Recovery Rate
+
+Diversion Rate.
+
+---
+
+# 34. NORTH STAR METRIC
+
+Gunakan:
+
+**Waste Diversion Rate**
+
+sebagai North Star Metric.
+
+Secara konsep:
+
+sampah yang berhasil dimanfaatkan
+
+dibagi
+
+total sampah masuk.
+
+Tampilkan:
+
+- daily;
+- weekly;
+- monthly;
+- yearly.
+
+---
+
+# 35. KPI
+
+Minimal:
+
+Service Coverage
+
+Collection Rate
+
+On-Time Pickup
+
+Average Pickup Time
+
+Source Sorting Rate
+
+Contamination Rate
+
+Organic Recovery Rate
+
+Recycling Rate
+
+Recovery Rate
+
+Residue Rate
+
+Diversion Rate
+
+Complaint Rate
+
+OPEX Coverage
+
+Revenue per Kg
+
+Cost per Kg.
+
+---
+
+# 36. ANALYTICS
+
+Buat analytics:
+
+- waste trend;
+- per RT;
+- per RW;
+- per household;
+- per category;
+- collector;
+- vehicle;
+- TPS;
+- route;
+- month-over-month.
+
+Tambahkan chart:
+
+- collected waste;
+- diverted waste;
+- residue;
+- revenue;
+- expenses;
+- Green Point;
+- bank balance.
+
+---
+
+# 37. HEATMAP
+
+Map harus mendukung heatmap.
+
+Contoh penggunaan:
+
+- request density;
+- waste generation;
+- overdue;
+- contamination;
+- complaint.
+
+Manager dapat mendeteksi hotspot.
+
+---
+
+# 38. NOTIFICATION
+
+Support:
+
+- in-app;
+- push notification;
+- WhatsApp-ready abstraction;
+- email-ready abstraction.
+
+Contoh:
+
+"Sampah organik Anda sudah diambil."
+
+"Anorganik akan diambil besok."
+
+"Saldo Bank Sampah bertambah Rp12.500."
+
+"Anda mendapat +5 Green Point."
+
+"Pickup Anda terlambat dan sedang diprioritaskan."
+
+---
+
+# 39. WARGA TANPA SMARTPHONE
+
+Digital tidak boleh menjadi syarat mendapatkan layanan.
+
+Support:
+
+- default scheduled pickup;
+- operator input;
+- QR household;
+- WhatsApp integration;
+- assisted registration.
+
+Petugas tetap dapat melakukan pickup pada rumah non-digital.
+
+---
+
+# 40. AUDIT LOG
+
+Semua tindakan penting harus tercatat.
+
+Contoh:
+
+- price change;
+- balance adjustment;
+- pickup status;
+- waste weight;
+- financial transaction;
+- user role;
+- inventory adjustment.
+
+Simpan:
+
+- who;
+- what;
+- before;
+- after;
+- timestamp;
+- source.
+
+---
+
+# 41. SECURITY
+
+Implement:
+
+- authentication;
+- RBAC;
+- tenant isolation;
+- input validation;
+- rate limiting;
+- secure cookies/token;
+- audit log;
+- encryption where appropriate.
+
+Petugas hanya boleh melihat data yang diperlukan untuk pekerjaannya.
+
+---
+
+# 42. MULTI-TENANT READY
+
+Meskipun MVP dapat dimulai dari satu TPS 3R, desain database harus siap untuk:
+
+Organization
+
+→ multiple TPS3R.
+
+Seluruh data utama harus memiliki:
+
+tenant_id / organization_id.
+
+Jangan membuat single-tenant assumptions pada database.
+
+---
+
+# 43. OFFLINE CAPABILITY
+
+Collector App harus dapat digunakan ketika jaringan buruk.
+
+Support:
+
+- local cache;
+- offline route;
+- offline household data;
+- offline pickup completion;
+- offline photo metadata;
+- sync queue.
+
+Saat koneksi kembali:
+
+sync otomatis.
+
+Handle conflict.
+
+---
+
+# 44. PWA / MOBILE
+
+Aplikasi harus responsive dan mobile-first.
+
+Prioritaskan:
+
+Collector App
+
+dan
+
+Citizen App
+
+untuk penggunaan smartphone.
+
+Support PWA.
+
+Gunakan:
+
+- large tap target;
+- simple forms;
+- low cognitive load;
+- fast loading;
+- offline state indication.
+
+---
+
+# 45. UX COLLECTOR
+
+Petugas di lapangan tidak boleh melakukan banyak klik.
+
+Ideal flow:
+
+Open App
+
+→ Route Hari Ini
+
+→ Start
+
+→ Navigate
+
+→ Scan QR
+
+→ Pickup
+
+→ Quality
+
+→ Next Stop.
+
+Maksimal beberapa interaksi per rumah.
+
+---
+
+# 46. UX CITIZEN
+
+Beranda warga sederhana.
+
+Tampilkan:
+
+**Sampah Siap Diambil**
+
+Status pickup
+
+Jadwal berikutnya
+
+Green Point
+
+Saldo Bank Sampah
+
+Reward
+
+Riwayat
+
+Complaint.
+
+---
+
+# 47. UX MANAGER
+
+Manager membutuhkan:
+
+- summary;
+- exception;
+- map;
+- analytics.
+
+Jangan membuat dashboard penuh angka tanpa actionable insight.
+
+Contoh alert:
+
+17 household overdue.
+
+2 route terlambat.
+
+Vehicle V03 maintenance due.
+
+PET stock >500 kg, ready to sell.
+
+Contamination RT05 meningkat 18%.
+
+---
+
+# 48. WORKFLOW STATUS
+
+PickupRequest:
+
+REPORTED
+
+SCHEDULED
+
+ASSIGNED
+
+ON_ROUTE
+
+ARRIVED
+
+COLLECTED
+
+DELIVERED_TO_TPS
+
+WEIGHED
+
+PROCESSED.
+
+Exception:
+
+FAILED_PICKUP
+
+CANCELLED
+
+REJECTED
+
+RESCHEDULED.
+
+---
+
+# 49. ENTITY / DATABASE MINIMUM
+
+Buat schema minimal untuk:
+
+Tenant
+
+Organization
+
+TPS3R
+
+Village
+
+RW
+
+RT
+
+Zone
+
+Household
+
+Resident
+
+Business
+
+User
+
+Role
+
+Permission
+
+Membership
+
+WasteCategory
+
+WasteMaterial
+
+WastePickupRequest
+
+WastePickup
+
+PickupQuality
+
+PickupIssue
+
+Route
+
+RouteStop
+
+Collector
+
+Vehicle
+
+VehicleMaintenance
+
+WasteDelivery
+
+WasteWeight
+
+WasteProcessingBatch
+
+ProcessingMethod
+
+Inventory
+
+InventoryMovement
+
+WasteBankAccount
+
+WasteBankTransaction
+
+GreenPointAccount
+
+GreenPointTransaction
+
+Reward
+
+RewardRedemption
+
+MaterialPrice
+
+Offtaker
+
+MaterialSale
+
+Invoice
+
+Payment
+
+Expense
+
+Income
+
+Complaint
+
+Notification
+
+AuditLog.
+
+Gunakan referential integrity yang benar.
+
+---
+
+# 50. TRACEABILITY
+
+Saya ingin setiap aliran sampah dapat ditelusuri.
+
+Contoh:
+
+Household
+
+→ Pickup
+
+→ Route
+
+→ TPS Delivery
+
+→ Weight
+
+→ Processing Batch
+
+→ Inventory
+
+→ Sale / Compost / Maggot / Residue.
+
+Jangan kehilangan hubungan data di tengah workflow.
+
+---
+
+# 51. REPORT
+
+Buat laporan:
+
+Daily Operation Report
+
+Weekly Collection Report
+
+Monthly TPS3R Report
+
+Waste Diversion Report
+
+Bank Sampah Report
+
+Green Point Report
+
+Financial Report
+
+Collector Performance
+
+Vehicle Utilization
+
+RT/RW Performance
+
+Complaint SLA
+
+Offtaker Sales
+
+Inventory.
+
+Support export:
+
+PDF
+
+Excel / CSV.
+
+---
+
+# 52. DATA QUALITY
+
+Validasi agar tidak terjadi:
+
+negative weight;
+
+duplicate pickup;
+
+duplicate payment;
+
+double Bank Sampah transaction;
+
+route stop completed dua kali;
+
+inventory minus;
+
+Green Point double reward.
+
+Gunakan idempotency pada transaksi penting.
+
+---
+
+# 53. OBSERVABILITY
+
+Tambahkan:
+
+- structured logging;
+- error tracking;
+- audit log;
+- health check;
+- metrics;
+- request tracing.
+
+---
+
+# 54. TESTING
+
+Gunakan Test Driven Development.
+
+Buat:
+
+Unit Tests
+
+Integration Tests
+
+API Tests
+
+End-to-End Tests.
+
+Critical scenarios harus memiliki test:
+
+pickup;
+
+failed pickup;
+
+weighing;
+
+Bank Sampah;
+
+saldo;
+
+Green Point;
+
+inventory;
+
+off-taker sale;
+
+complaint;
+
+RBAC;
+
+multi-tenant isolation.
+
+---
+
+# 55. SEED DATA
+
+Buat realistic development seed:
+
+1 tenant
+
+1 desa
+
+3 RW
+
+10 RT
+
+500 household
+
+10 business
+
+1 TPS3R
+
+8 collector
+
+5 vehicle
+
+1000 pickup records
+
+material
+
+price
+
+transaction
+
+Green Point
+
+complaint.
+
+Dengan seed tersebut dashboard harus langsung dapat diuji.
+
+---
+
+# 56. DEMO SCENARIO
+
+Buat demo:
+
+Warga A:
+
+melapor organik.
+
+Map berubah biru.
+
+Collector menerima route.
+
+Collector scan QR.
+
+Pickup selesai.
+
+Map berubah hijau.
+
+TPS timbang hasil route.
+
+Green Point warga bertambah.
+
+---
+
+Warga B:
+
+melapor anorganik.
+
+Sabtu pickup.
+
+PET 2 kg.
+
+Kardus 4 kg.
+
+Sistem menghitung berdasarkan MaterialPrice.
+
+Saldo Bank Sampah bertambah.
+
+Inventory TPS bertambah.
+
+Kemudian TPS menjual material ke off-taker.
+
+Inventory berkurang.
+
+Pendapatan tercatat.
+
+---
+
+Warga C:
+
+pickup belum dilakukan selama 48 jam.
+
+Map menjadi oranye/merah.
+
+System generate alert.
+
+Supervisor melakukan reassignment.
+
+Pickup selesai.
+
+SLA metric diperbarui.
+
+---
+
+# 57. DESIGN SYSTEM
+
+Buat UI modern, bersih, sederhana.
+
+Gunakan:
+
+- dashboard cards;
+- map;
+- table;
+- chart;
+- status chip;
+- bottom navigation untuk mobile;
+- sidebar untuk desktop.
+
+Gunakan terminology Bahasa Indonesia.
+
+Contoh:
+
+Beranda
+
+Pengambilan
+
+Peta
+
+Bank Sampah
+
+Green Point
+
+Pengolahan
+
+Stok
+
+Armada
+
+Petugas
+
+Keluhan
+
+Keuangan
+
+Laporan
+
+Pengaturan.
+
+---
+
+# 58. MOBILE RESPONSIVE
+
+Semua halaman harus mobile responsive.
+
+Priority testing:
+
+360px
+
+390px
+
+430px
+
+768px
+
+desktop.
+
+Tidak boleh terjadi horizontal scrolling pada mobile kecuali tabel yang memang menggunakan dedicated mobile layout.
+
+---
+
+# 59. DEVELOPMENT APPROACH
+
+Kerjakan dengan fase:
+
+## Phase 1 — Foundation
+
+Auth
+
+RBAC
+
+Tenant
+
+Organization
+
+TPS
+
+RT/RW
+
+Household
+
+Waste master data.
+
+## Phase 2 — Smart Pickup
+
+Pickup Request
+
+Map
+
+Collector App
+
+Route
+
+GPS
+
+QR
+
+SLA.
+
+## Phase 3 — TPS Operation
+
+Delivery
+
+Weight
+
+Sorting
+
+Processing
+
+Inventory
+
+Residue.
+
+## Phase 4 — Bank Sampah
+
+Material
+
+Price
+
+Weight
+
+Wallet
+
+Transaction
+
+Off-taker.
+
+## Phase 5 — Green Point
+
+Point engine
+
+Reward
+
+Waste Score
+
+Gamification.
+
+## Phase 6 — Management
+
+Finance
+
+Fleet
+
+Staff
+
+Complaint
+
+Analytics
+
+Reporting.
+
+## Phase 7 — Intelligence
+
+Route optimization
+
+forecasting
+
+anomaly detection
+
+operational recommendation.
+
+---
+
+# 60. AI CAPABILITIES
+
+Siapkan architecture agar AI dapat ditambahkan.
+
+Gunakan AI untuk:
+
+- route recommendation;
+- waste volume forecasting;
+- anomaly detection;
+- contamination analysis dari foto;
+- complaint classification;
+- operational recommendation;
+- demand prediction;
+- off-taker price analysis;
+- household education.
+
+Namun jangan membuat AI menjadi dependency untuk workflow utama.
+
+Jika AI down, operasional TPS tetap harus berjalan.
+
+---
+
+# 61. IMPLEMENTATION RULES
+
+Jangan membuat mock UI saja.
+
+Implementasikan:
+
+database;
+
+migration;
+
+API;
+
+validation;
+
+business logic;
+
+authentication;
+
+RBAC;
+
+UI;
+
+testing;
+
+seed;
+
+error handling.
+
+Jangan menaruh business logic utama di React component.
+
+Gunakan clean architecture / modular architecture.
+
+Pisahkan domain:
+
+Identity
+
+Organization
+
+Pickup
+
+Routing
+
+TPS Operations
+
+Waste Bank
+
+Green Point
+
+Inventory
+
+Finance
+
+Fleet
+
+Complaint
+
+Analytics.
+
+---
+
+# 62. DOCUMENTATION
+
+Buat:
+
+README.md
+
+ARCHITECTURE.md
+
+DATABASE.md
+
+API.md
+
+RBAC.md
+
+WORKFLOW.md
+
+TESTING.md
+
+DEPLOYMENT.md.
+
+Buat Mermaid diagram untuk:
+
+system architecture;
+
+pickup lifecycle;
+
+Bank Sampah workflow;
+
+Green Point workflow;
+
+TPS processing;
+
+database relationship.
+
+---
+
+# 63. CHECKLIST
+
+Setelah setiap phase selesai:
+
+buat checklist:
+
+DONE
+
+PARTIAL
+
+NOT IMPLEMENTED
+
+BLOCKED.
+
+Jangan menganggap fitur selesai hanya karena UI tersedia.
+
+Feature dianggap DONE jika:
+
+UI selesai;
+
+API selesai;
+
+database selesai;
+
+validation selesai;
+
+authorization selesai;
+
+test selesai;
+
+error state selesai;
+
+mobile selesai.
+
+---
+
+# 64. OUTPUT PERTAMA YANG SAYA INGINKAN
+
+Sebelum coding besar-besaran, buat:
+
+1. Product Requirements Document;
+2. system architecture;
+3. domain architecture;
+4. RBAC matrix;
+5. database ERD;
+6. lifecycle diagram;
+7. navigation structure;
+8. screen list;
+9. API contract;
+10. phased implementation plan;
+11. acceptance criteria;
+12. test strategy.
+
+Setelah itu langsung mulai Phase 1 tanpa menunggu konfirmasi tambahan.
+
+Jika terdapat keputusan minor yang belum ditentukan, pilih default terbaik dan dokumentasikan sebagai assumption.
+
+Jangan berhenti hanya untuk menanyakan hal kecil.
+
+---
+
+# 65. PRODUCT GOAL
+
+Produk akhir harus terasa seperti:
+
+**TPS 3R Operating System**
+
+bukan sekadar:
+
+**aplikasi pencatatan sampah.**
+
+Sistem harus menghubungkan:
+
+Warga
+
+→ Petugas
+
+→ Armada
+
+→ Pengambilan
+
+→ TPS 3R
+
+→ Pengolahan
+
+→ Bank Sampah
+
+→ Green Point
+
+→ Recycler / Off-taker
+
+→ Keuangan
+
+→ Pemerintah / Manajemen
+
+dalam satu data flow yang dapat diaudit.
+
+North Star:
+
+**semakin sedikit residu yang dikirim ke TPA dan semakin tinggi partisipasi pemilahan masyarakat.**

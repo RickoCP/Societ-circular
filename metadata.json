@@ -1,0 +1,6 @@
+{
+  "name": "TPS3R Management System",
+  "description": "Waste Collection & TPS 3R Command Center: platform end-to-end pengelolaan operasional TPS 3R, Bank Sampah, rute armada, insentif pemilahan Green Point, dan pengolahan sampah menuju zero-waste.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

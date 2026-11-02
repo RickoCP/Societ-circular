@@ -1,0 +1,369 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export type UserRole =
+  | 'SUPER_ADMIN'
+  | 'VILLAGE_ADMIN'
+  | 'TPS_MANAGER'
+  | 'FIELD_COORDINATOR'
+  | 'COLLECTOR'
+  | 'TPS_OPERATOR'
+  | 'WASTE_BANK_OPERATOR'
+  | 'TREASURER'
+  | 'CITIZEN'
+  | 'BUSINESS_PARTNER';
+
+export type WasteType = 'ORGANIC' | 'RECYCLABLE' | 'RESIDUE' | 'B3_SPECIAL';
+
+export type PickupStatus =
+  | 'REPORTED'
+  | 'SCHEDULED'
+  | 'ASSIGNED'
+  | 'ON_ROUTE'
+  | 'ARRIVED'
+  | 'COLLECTED'
+  | 'DELIVERED_TO_TPS'
+  | 'WEIGHED'
+  | 'PROCESSED'
+  | 'FAILED_PICKUP'
+  | 'CANCELLED'
+  | 'RESCHEDULED';
+
+export type SlaStatus = 'NORMAL' | 'WARNING' | 'CRITICAL' | 'BREACH' | 'FAILED' | 'COLLECTED' | 'NO_REQUEST';
+
+export type SortingRating = 'EXCELLENT' | 'GOOD' | 'CONTAMINATED' | 'UNSORTED';
+
+export type ContaminationType = 'PLASTIC' | 'DIAPERS' | 'GLASS' | 'METAL' | 'HAZARDOUS' | 'OTHER';
+
+export type FailedReason =
+  | 'NOT_FOUND'
+  | 'NOT_PUT_OUT'
+  | 'UNSORTED'
+  | 'ACCESS_BLOCKED'
+  | 'VEHICLE_FULL'
+  | 'VEHICLE_BROKEN'
+  | 'ROAD_IMPASSABLE'
+  | 'HAZARDOUS_CONDITION'
+  | 'OTHER';
+
+export type VehicleStatus = 'AVAILABLE' | 'ASSIGNED' | 'ON_ROUTE' | 'FULL' | 'MAINTENANCE' | 'BROKEN';
+
+export type ProcessingMethod = 'COMPOST_AEROBIC' | 'MAGGOT_BSF' | 'SHREDDING' | 'RESIDUE_BALING';
+
+export type TicketStatus = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+
+export type SubscriptionType = 'RESIDENTIAL' | 'BUSINESS_SMALL' | 'BUSINESS_MEDIUM' | 'BUSINESS_LARGE';
+
+export interface UserSession {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  roleLabel: string;
+  avatar: string;
+  organizationId: string;
+  tpsId?: string;
+  householdId?: string;
+}
+
+export interface Household {
+  id: string;
+  code: string; // e.g., 'BS-RT05-0183'
+  headName: string;
+  phone: string;
+  membersCount: number;
+  address: string;
+  village: string;
+  rw: string;
+  rt: string;
+  zone: string;
+  lat: number;
+  lng: number;
+  type: 'HOUSEHOLD' | 'BUSINESS';
+  businessName?: string;
+  subscriptionPlan: SubscriptionType;
+  wasteScore: number; // 0 - 100
+  tier: 'BRONZE' | 'SILVER' | 'GOLD' | 'CHAMPION';
+  active: boolean;
+  bankBalance: number;
+  greenPoints: number;
+  currentPickupRequestId?: string;
+}
+
+export interface PickupRequest {
+  id: string;
+  householdId: string;
+  householdCode: string;
+  headName: string;
+  address: string;
+  rt: string;
+  rw: string;
+  lat: number;
+  lng: number;
+  wasteType: WasteType;
+  bagCount: number;
+  estVolumeLiters: number;
+  photoUrl?: string;
+  notes?: string;
+  status: PickupStatus;
+  reportedAt: string; // ISO
+  scheduledDate: string;
+  slaDeadline: string; // ISO
+  ageHours: number;
+  slaStatus: SlaStatus;
+  assignedCollectorId?: string;
+  assignedVehicleId?: string;
+  assignedRouteId?: string;
+  collectedAt?: string;
+  sortingRating?: SortingRating;
+  contaminations?: ContaminationType[];
+  failedReason?: FailedReason;
+  failedNotes?: string;
+}
+
+export interface RouteStop {
+  id: string;
+  routeId: string;
+  householdId: string;
+  pickupRequestId: string;
+  sequence: number;
+  status: 'PENDING' | 'ARRIVED' | 'COMPLETED' | 'FAILED';
+  householdCode: string;
+  headName: string;
+  address: string;
+  wasteType: WasteType;
+  bagCount: number;
+  lat: number;
+  lng: number;
+  notes?: string;
+  priorityScore: number;
+}
+
+export interface Route {
+  id: string;
+  tpsId: string;
+  name: string;
+  zone: string;
+  wasteType: WasteType;
+  collectorId: string;
+  collectorName: string;
+  vehicleId: string;
+  vehiclePlate: string;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED';
+  date: string;
+  totalStops: number;
+  completedStops: number;
+  stops: RouteStop[];
+  estDistanceKm: number;
+}
+
+export interface Vehicle {
+  id: string;
+  tpsId: string;
+  plateNumber: string;
+  name: string;
+  type: 'Motor Roda Tiga' | 'Pick-up' | 'Dump Truck';
+  capacityKg: number;
+  currentLoadKg: number;
+  status: VehicleStatus;
+  driverName?: string;
+  fuelPercent: number;
+  odometerKm: number;
+  lat: number;
+  lng: number;
+}
+
+export interface Collector {
+  id: string;
+  name: string;
+  phone: string;
+  tpsId: string;
+  vehicleId?: string;
+  rating: number;
+  active: boolean;
+  activeRouteId?: string;
+  completedTodayCount: number;
+  attendanceStatus: 'PRESENT' | 'ON_DUTY' | 'LEAVE';
+}
+
+export interface WasteMaterial {
+  id: string;
+  code: string;
+  name: string;
+  category: 'PLASTIC' | 'PAPER' | 'METAL' | 'GLASS' | 'ORGANIC_PROCESSED' | 'OTHER';
+  unit: string;
+  grade: string;
+  purchasePricePerKg: number;
+  sellingPricePerKg: number;
+  effectiveDate: string;
+  stockKg: number;
+}
+
+export interface WasteBankTransaction {
+  id: string;
+  householdId: string;
+  householdCode: string;
+  householdName: string;
+  materialId: string;
+  materialName: string;
+  grossWeightKg: number;
+  deductionKg: number;
+  netWeightKg: number;
+  unitPrice: number;
+  amountRp: number;
+  type: 'DEPOSIT' | 'WITHDRAWAL';
+  timestamp: string;
+  operatorName: string;
+  notes?: string;
+}
+
+export interface GreenPointTransaction {
+  id: string;
+  householdId: string;
+  householdCode: string;
+  householdName: string;
+  pointsChange: number;
+  balanceAfter: number;
+  reason: string;
+  timestamp: string;
+  relatedRequestId?: string;
+}
+
+export interface RewardCatalogItem {
+  id: string;
+  name: string;
+  category: 'SEED' | 'FERTILIZER' | 'GARDEN_KIT' | 'GROCERY';
+  pointsRequired: number;
+  stock: number;
+  description: string;
+  imageUrl: string;
+}
+
+export interface RewardRedemption {
+  id: string;
+  householdId: string;
+  householdName: string;
+  rewardId: string;
+  rewardName: string;
+  pointsSpent: number;
+  status: 'PENDING' | 'READY_FOR_PICKUP' | 'COLLECTED';
+  timestamp: string;
+}
+
+export interface Offtaker {
+  id: string;
+  name: string;
+  companyName: string;
+  phone: string;
+  materialsAccepted: string[];
+  paymentTerm: string;
+  contractStatus: 'ACTIVE' | 'EXPIRED' | 'TRIAL';
+}
+
+export interface MaterialSale {
+  id: string;
+  offtakerId: string;
+  offtakerName: string;
+  materialId: string;
+  materialName: string;
+  weightKg: number;
+  salePricePerKg: number;
+  totalSaleRp: number;
+  cogsRp: number;
+  marginRp: number;
+  transactionDate: string;
+  recordedBy: string;
+}
+
+export interface ProcessingBatch {
+  id: string;
+  code: string;
+  method: ProcessingMethod;
+  inputKg: number;
+  outputKg: number;
+  residueKg: number;
+  startDate: string;
+  estimatedFinishDate: string;
+  status: 'IN_PROCESS' | 'MATURED' | 'HARVESTED';
+  notes: string;
+}
+
+export interface InventoryItem {
+  id: string;
+  tpsId: string;
+  materialCode: string;
+  category: 'PLASTIC' | 'PAPER' | 'METAL' | 'GLASS' | 'ORGANIC_PROCESSED' | 'OTHER';
+  name: string;
+  currentStockKg: number;
+  minThresholdKg: number;
+  locationBin: string;
+  avgPurchasePrice: number;
+  estSalesPrice: number;
+}
+
+export interface WeighingRecord {
+  id: string;
+  tpsId: string;
+  vehiclePlate: string;
+  collectorName: string;
+  routeZone: string;
+  wasteType: WasteType;
+  grossKg: number;
+  tareKg: number;
+  netKg: number;
+  weighedAt: string;
+  operatorName: string;
+}
+
+export interface ComplaintTicket {
+  id: string;
+  ticketNo: string; // e.g. WASTE-20261102-0041
+  householdId: string;
+  householdName: string;
+  householdAddress: string;
+  phone: string;
+  category: 'MISSED_PICKUP' | 'LATE_PICKUP' | 'SPILLAGE' | 'STAFF_CONDUCT' | 'ODOR' | 'SYSTEM_AUTO_SLA';
+  description: string;
+  status: TicketStatus;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'EMERGENCY';
+  createdAt: string;
+  assignedStaff?: string;
+  resolutionNotes?: string;
+  resolvedAt?: string;
+}
+
+export interface CashflowEntry {
+  id: string;
+  type: 'INCOME' | 'EXPENSE';
+  category:
+    | 'SUBSCRIPTION_IURAN'
+    | 'RECYCLABLE_SALE'
+    | 'COMPOST_SALE'
+    | 'MAGGOT_SALE'
+    | 'SALARY'
+    | 'FUEL_MAINTENANCE'
+    | 'ELECTRICITY_UTILITY'
+    | 'OPERATIONAL_OTHER';
+  title: string;
+  amountRp: number;
+  date: string;
+  referenceNo?: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actorName: string;
+  actorRole: UserRole;
+  action: string;
+  targetEntity: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface RegisteredUser extends UserSession {
+  password?: string;
+  createdAt: string;
+}
