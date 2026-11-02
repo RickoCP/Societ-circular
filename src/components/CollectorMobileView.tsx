@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ContaminationType, FailedReason, RouteStop, SortingRating } from '../types';
+import { CollectorRouteMap } from './CollectorRouteMap';
 import {
   AlertCircle,
   AlertTriangle,
@@ -260,6 +261,11 @@ export const CollectorMobileView: React.FC = () => {
                 <strong>Catatan Warga:</strong> {currentStop.notes}
               </div>
             )}
+
+            {/* Real Interactive Leaflet Mini Map for Collector */}
+            <div className="mt-3">
+              <CollectorRouteMap currentStop={currentStop} className="h-40 w-full" />
+            </div>
           </div>
 
           {/* Sequence Carousel / Stop Mini Selector */}

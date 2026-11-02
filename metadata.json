@@ -1,6 +1,6 @@
 {
-  "name": "TPS3R Management System",
-  "description": "Waste Collection & TPS 3R Command Center: platform end-to-end pengelolaan operasional TPS 3R, Bank Sampah, rute armada, insentif pemilahan Green Point, dan pengolahan sampah menuju zero-waste.",
+  "name": "TPS3R OS - Sistem Operasional Sampah Desa Sukamaju",
+  "description": "Sistem informasi cerdas pengelolaan sampah terintegrasi, pemetaan real-time, armada jemputan, bank sampah, dan operasional TPS 3R mandiri.",
   "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

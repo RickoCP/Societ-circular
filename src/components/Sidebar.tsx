@@ -27,6 +27,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { isRoleAllowedMenu } from '../utils/rolePermissions';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
   activeTab: string;
@@ -98,7 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  const navGroups = [
+  const rawNavGroups = [
     {
       groupTitle: 'OPERASIONAL UTAMA',
       items: [
@@ -114,14 +116,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           label: 'Collector App',
           icon: Smartphone,
           badge: currentUser.role === 'COLLECTOR' ? 'Tugas Anda' : 'Lapangan',
-          badgeColor: currentUser.role === 'COLLECTOR' ? 'bg-orange-500 text-slate-950 font-bold' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
+          badgeColor:
+            currentUser.role === 'COLLECTOR'
+              ? 'bg-orange-500 text-slate-950 font-bold'
+              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
         },
         {
           id: 'citizen',
           label: 'Portal Warga & Mitra',
           icon: Home,
-          badge: (currentUser.role === 'CITIZEN' || currentUser.role === 'BUSINESS_PARTNER') ? 'Akun Anda' : 'Jemput',
-          badgeColor: (currentUser.role === 'CITIZEN' || currentUser.role === 'BUSINESS_PARTNER') ? 'bg-teal-400 text-slate-950 font-bold' : 'bg-teal-500/20 text-teal-300 border border-teal-500/30',
+          badge:
+            currentUser.role === 'CITIZEN' || currentUser.role === 'BUSINESS_PARTNER'
+              ? 'Akun Anda'
+              : 'Jemput',
+          badgeColor:
+            currentUser.role === 'CITIZEN' || currentUser.role === 'BUSINESS_PARTNER'
+              ? 'bg-teal-400 text-slate-950 font-bold'
+              : 'bg-teal-500/20 text-teal-300 border border-teal-500/30',
         },
         {
           id: 'bank-sampah',
@@ -139,8 +150,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'tps-ops',
           label: 'Operasional TPS 3R',
           icon: Factory,
-          badge: currentUser.role === 'TPS_OPERATOR' ? 'Tugas Anda' : (currentUser.role === 'CITIZEN' ? 'Publik' : undefined),
-          badgeColor: currentUser.role === 'TPS_OPERATOR' ? 'bg-cyan-400 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400',
+          badge: currentUser.role === 'TPS_OPERATOR' ? 'Tugas Anda' : undefined,
+          badgeColor:
+            currentUser.role === 'TPS_OPERATOR'
+              ? 'bg-cyan-400 text-slate-950 font-bold'
+              : 'bg-slate-800 text-slate-400',
         },
         {
           id: 'fleet',
@@ -151,8 +165,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'finance',
           label: 'Keuangan & Iuran',
           icon: BarChart3,
-          badge: currentUser.role === 'TREASURER' ? 'Tugas Anda' : (currentUser.role === 'CITIZEN' ? 'Transparansi' : undefined),
-          badgeColor: currentUser.role === 'TREASURER' ? 'bg-indigo-400 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400',
+          badge: currentUser.role === 'TREASURER' ? 'Tugas Anda' : undefined,
+          badgeColor:
+            currentUser.role === 'TREASURER'
+              ? 'bg-indigo-400 text-slate-950 font-bold'
+              : 'bg-slate-800 text-slate-400',
         },
         {
           id: 'complaints',
@@ -184,6 +201,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
   ];
+
+  // Filter groups and items strictly by active user role
+  const filteredNavGroups = rawNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isRoleAllowedMenu(currentUser.role, item.id)),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const totalVisibleItems = filteredNavGroups.reduce((acc, g) => acc + g.items.length, 0);
 
   const handleNavClick = (id: string) => {
     setActiveTab(id);
@@ -238,115 +265,166 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* North Star Metric Widget */}
-      <div className="p-3.5 sm:p-4 mx-3 my-3 rounded-2xl bg-gradient-to-br from-emerald-950/80 to-slate-950 border border-emerald-800/40 shadow-sm">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">
-            North Star Metric
-          </span>
-          <span className="text-[10px] text-slate-400 font-medium">Target 70%</span>
+      {/* Role-Specific Filter Info Bar */}
+      <div className="px-4 py-2 bg-slate-950/60 border-b border-slate-800/70 flex items-center justify-between text-[11px]">
+        <div className="flex items-center gap-1.5 text-slate-400">
+          <Shield className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Menu Peran:</span>
+          <strong className="text-white truncate max-w-[120px]">{currentUser.roleLabel}</strong>
         </div>
-        <div className="flex items-baseline justify-between mt-1">
-          <span className="text-2xl font-black text-white">{diversionRate}%</span>
-          <span className="text-[11px] text-emerald-300 font-semibold">Teralihkan TPA</span>
-        </div>
-        <div className="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
-          <div
-            className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full rounded-full transition-all duration-500"
-            style={{ width: `${Math.min(100, diversionRate)}%` }}
-          />
-        </div>
+        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-800 text-emerald-400 border border-slate-700">
+          {totalVisibleItems} Menu
+        </span>
       </div>
 
-      {/* Navigation Group Items */}
-      <div className="flex-1 px-3 py-2 space-y-4">
-        {navGroups.map((group, idx) => (
-          <div key={idx} className="space-y-1">
-            <span className="px-3 text-[10px] font-extrabold text-slate-500 tracking-wider block mb-1">
+      {/* Navigation Groups (Filtered strictly by active user role) */}
+      <nav className="flex-1 p-3 space-y-4">
+        {filteredNavGroups.map((group, gIdx) => (
+          <div key={gIdx} className="space-y-1">
+            <h3 className="px-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
               {group.groupTitle}
-            </span>
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              const isPrimary = isPrimaryRoleModule(item.id);
+            </h3>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                const isPrimary = isPrimaryRoleModule(item.id);
 
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleNavClick(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer transition relative ${
-                    isActive
-                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
-                      : isPrimary
-                      ? 'bg-emerald-950/40 text-emerald-300 border border-emerald-800/50 hover:bg-emerald-900/50'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 truncate">
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : isPrimary ? 'text-emerald-400' : 'text-slate-400'}`} />
-                    <span className="truncate">{item.label}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isPrimary && !isActive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    )}
-                    {item.badge && (
-                      <span
-                        className={`text-[10px] font-black px-1.5 py-0.5 rounded-md shrink-0 ${
-                          isActive ? 'bg-white/20 text-white' : item.badgeColor || 'bg-slate-800 text-slate-300'
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleNavClick(item.id)}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer group text-left ${
+                      isActive
+                        ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20 font-bold'
+                        : isPrimary
+                        ? 'bg-emerald-950/40 text-emerald-300 hover:bg-slate-800/90 border border-emerald-500/30'
+                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${
+                          isActive
+                            ? 'text-slate-950'
+                            : isPrimary
+                            ? 'text-emerald-400'
+                            : 'text-slate-400 group-hover:text-emerald-400'
                         }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 ml-1.5">
+                      {isPrimary && !isActive && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                      )}
+                      {item.badge && (
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold leading-none ${
+                            isActive ? 'bg-slate-950 text-white' : item.badgeColor || 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ))}
 
-        {/* Demo Launcher Section */}
-        <div className="pt-2 border-t border-slate-800/80">
-          <span className="px-3 text-[10px] font-extrabold text-slate-500 tracking-wider block mb-2">
-            SIMULASI & SKENARIO DEMO
-          </span>
-          <div className="grid grid-cols-3 gap-1.5 px-1">
-            <button
-              onClick={() => triggerDemo('A')}
-              className="py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-[10px] font-bold text-center cursor-pointer transition border border-slate-700/60"
-            >
-              Demo A
-            </button>
-            <button
-              onClick={() => triggerDemo('B')}
-              className="py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-[10px] font-bold text-center cursor-pointer transition border border-slate-700/60"
-            >
-              Demo B
-            </button>
-            <button
-              onClick={() => triggerDemo('C')}
-              className="py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-[10px] font-bold text-center cursor-pointer transition border border-slate-700/60"
-            >
-              Demo C
-            </button>
+        {/* Live Diversion Rate Metric Tile */}
+        <div className="p-3 bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/60 rounded-2xl border border-emerald-500/30 shadow-inner">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-bold text-slate-300">Target Diversi TPA</span>
+            <span className="text-xs font-black text-emerald-400">{diversionRate}%</span>
           </div>
-          <button
-            onClick={resetToSeed}
-            className="w-full mt-2 py-1.5 px-2 bg-slate-800/50 hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 rounded-lg text-[10px] font-semibold text-center cursor-pointer transition flex items-center justify-center gap-1.5 border border-slate-800"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset Data Contoh</span>
-          </button>
+          <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+            <div
+              className="bg-gradient-to-r from-emerald-500 to-teal-400 h-2 rounded-full transition-all duration-700"
+              style={{ width: `${diversionRate}%` }}
+            />
+          </div>
+          <p className="text-[10px] text-slate-400 mt-2 leading-relaxed">
+            Target Desa: min 70% sampah terolah lokal di TPS 3R & teralihkan dari TPA.
+          </p>
         </div>
-      </div>
 
-      {/* User Session & Authentication Card Footer with Role Indicators */}
-      <div className="p-3 border-t border-slate-800 bg-slate-950/60">
+        {/* One-Click Scenario Simulation Demos (For Admin, Coordinator, Manager) */}
+        {(currentUser.role === 'SUPER_ADMIN' ||
+          currentUser.role === 'TPS_MANAGER' ||
+          currentUser.role === 'FIELD_COORDINATOR' ||
+          currentUser.role === 'VILLAGE_ADMIN') && (
+          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Simulasi Alur TPS3R
+              </span>
+              <button
+                onClick={resetToSeed}
+                title="Reset data ke awal"
+                className="text-[10px] text-slate-400 hover:text-rose-400 flex items-center gap-1 cursor-pointer transition"
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+                Reset
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              <button
+                onClick={() => triggerDemo('A')}
+                className="p-2 text-left rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 text-[11px] cursor-pointer transition hover:border-emerald-500/50 group"
+              >
+                <div className="font-bold text-white group-hover:text-emerald-300 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  Demo A: Jemput ➔ Nilai ➔ +15 Poin
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 pl-3">
+                  Rumah Bu Dewi terpilah istimewa
+                </div>
+              </button>
+
+              <button
+                onClick={() => triggerDemo('B')}
+                className="p-2 text-left rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 text-[11px] cursor-pointer transition hover:border-teal-500/50 group"
+              >
+                <div className="font-bold text-white group-hover:text-teal-300 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-400"></span>
+                  Demo B: Bank Sampah ➔ Saldo Warga
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 pl-3">
+                  Setor 10kg Kardus & Plastik PET
+                </div>
+              </button>
+
+              <button
+                onClick={() => triggerDemo('C')}
+                className="p-2 text-left rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 text-[11px] cursor-pointer transition hover:border-rose-500/50 group"
+              >
+                <div className="font-bold text-white group-hover:text-rose-300 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+                  Demo C: Overdue 48j ➔ Re-Assign
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 pl-3">
+                  Tanggap SLA Breach Pak Budi
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+      </nav>
+
+      {/* User Session, PWA Install & Role Switcher */}
+      <div className="p-3 border-t border-slate-800/80 bg-slate-950/80 space-y-2 mt-auto">
+        {/* PWA Install Button */}
+        <PWAInstallButton className="w-full" variant="compact" />
+
         {isAuthenticated ? (
           <div className="space-y-2">
-            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+            <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 space-y-2">
               <div className="flex items-center gap-2.5">
                 <img
                   src={currentUser.avatar}
@@ -366,15 +444,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   Hak Akses:
                 </span>
                 <span className="font-medium text-slate-200">
-                  {currentUser.role === 'SUPER_ADMIN' ? 'Akses Penuh' :
-                   currentUser.role === 'VILLAGE_ADMIN' ? 'Supervisi Desa' :
-                   currentUser.role === 'TPS_MANAGER' ? 'Manager Operasional' :
-                   currentUser.role === 'COLLECTOR' ? 'Petugas Lapangan' :
-                   currentUser.role === 'TPS_OPERATOR' ? 'Operator TPS 3R' :
-                   currentUser.role === 'WASTE_BANK_OPERATOR' ? 'Kasir Bank Sampah' :
-                   currentUser.role === 'TREASURER' ? 'Otorisasi Kas' :
-                   currentUser.role === 'FIELD_COORDINATOR' ? 'Koor. Armada' :
-                   currentUser.role === 'BUSINESS_PARTNER' ? 'Mitra Komersial' : 'Warga / Nasabah'}
+                  {currentUser.role === 'SUPER_ADMIN'
+                    ? 'Akses Penuh'
+                    : currentUser.role === 'VILLAGE_ADMIN'
+                    ? 'Supervisi Desa'
+                    : currentUser.role === 'TPS_MANAGER'
+                    ? 'Manager Operasional'
+                    : currentUser.role === 'COLLECTOR'
+                    ? 'Petugas Lapangan'
+                    : currentUser.role === 'TPS_OPERATOR'
+                    ? 'Operator TPS 3R'
+                    : currentUser.role === 'WASTE_BANK_OPERATOR'
+                    ? 'Kasir Bank Sampah'
+                    : currentUser.role === 'TREASURER'
+                    ? 'Otorisasi Kas'
+                    : currentUser.role === 'FIELD_COORDINATOR'
+                    ? 'Koor. Armada'
+                    : currentUser.role === 'BUSINESS_PARTNER'
+                    ? 'Mitra Komersial'
+                    : 'Warga / Nasabah'}
                 </span>
               </div>
             </div>

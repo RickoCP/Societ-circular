@@ -7,6 +7,7 @@ import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { getMarkerColor } from '../domain/rules';
 import { Household, PickupRequest, SlaStatus, WasteType } from '../types';
+import { RealLeafletMap } from './RealLeafletMap';
 import {
   AlertCircle,
   AlertTriangle,
@@ -348,164 +349,15 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
           </div>
         </div>
 
-        {/* Map Canvas / Visual Area */}
-        <div className="relative h-[480px] sm:h-[540px] bg-slate-950 overflow-hidden select-none">
-          {/* Street Grid SVG Background */}
-          <svg className="absolute inset-0 w-full h-full pointer-events-none opacity-40">
-            <defs>
-              <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
-                <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#334155" strokeWidth="0.8" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#grid)" />
-
-            {/* Major Arterial Roads */}
-            <line x1="10%" y1="50%" x2="90%" y2="50%" stroke="#475569" strokeWidth="6" strokeLinecap="round" />
-            <line x1="50%" y1="10%" x2="50%" y2="90%" stroke="#475569" strokeWidth="6" strokeLinecap="round" />
-            <path
-              d="M 15% 20% Q 50% 35% 85% 25%"
-              fill="none"
-              stroke="#334155"
-              strokeWidth="4"
-              strokeDasharray="4 4"
-            />
-            <path
-              d="M 20% 80% Q 55% 65% 85% 78%"
-              fill="none"
-              stroke="#334155"
-              strokeWidth="4"
-              strokeDasharray="4 4"
-            />
-
-            {/* Route 01 Overlay Line */}
-            <path
-              d="M 48% 52% L 40% 42% L 32% 44% L 26% 56% L 55% 28%"
-              fill="none"
-              stroke="#10b981"
-              strokeWidth="3.5"
-              strokeDasharray="6 3"
-              className="animate-pulse"
-            />
-          </svg>
-
-          {/* Central TPS 3R Facility Hub Marker */}
-          <div
-            className="absolute transform -translate-x-1/2 -translate-y-1/2 z-20 cursor-pointer group"
-            style={{ left: '50%', top: '50%' }}
-          >
-            <div className="relative flex items-center justify-center">
-              <span className="animate-ping absolute inline-flex h-12 w-12 rounded-full bg-emerald-400 opacity-25"></span>
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 border-2 border-white shadow-xl flex items-center justify-center text-white">
-                <Sparkles className="w-5 h-5 font-bold" />
-              </div>
-            </div>
-            <div className="absolute top-11 left-1/2 -translate-x-1/2 bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow whitespace-nowrap border border-slate-700 pointer-events-none">
-              TPS 3R Berkah Mandiri (Pusat)
-            </div>
-          </div>
-
-          {/* Active Vehicle Marker (Live Simulated Movement) */}
-          <div
-            className="absolute transform -translate-x-1/2 -translate-y-1/2 z-25 transition-all duration-1000 ease-in-out cursor-pointer"
-            style={{ left: '38%', top: '44%' }}
-            onClick={() => onNavigateToCollector && onNavigateToCollector()}
-          >
-            <div className="relative flex items-center justify-center">
-              <span className="animate-ping absolute inline-flex h-8 w-8 rounded-full bg-amber-400 opacity-40"></span>
-              <div className="w-8 h-8 rounded-full bg-amber-500 border-2 border-white shadow-lg flex items-center justify-center text-slate-950 font-bold">
-                <Truck className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-amber-950/95 text-amber-300 text-[9px] font-bold px-1.5 py-0.5 rounded shadow whitespace-nowrap border border-amber-500/50">
-              Viar D 3341 SKM (On Route)
-            </div>
-          </div>
-
-          {/* Household Markers Grid */}
-          <div className="absolute inset-0 p-6 pointer-events-auto">
-            {filteredNodes.map((node, idx) => {
-              // Convert lat/lng to screen percentages around center
-              const xPercent = 50 + (node.lng - 107.6191) * 8000;
-              const yPercent = 50 - (node.lat - (-6.9175)) * 8000;
-
-              const isSelected = selectedHousehold?.id === node.id;
-              const { color, tailwindBg } = node.markerMeta;
-
-              return (
-                <div
-                  key={node.id}
-                  onClick={() => setSelectedHousehold(node)}
-                  className={`absolute transform -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all duration-200 group z-10 ${
-                    isSelected ? 'scale-150 z-30' : 'hover:scale-130 hover:z-20'
-                  }`}
-                  style={{
-                    left: `${Math.min(94, Math.max(6, xPercent))}%`,
-                    top: `${Math.min(92, Math.max(8, yPercent))}%`,
-                  }}
-                  title={`${node.code} - ${node.headName} (${node.markerMeta.label})`}
-                >
-                  {/* Heatmap blur blob if enabled */}
-                  {showHeatmap && node.activeReq && (
-                    <div
-                      className="absolute -inset-3 rounded-full opacity-60 blur-md pointer-events-none"
-                      style={{ backgroundColor: color }}
-                    />
-                  )}
-
-                  {/* Node Dot / Marker */}
-                  <div
-                    className={`w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border-2 border-slate-900 shadow-md flex items-center justify-center transition-all ${
-                      isSelected ? 'ring-4 ring-white' : ''
-                    }`}
-                    style={{ backgroundColor: color }}
-                  >
-                    {node.slaStatus === 'BREACH' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
-                    )}
-                  </div>
-
-                  {/* Micro label on hover */}
-                  <div className="hidden group-hover:block absolute bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] px-2 py-0.5 rounded shadow-lg whitespace-nowrap border border-slate-700 pointer-events-none z-40">
-                    <span className="font-semibold">{node.code}</span> - {node.headName}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Color Status Legend Bar (Pasal 7) */}
-          <div className="absolute bottom-3 left-3 right-3 sm:left-auto sm:right-3 bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300 shadow-xl flex flex-wrap items-center gap-2 sm:gap-3 z-30">
-            <span className="font-semibold text-white text-[10px] uppercase tracking-wider">Status SLA:</span>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
-              <span>Abu-abu (Tanpa Request)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-              <span>Biru (&lt;24j)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-              <span>Hijau (Diambil)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-yellow-500"></span>
-              <span>Kuning (1 Hari)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
-              <span>Oranye (2 Hari)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
-              <span className="text-red-400 font-semibold">Merah (&ge;3 Hari Breach)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
-              <span>Ungu (Gagal)</span>
-            </div>
-          </div>
-        </div>
+        {/* Real Interactive Leaflet Map Canvas (Token-Free OpenStreetMap & CARTO) */}
+        <RealLeafletMap
+          nodes={filteredNodes}
+          selectedHousehold={selectedHousehold}
+          onSelectHousehold={(node) => setSelectedHousehold(node)}
+          showHeatmap={showHeatmap}
+          onNavigateToCollector={onNavigateToCollector}
+          className="w-full h-[500px] sm:h-[560px]"
+        />
       </div>
 
       {/* Household Detail Drawer (Opens on Marker Click) */}

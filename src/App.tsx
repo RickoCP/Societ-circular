@@ -20,46 +20,36 @@ import { ComplaintsView } from './components/ComplaintsView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AuditLogView } from './components/AuditLogView';
 import { DocumentationView } from './components/DocumentationView';
+import { isRoleAllowedMenu, getDefaultTabForRole } from './utils/rolePermissions';
+import { useOnlineStatus } from './hooks/usePWAInstall';
+import { WifiOff } from 'lucide-react';
 
 function MainLayout() {
   const { currentUser, isMobileSidebarOpen, setIsMobileSidebarOpen } = useApp();
-  const [activeTab, setActiveTab] = useState<string>('command-center');
+  const [activeTab, setActiveTab] = useState<string>(() => getDefaultTabForRole(currentUser.role));
   const prevRoleRef = useRef(currentUser.role);
+  const isOnline = useOnlineStatus();
 
-  // Auto-switch to recommended primary workspace when user role changes
+  // Auto-switch to recommended primary workspace when user role changes or if current tab is unauthorized
   useEffect(() => {
     if (prevRoleRef.current !== currentUser.role) {
       prevRoleRef.current = currentUser.role;
-      switch (currentUser.role) {
-        case 'COLLECTOR':
-          setActiveTab('collector');
-          break;
-        case 'CITIZEN':
-        case 'BUSINESS_PARTNER':
-          setActiveTab('citizen');
-          break;
-        case 'TPS_OPERATOR':
-          setActiveTab('tps-ops');
-          break;
-        case 'WASTE_BANK_OPERATOR':
-          setActiveTab('bank-sampah');
-          break;
-        case 'TREASURER':
-          setActiveTab('finance');
-          break;
-        case 'FIELD_COORDINATOR':
-        case 'TPS_MANAGER':
-        case 'VILLAGE_ADMIN':
-        case 'SUPER_ADMIN':
-        default:
-          setActiveTab('command-center');
-          break;
-      }
+      setActiveTab(getDefaultTabForRole(currentUser.role));
+    } else if (!isRoleAllowedMenu(currentUser.role, activeTab)) {
+      setActiveTab(getDefaultTabForRole(currentUser.role));
     }
-  }, [currentUser.role]);
+  }, [currentUser.role, activeTab]);
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row font-sans antialiased text-slate-800">
+      {/* Offline Status Alert Banner */}
+      {!isOnline && (
+        <div className="fixed top-0 left-0 right-0 z-50 bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg">
+          <WifiOff className="w-4 h-4 animate-bounce" />
+          <span>Mode Offline PWA Aktif: Data lokal tersimpan & akan disinkronkan saat terhubung kembali.</span>
+        </div>
+      )}
+
       {/* Desktop & Tablet Sidebar */}
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
@@ -109,9 +99,9 @@ function MainLayout() {
         <footer className="bg-white border-t border-slate-200 py-4 mt-auto mb-16 md:mb-0">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
             <div className="flex items-center gap-2 justify-center sm:justify-start">
-              <span className="font-semibold text-slate-700">TPS3R Management System</span>
+              <span className="font-semibold text-slate-700">TPS3R OS Sukamaju</span>
               <span>•</span>
-              <span>Waste Collection & TPS 3R Operating System</span>
+              <span>Waste Collection & Processing System</span>
             </div>
             <div>
               <span>KSM TPS 3R Berkah Mandiri • Desa Sukamaju</span>

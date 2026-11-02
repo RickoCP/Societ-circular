@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#022c22" />
+    </linearGradient>
+    <linearGradient id="emeraldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="50%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="glowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#059669" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Background rounded rectangle -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect width="504" height="504" x="4" y="4" rx="108" fill="none" stroke="#10b981" stroke-opacity="0.25" stroke-width="4" />
+
+  <!-- Center Circle Base -->
+  <circle cx="256" cy="236" r="140" fill="#064e3b" fill-opacity="0.4" stroke="#10b981" stroke-opacity="0.3" stroke-width="4" />
+
+  <!-- Recycling / Circular Flow Arrows in Emblem -->
+  <g filter="url(#shadow)" fill="none" stroke="url(#emeraldGrad)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Arc 1 -->
+    <path d="M 180 160 A 110 110 0 0 1 340 160" />
+    <!-- Arrowhead 1 -->
+    <path d="M 326 130 L 354 162 L 320 188" fill="url(#emeraldGrad)" stroke-width="6" />
+
+    <!-- Arc 2 -->
+    <path d="M 364 220 A 110 110 0 0 1 270 340" />
+    <!-- Arrowhead 2 -->
+    <path d="M 284 358 L 254 340 L 268 310" fill="url(#emeraldGrad)" stroke-width="6" />
+
+    <!-- Arc 3 -->
+    <path d="M 224 336 A 110 110 0 0 1 150 220" />
+    <!-- Arrowhead 3 -->
+    <path d="M 136 248 L 148 214 L 180 234" fill="url(#emeraldGrad)" stroke-width="6" />
+  </g>
+
+  <!-- Central Leaf motif -->
+  <path d="M 256 160 C 230 200 216 230 226 264 C 236 296 270 306 286 284 C 300 264 296 220 256 160 Z"
+        fill="url(#glowGrad)" />
+  <path d="M 256 180 Q 252 230 274 274" stroke="#047857" stroke-width="4" stroke-linecap="round" fill="none" />
+
+  <!-- Sparkle Accent -->
+  <polygon points="340,110 348,126 364,134 348,142 340,158 332,142 316,134 332,126" fill="#fef08a" />
+  <polygon points="170,120 175,130 185,135 175,140 170,150 165,140 155,135 165,130" fill="#6ee7b7" />
+
+  <!-- App Typography Banner -->
+  <text x="256" y="420" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="44" fill="#ffffff" text-anchor="middle" letter-spacing="2">
+    TPS3R OS
+  </text>
+  <text x="256" y="455" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="20" fill="#34d399" text-anchor="middle" letter-spacing="3">
+    SUKAMAJU MANDIRI
+  </text>
+</svg>

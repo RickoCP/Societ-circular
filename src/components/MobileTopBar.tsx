@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Sparkles, User, ShieldCheck } from 'lucide-react';
+import { Sparkles, User } from 'lucide-react';
 
 interface MobileTopBarProps {
   onOpenMenu?: () => void;
@@ -43,9 +43,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = () => {
   };
 
   return (
-    <header className="md:hidden sticky top-0 z-30 bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between shadow-md border-b border-slate-800">
-      {/* Brand & Role Tag (No hamburger button as requested) */}
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="md:hidden sticky top-0 z-30 bg-slate-900 text-white px-3 sm:px-4 py-2.5 flex items-center justify-between shadow-md border-b border-slate-800">
+      {/* Brand & Role Tag */}
+      <div className="flex items-center gap-2 min-w-0">
         <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-500 via-teal-400 to-emerald-300 flex items-center justify-center text-slate-950 font-black shadow-md shadow-emerald-500/20 shrink-0">
           <Sparkles className="w-4 h-4" />
         </div>
@@ -53,7 +53,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = () => {
           <div className="flex items-center gap-1.5">
             <span className="font-extrabold text-sm text-white tracking-tight">TPS3R OS</span>
             <span
-              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border truncate max-w-[110px] ${getRoleBadgeStyle()}`}
+              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border truncate max-w-[105px] ${getRoleBadgeStyle()}`}
               title={currentUser.roleLabel}
             >
               {currentUser.roleLabel.replace('Petugas ', '').replace('Operator ', '').replace('Koordinator ', 'Koor ')}
@@ -63,11 +63,11 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = () => {
         </div>
       </div>
 
-      {/* Metrics & User Profile */}
+      {/* Metrics & User Profile (Clean layout without PWA badge) */}
       <div className="flex items-center gap-2 shrink-0">
-        {/* Metric badge */}
+        {/* Diversion Metric badge */}
         <div className="bg-emerald-950/80 border border-emerald-700/50 px-2 py-0.5 rounded-lg text-right">
-          <span className="text-[9px] text-emerald-400 block font-bold leading-tight">Diversion</span>
+          <span className="text-[9px] text-emerald-400 block font-bold leading-tight">Diversi</span>
           <strong className="text-xs text-white leading-tight">{diversionRate}%</strong>
         </div>
 
