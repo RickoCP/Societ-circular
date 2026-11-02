@@ -51,7 +51,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = () => {
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="font-extrabold text-sm text-white tracking-tight">TPS3R OS</span>
+            <span className="font-extrabold text-sm text-white tracking-tight">SocieT Circular</span>
             <span
               className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full border truncate max-w-[105px] ${getRoleBadgeStyle()}`}
               title={currentUser.roleLabel}
@@ -59,7 +59,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = () => {
               {currentUser.roleLabel.replace('Petugas ', '').replace('Operator ', '').replace('Koordinator ', 'Koor ')}
             </span>
           </div>
-          <p className="text-[10px] text-slate-400 truncate">Desa Sukamaju Mandiri</p>
+          <p className="text-[10px] text-slate-400 truncate">Sukamaju Mandiri</p>
         </div>
       </div>
 

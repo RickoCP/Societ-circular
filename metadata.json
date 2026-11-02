@@ -1,6 +1,6 @@
 {
-  "name": "TPS3R OS - Sistem Operasional Sampah Desa Sukamaju",
-  "description": "Sistem informasi cerdas pengelolaan sampah terintegrasi, pemetaan real-time, armada jemputan, bank sampah, dan operasional TPS 3R mandiri.",
+  "name": "SocieT Circular",
+  "description": "SocieT Circular - Sistem operasional cerdas pengelolaan sampah terintegrasi, pemetaan real-time, bank sampah, armada jemputan, dan sirkular ekonomi TPS 3R.",
   "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

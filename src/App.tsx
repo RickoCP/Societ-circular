@@ -99,9 +99,9 @@ function MainLayout() {
         <footer className="bg-white border-t border-slate-200 py-4 mt-auto mb-16 md:mb-0">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
             <div className="flex items-center gap-2 justify-center sm:justify-start">
-              <span className="font-semibold text-slate-700">TPS3R OS Sukamaju</span>
+              <span className="font-semibold text-slate-700">SocieT Circular</span>
               <span>•</span>
-              <span>Waste Collection & Processing System</span>
+              <span>Waste Collection & Circular Processing System</span>
             </div>
             <div>
               <span>KSM TPS 3R Berkah Mandiri • Desa Sukamaju</span>

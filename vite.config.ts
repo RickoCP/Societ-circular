@@ -13,9 +13,9 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
-          name: 'TPS3R OS - Sistem Operasional Sampah Desa Sukamaju',
-          short_name: 'TPS3R OS',
-          description: 'Sistem operasional pengelolaan sampah terintegrasi, pemetaan real-time, armada jemputan, bank sampah, dan TPS 3R.',
+          name: 'SocieT Circular - Sistem Operasional Sampah & Sirkular',
+          short_name: 'SocieT Circular',
+          description: 'Sistem operasional cerdas pengelolaan sampah terintegrasi, pemetaan real-time, bank sampah, armada jemputan, dan sirkular ekonomi TPS 3R.',
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',

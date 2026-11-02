@@ -235,12 +235,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <h2 className="font-black text-white text-base tracking-tight">TPS3R OS</h2>
+              <h2 className="font-black text-white text-base tracking-tight">SocieT Circular</h2>
               <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-extrabold px-1.5 py-0.5 rounded border border-emerald-500/30">
                 PRO
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 font-medium">Desa Sukamaju Mandiri</p>
+            <p className="text-[11px] text-slate-400 font-medium">TPS 3R Sukamaju Mandiri</p>
           </div>
         </div>
 

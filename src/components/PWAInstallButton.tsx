@@ -39,7 +39,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       return (
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 ${className}`}
-          title="TPS3R OS sudah terpasang di perangkat Anda"
+          title="SocieT Circular sudah terpasang di perangkat Anda"
         >
           <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[3]" />
           <span>PWA Terpasang</span>
@@ -49,7 +49,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     return (
       <div className={`flex items-center gap-2 p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs ${className}`}>
         <Check className="w-4 h-4 text-emerald-400 shrink-0 stroke-[3]" />
-        <span>Aplikasi TPS3R OS aktif sebagai Web App (PWA).</span>
+        <span>Aplikasi SocieT Circular aktif sebagai Web App (PWA).</span>
       </div>
     );
   }
@@ -64,7 +64,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             ? 'px-2.5 py-1 text-[11px] rounded-lg bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-slate-950 shadow-sm shadow-emerald-500/20'
             : 'w-full py-2 px-3 text-xs rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md font-extrabold'
         } ${className}`}
-        title="Pasang TPS3R OS ke HP atau Laptop Anda"
+        title="Pasang SocieT Circular ke HP atau Laptop Anda"
       >
         <Download className="w-3.5 h-3.5 group-hover:-translate-y-0.5 transition-transform" />
         <span>Install PWA</span>
@@ -87,7 +87,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <Smartphone className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-sm">Pasang TPS3R OS (PWA)</h3>
+                <h3 className="font-bold text-white text-sm">Pasang SocieT Circular (PWA)</h3>
                 <p className="text-[11px] text-slate-400">Akses cepat offline & tanpa instalasi Play Store</p>
               </div>
             </div>
