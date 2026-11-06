@@ -55,7 +55,7 @@ function MainLayout() {
 
       {/* Mobile Slide-Over Drawer with Backdrop Overlay (Opened via 'Menu Lain' on bottom nav) */}
       {isMobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex animate-fadeIn">
+        <div className="fixed inset-0 z-[100] md:hidden flex animate-fadeIn">
           {/* Backdrop Overlay */}
           <div
             className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm transition-opacity"

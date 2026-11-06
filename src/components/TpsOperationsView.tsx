@@ -485,7 +485,7 @@ export const TpsOperationsView: React.FC = () => {
 
       {/* Modal Mulai Batch Baru */}
       {showBatchModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scroll animate-fadeIn">
             <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
               <Factory className="w-5 h-5 text-emerald-600" />
@@ -551,7 +551,7 @@ export const TpsOperationsView: React.FC = () => {
 
       {/* Modal Panen Batch */}
       {harvestingBatchId && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scroll animate-fadeIn">
             <h3 className="font-bold text-slate-900 text-base">Panen Batch Pengolahan</h3>
             <p className="text-xs text-slate-500 mt-1">Catat hasil bersih panen dan residu tersisa:</p>

@@ -121,7 +121,7 @@ export const CollectorRouteMap: React.FC<CollectorRouteMapProps> = ({
   }, [currentStop]);
 
   return (
-    <div className={`relative rounded-xl overflow-hidden border border-slate-700 shadow-md ${className}`}>
+    <div className={`relative isolate z-0 rounded-xl overflow-hidden border border-slate-700 shadow-md ${className}`}>
       <div ref={mapContainerRef} className="w-full h-full min-h-[170px]" />
       <div className="absolute top-2 left-2 z-10 bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-lg border border-slate-700 flex items-center gap-1.5 shadow">
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>

@@ -538,7 +538,7 @@ export const CitizenPortalView: React.FC = () => {
 
       {/* Modal Request "Sampah Siap Diambil" */}
       {showPickupModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl animate-fadeIn max-h-[90vh] overflow-y-auto custom-scroll">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
@@ -683,7 +683,7 @@ export const CitizenPortalView: React.FC = () => {
 
       {/* Modal Tarik Saldo Tunai */}
       {showWithdrawModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl animate-fadeIn max-h-[90vh] overflow-y-auto custom-scroll">
             <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
               <Wallet className="w-5 h-5 text-blue-600" />
@@ -729,7 +729,7 @@ export const CitizenPortalView: React.FC = () => {
 
       {/* Modal Keluhan / Pengaduan */}
       {showComplaintModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-fadeIn max-h-[90vh] overflow-y-auto custom-scroll">
             <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-rose-600" />

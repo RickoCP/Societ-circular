@@ -56,6 +56,7 @@ export const CollectorMobileView: React.FC = () => {
   const [failedReason, setFailedReason] = useState<FailedReason>('NOT_PUT_OUT');
   const [failedNotes, setFailedNotes] = useState('');
   const [qrScannedSuccess, setQrScannedSuccess] = useState(false);
+  const [showRouteMap, setShowRouteMap] = useState(true);
 
   const currentStop = route.stops[activeStopIndex] || route.stops[0];
   const activeReq = requests.find((r) => r.id === currentStop?.pickupRequestId);
@@ -262,9 +263,24 @@ export const CollectorMobileView: React.FC = () => {
               </div>
             )}
 
-            {/* Real Interactive Leaflet Mini Map for Collector */}
+            {/* Real Interactive Leaflet Mini Map for Collector with Toggle */}
             <div className="mt-3">
-              <CollectorRouteMap currentStop={currentStop} className="h-40 w-full" />
+              <div className="flex items-center justify-between mb-1.5 text-xs text-slate-300">
+                <span className="font-semibold flex items-center gap-1.5 text-[11px]">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Peta Rute GPS Lapangan:</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRouteMap(!showRouteMap)}
+                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+                >
+                  {showRouteMap ? 'Sembunyikan' : 'Buka Peta'}
+                </button>
+              </div>
+              {showRouteMap && (
+                <CollectorRouteMap currentStop={currentStop} className="h-40 w-full" />
+              )}
             </div>
           </div>
 
@@ -361,7 +377,7 @@ export const CollectorMobileView: React.FC = () => {
 
       {/* QR Scanner Modal Simulator */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl text-center animate-fadeIn text-white max-h-[90vh] overflow-y-auto custom-scroll">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
@@ -406,7 +422,7 @@ export const CollectorMobileView: React.FC = () => {
 
       {/* Sorting Quality Assessment Modal (Pasal 13) */}
       {showQualityModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl animate-fadeIn text-white max-h-[90vh] overflow-y-auto custom-scroll">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-amber-400" />
@@ -510,7 +526,7 @@ export const CollectorMobileView: React.FC = () => {
 
       {/* Pickup Failed Modal (Pasal 12) */}
       {showFailedModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl animate-fadeIn text-white max-h-[90vh] overflow-y-auto custom-scroll">
             <h3 className="text-base font-bold text-rose-400 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-rose-500" />

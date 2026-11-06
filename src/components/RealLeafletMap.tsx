@@ -434,7 +434,7 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
   };
 
   return (
-    <div className={`relative overflow-hidden rounded-2xl border border-slate-700/80 shadow-xl ${className}`}>
+    <div className={`relative isolate z-0 overflow-hidden rounded-2xl border border-slate-700/80 shadow-xl ${className}`}>
       {/* Map DOM Container */}
       <div ref={mapContainerRef} className="w-full h-full min-h-[440px] z-0" />
 

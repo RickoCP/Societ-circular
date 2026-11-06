@@ -72,7 +72,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* Guide Modal for iOS / Unsupported auto-prompt browsers */}
       {showGuideModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
           <div className="bg-slate-900 border border-slate-700 text-slate-200 rounded-2xl max-w-sm w-full p-5 shadow-2xl relative">
             <button
               onClick={() => setShowGuideModal(false)}

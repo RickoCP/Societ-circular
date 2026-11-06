@@ -16,28 +16,74 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script>
-      // Suppress benign WebSocket connection drops in AI Studio iframe preview environment
-      const _origConsoleError = console.error;
-      console.error = function (...args) {
-        if (
-          args.length > 0 &&
-          args.some((arg) => typeof arg === 'string' && (arg.includes('WebSocket') || arg.includes('websocket') || arg.includes('vite-hmr')))
-        ) {
-          return;
+      // Virtualize and neutralize Vite HMR WebSocket in AI Studio iframe environment
+      (function () {
+        const OrigWS = window.WebSocket;
+        if (OrigWS) {
+          window.WebSocket = function (url, protocols) {
+            const isViteHmr =
+              protocols === 'vite-hmr' ||
+              (Array.isArray(protocols) && protocols.includes('vite-hmr')) ||
+              (typeof url === 'string' && (url.includes('vite-hmr') || url.includes('/@vite/')));
+
+            if (isViteHmr) {
+              const target = new EventTarget();
+              target.url = url;
+              target.protocol = 'vite-hmr';
+              target.readyState = 1; // WebSocket.OPEN
+              target.binaryType = 'blob';
+              target.send = function () {};
+              target.close = function () {
+                target.readyState = 3; // WebSocket.CLOSED
+                const closeEv = new Event('close');
+                Object.defineProperty(closeEv, 'wasClean', { value: true });
+                target.dispatchEvent(closeEv);
+              };
+              setTimeout(function () {
+                target.dispatchEvent(new Event('open'));
+              }, 0);
+              return target;
+            }
+
+            return new OrigWS(url, protocols);
+          };
+
+          window.WebSocket.prototype = OrigWS.prototype;
+          window.WebSocket.CONNECTING = OrigWS.CONNECTING;
+          window.WebSocket.OPEN = OrigWS.OPEN;
+          window.WebSocket.CLOSING = OrigWS.CLOSING;
+          window.WebSocket.CLOSED = OrigWS.CLOSED;
         }
-        _origConsoleError.apply(console, args);
-      };
-      window.addEventListener('error', function (event) {
-        if (event.message && (event.message.includes('WebSocket') || event.message.includes('websocket'))) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        }
-      });
-      window.addEventListener('unhandledrejection', function (event) {
-        if (event.reason && (event.reason.message?.includes('WebSocket') || String(event.reason).includes('WebSocket'))) {
-          event.preventDefault();
-        }
-      });
+
+        // Suppress benign WebSocket connection error logs in AI Studio iframe preview environment
+        const _origConsoleError = console.error;
+        console.error = function (...args) {
+          if (
+            args.length > 0 &&
+            args.some(
+              (arg) =>
+                typeof arg === 'string' &&
+                (arg.includes('WebSocket') || arg.includes('websocket') || arg.includes('vite-hmr') || arg.includes('[vite]'))
+            )
+          ) {
+            return;
+          }
+          _origConsoleError.apply(console, args);
+        };
+
+        window.addEventListener('error', function (event) {
+          if (event.message && (event.message.includes('WebSocket') || event.message.includes('websocket'))) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        });
+
+        window.addEventListener('unhandledrejection', function (event) {
+          if (event.reason && (event.reason.message?.includes('WebSocket') || String(event.reason).includes('WebSocket'))) {
+            event.preventDefault();
+          }
+        });
+      })();
     </script>
   </head>
   <body class="bg-slate-100 antialiased selection:bg-emerald-500 selection:text-white">
