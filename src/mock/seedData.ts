@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {
+import type {
   AuditLog,
   CashflowEntry,
   Collector,
@@ -24,7 +24,7 @@ import {
   WasteBankTransaction,
   WasteMaterial,
   WeighingRecord,
-} from '../types';
+} from '../types/index.ts';
 
 export const CURRENT_USER_SESSIONS: Record<UserRole, UserSession> = {
   SUPER_ADMIN: {

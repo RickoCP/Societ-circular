@@ -3,14 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {
+import type {
   ContaminationType,
   PickupRequest,
   PickupStatus,
   SlaStatus,
   SortingRating,
   WasteType,
-} from '../types';
+} from '../types/index.ts';
 
 /**
  * Menghitung umur request dalam jam dan status SLA sesuai spesifikasi:

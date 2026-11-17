@@ -61,6 +61,9 @@ export interface UserSession {
   name: string;
   email: string;
   phone: string;
+  address?: string;
+  rt?: string;
+  rw?: string;
   role: UserRole;
   roleLabel: string;
   avatar: string;
@@ -186,7 +189,7 @@ export interface Collector {
   active: boolean;
   activeRouteId?: string;
   completedTodayCount: number;
-  attendanceStatus: 'PRESENT' | 'ON_DUTY' | 'LEAVE';
+  attendanceStatus: 'PRESENT' | 'ON_DUTY' | 'LEAVE' | 'OFF';
 }
 
 export interface WasteMaterial {
@@ -218,6 +221,9 @@ export interface WasteBankTransaction {
   timestamp: string;
   operatorName: string;
   notes?: string;
+  voided?: boolean;
+  voidedAt?: string;
+  voidedBy?: string;
 }
 
 export interface GreenPointTransaction {
@@ -361,6 +367,32 @@ export interface AuditLog {
   targetEntity: string;
   details: string;
   timestamp: string;
+}
+
+export interface SubscriptionInvoice {
+  id: string;
+  invoiceNo: string;
+  householdId: string;
+  householdCode: string;
+  headName: string;
+  rt: string;
+  rw: string;
+  plan: SubscriptionType;
+  period: string;
+  amountRp: number;
+  status: 'PAID' | 'UNPAID';
+  paidAt?: string;
+  recordedBy?: string;
+}
+
+export interface ResidueTransfer {
+  id: string;
+  weightKg: number;
+  vehiclePlate: string;
+  destinationTpa: string;
+  transferredAt: string;
+  operatorName: string;
+  notes?: string;
 }
 
 export interface RegisteredUser extends UserSession {

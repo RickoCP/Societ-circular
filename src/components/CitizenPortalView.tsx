@@ -10,23 +10,18 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
-  Award,
   Calendar,
   Check,
   CheckCircle,
-  ChevronRight,
-  Clock,
-  CreditCard,
   Gift,
-  HelpCircle,
+  History,
   Leaf,
   MapPin,
   Package,
-  Plus,
+  Pencil,
   QrCode,
-  Send,
   Sparkles,
-  TrendingUp,
+  Trash2,
   Truck,
   Wallet,
   X,
@@ -39,6 +34,8 @@ export const CitizenPortalView: React.FC = () => {
     requests,
     catalog,
     requestPickup,
+    updatePickupRequest,
+    cancelPickupRequest,
     withdrawBankBalance,
     redeemReward,
     fileComplaint,
@@ -46,22 +43,31 @@ export const CitizenPortalView: React.FC = () => {
     pointTransactions,
   } = useApp();
 
-  // State for selected household (can be switched by supervisor roles)
-  const isSupervisor = ['SUPER_ADMIN', 'TPS_MANAGER', 'FIELD_COORDINATOR', 'VILLAGE_ADMIN', 'TREASURER', 'COLLECTOR', 'TPS_OPERATOR', 'WASTE_BANK_OPERATOR'].includes(currentUser.role);
+  const isSupervisor = [
+    'SUPER_ADMIN',
+    'TPS_MANAGER',
+    'FIELD_COORDINATOR',
+    'VILLAGE_ADMIN',
+    'TREASURER',
+    'COLLECTOR',
+    'TPS_OPERATOR',
+    'WASTE_BANK_OPERATOR',
+  ].includes(currentUser.role);
   const isBusiness = currentUser.role === 'BUSINESS_PARTNER';
 
-  const defaultHhId = currentUser.householdId || (isBusiness ? (households.find(h => h.type === 'BUSINESS')?.id || households[0].id) : households[0].id);
+  const defaultHhId =
+    currentUser.householdId ||
+    (isBusiness ? households.find((h) => h.type === 'BUSINESS')?.id || households[0].id : households[0].id);
   const [selectedHhId, setSelectedHhId] = useState<string>(defaultHhId);
 
-  // Sync selected household if currentUser changes
   React.useEffect(() => {
     if (currentUser.householdId) {
       setSelectedHhId(currentUser.householdId);
     } else if (currentUser.role === 'BUSINESS_PARTNER') {
-      const comm = households.find(h => h.type === 'BUSINESS');
+      const comm = households.find((h) => h.type === 'BUSINESS');
       if (comm) setSelectedHhId(comm.id);
     }
-  }, [currentUser]);
+  }, [currentUser, households]);
 
   const currentHousehold = households.find((h) => h.id === selectedHhId) || households[0];
 
@@ -75,11 +81,21 @@ export const CitizenPortalView: React.FC = () => {
         r.status === 'ARRIVED')
   );
 
+  const hhPointTxs = pointTransactions.filter((p) => p.householdId === currentHousehold.id);
+  const hhBankTxs = bankTransactions.filter((b) => b.householdId === currentHousehold.id);
+
   // Modal states
   const [showPickupModal, setShowPickupModal] = useState(false);
+  const [editingRequestId, setEditingRequestId] = useState<string | null>(null);
+  const [confirmCancelReq, setConfirmCancelReq] = useState(false);
+
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
   const [showComplaintModal, setShowComplaintModal] = useState(false);
+  const [showPointHistoryModal, setShowPointHistoryModal] = useState(false);
+  const [showBankHistoryModal, setShowBankHistoryModal] = useState(false);
+
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
   // Form states
   const [selectedWasteType, setSelectedWasteType] = useState<WasteType>('ORGANIC');
@@ -91,8 +107,56 @@ export const CitizenPortalView: React.FC = () => {
   const [complaintDesc, setComplaintDesc] = useState('');
   const [complaintCat, setComplaintCat] = useState<ComplaintTicket['category']>('MISSED_PICKUP');
 
+  const notifySuccess = (msg: string) => {
+    setErrorNotice(null);
+    setFeedbackNotice(msg);
+    setTimeout(() => setFeedbackNotice(null), 5000);
+  };
+
+  const notifyError = (msg: string) => {
+    setFeedbackNotice(null);
+    setErrorNotice(msg);
+    setTimeout(() => setErrorNotice(null), 5000);
+  };
+
+  const openNewPickupModal = () => {
+    setEditingRequestId(null);
+    setSelectedWasteType('ORGANIC');
+    setBagCount(2);
+    setEstVolume(15);
+    setPickupNotes('');
+    setShowPickupModal(true);
+  };
+
+  const openEditPickupModal = () => {
+    if (!activeRequest) return;
+    setEditingRequestId(activeRequest.id);
+    setSelectedWasteType(activeRequest.wasteType);
+    setBagCount(activeRequest.bagCount);
+    setEstVolume(activeRequest.estVolumeLiters);
+    setPickupNotes(activeRequest.notes || '');
+    setShowPickupModal(true);
+  };
+
   const handleRequestSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (editingRequestId) {
+      const ok = updatePickupRequest(editingRequestId, {
+        wasteType: selectedWasteType,
+        bagCount,
+        estVolumeLiters: estVolume,
+        notes: pickupNotes,
+      });
+      setShowPickupModal(false);
+      setEditingRequestId(null);
+      if (ok) {
+        notifySuccess('Permintaan penjemputan berhasil diperbarui!');
+      } else {
+        notifyError('Permintaan sudah dalam proses pengangkutan dan tidak dapat diubah.');
+      }
+      return;
+    }
+
     requestPickup({
       householdId: currentHousehold.id,
       wasteType: selectedWasteType,
@@ -101,30 +165,38 @@ export const CitizenPortalView: React.FC = () => {
       notes: pickupNotes,
     });
     setShowPickupModal(false);
-    setFeedbackNotice('Penjemputan berhasil dilaporkan! Petugas sedang dijadwalkan.');
-    setTimeout(() => setFeedbackNotice(null), 5000);
+    notifySuccess('Penjemputan berhasil dilaporkan! Petugas sedang dijadwalkan.');
+  };
+
+  const handleCancelActiveRequest = () => {
+    if (!activeRequest) return;
+    const ok = cancelPickupRequest(activeRequest.id);
+    setConfirmCancelReq(false);
+    if (ok) {
+      notifySuccess('Permintaan penjemputan berhasil dibatalkan.');
+    } else {
+      notifyError('Permintaan tidak dapat dibatalkan karena sudah ditugaskan ke armada.');
+    }
   };
 
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const success = withdrawBankBalance(currentHousehold.id, withdrawAmount);
     if (success) {
-      setFeedbackNotice(`Pencairan dana Rp ${withdrawAmount.toLocaleString('id-ID')} berhasil diproses.`);
       setShowWithdrawModal(false);
+      notifySuccess(`Pencairan dana Rp ${withdrawAmount.toLocaleString('id-ID')} berhasil diproses.`);
     } else {
-      alert('Saldo tidak mencukupi.');
+      notifyError('Saldo Bank Sampah tidak mencukupi untuk nominal penarikan tersebut.');
     }
-    setTimeout(() => setFeedbackNotice(null), 5000);
   };
 
   const handleRedeemItem = (rewardId: string, itemName: string) => {
     const success = redeemReward(currentHousehold.id, rewardId);
     if (success) {
-      setFeedbackNotice(`Berhasil menukarkan reward ${itemName}! Silakan ambil di TPS 3R.`);
+      notifySuccess(`Berhasil menukarkan reward ${itemName}! Silakan ambil di TPS 3R.`);
     } else {
-      alert('Poin Anda belum mencukupi untuk reward ini.');
+      notifyError('Poin Anda belum mencukupi untuk reward ini.');
     }
-    setTimeout(() => setFeedbackNotice(null), 5000);
   };
 
   const handleComplaintSubmit = (e: React.FormEvent) => {
@@ -135,9 +207,12 @@ export const CitizenPortalView: React.FC = () => {
       description: complaintDesc,
     });
     setShowComplaintModal(false);
-    setFeedbackNotice('Laporan keluhan Anda sudah masuk ke sistem dan mendapatkan nomor tiket.');
-    setTimeout(() => setFeedbackNotice(null), 5000);
+    setComplaintDesc('');
+    notifySuccess('Laporan keluhan Anda sudah masuk ke sistem dan mendapatkan nomor tiket.');
   };
+
+  const canEditOrCancelActive =
+    activeRequest && (activeRequest.status === 'REPORTED' || activeRequest.status === 'SCHEDULED');
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -145,10 +220,22 @@ export const CitizenPortalView: React.FC = () => {
       {feedbackNotice && (
         <div className="bg-emerald-600 text-white p-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between shadow-md animate-fadeIn">
           <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-200" />
+            <CheckCircle className="w-4 h-4 text-emerald-200 shrink-0" />
             <span>{feedbackNotice}</span>
           </div>
           <button onClick={() => setFeedbackNotice(null)} className="text-xs bg-emerald-700 px-2 py-0.5 rounded cursor-pointer">
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {errorNotice && (
+        <div className="bg-rose-600 text-white p-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between shadow-md animate-fadeIn">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-200 shrink-0" />
+            <span>{errorNotice}</span>
+          </div>
+          <button onClick={() => setErrorNotice(null)} className="text-xs bg-rose-700 px-2 py-0.5 rounded cursor-pointer">
             Tutup
           </button>
         </div>
@@ -186,11 +273,13 @@ export const CitizenPortalView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className={`rounded-2xl p-3 sm:p-3.5 flex items-center justify-between border text-xs ${
-          isBusiness
-            ? 'bg-amber-950/40 border-amber-700/50 text-amber-200'
-            : 'bg-emerald-950/40 border-emerald-700/50 text-emerald-200'
-        }`}>
+        <div
+          className={`rounded-2xl p-3 sm:p-3.5 flex items-center justify-between border text-xs ${
+            isBusiness
+              ? 'bg-amber-950/40 border-amber-700/50 text-amber-200'
+              : 'bg-emerald-950/40 border-emerald-700/50 text-emerald-200'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
             <span className="font-semibold">
@@ -226,7 +315,6 @@ export const CitizenPortalView: React.FC = () => {
             </p>
           </div>
 
-          {/* Waste Score Badge */}
           <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3 border border-white/15 flex items-center gap-3">
             <div className="w-12 h-12 rounded-xl bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center justify-center font-black text-lg">
               {currentHousehold.wasteScore}
@@ -235,25 +323,22 @@ export const CitizenPortalView: React.FC = () => {
               <div className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold">
                 Household Waste Score
               </div>
-              <div className="text-sm font-bold text-amber-300">
-                Tingkat: {currentHousehold.tier}
-              </div>
+              <div className="text-sm font-bold text-amber-300">Tingkat: {currentHousehold.tier}</div>
               <div className="text-[10px] text-slate-300">Kepatuhan Pemilahan 94%</div>
             </div>
           </div>
         </div>
 
-        {/* QR Code Chip & Info */}
         <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
           <div className="flex items-center gap-2">
             <QrCode className="w-4 h-4 text-emerald-400" />
             <span>QR Household terpasang di pagar rumah untuk validasi collector.</span>
           </div>
-          <span className="text-emerald-300 font-medium">Layanan Aktif: Berlangganan Warga</span>
+          <span className="text-emerald-300 font-medium">Layanan Aktif: {currentHousehold.subscriptionPlan}</span>
         </div>
       </div>
 
-      {/* PRIMARY CTA: "SAMPAH SIAP DIAMBIL" (Pasal 5) */}
+      {/* PRIMARY CTA: "SAMPAH SIAP DIAMBIL" */}
       <div className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-emerald-500 shadow-xl shadow-emerald-500/10 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 mb-2">
@@ -269,7 +354,7 @@ export const CitizenPortalView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setShowPickupModal(true)}
+          onClick={openNewPickupModal}
           className="px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold rounded-2xl text-base shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-3 transition-all transform hover:-translate-y-0.5 cursor-pointer shrink-0"
         >
           <Package className="w-5 h-5 text-emerald-200" />
@@ -281,21 +366,67 @@ export const CitizenPortalView: React.FC = () => {
       {/* Real-time Pickup Tracker (If active request exists) */}
       {activeRequest && (
         <div className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-800">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
             <div className="flex items-center gap-2">
               <Truck className="w-4 h-4 text-emerald-400" />
               <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                Status Penjemputan Real-Time
+                Status Penjemputan Real-Time ({activeRequest.status})
               </span>
             </div>
-            <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full font-bold border border-emerald-500/30">
-              {activeRequest.wasteType} • {activeRequest.bagCount} Kantong
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full font-bold border border-emerald-500/30">
+                {activeRequest.wasteType} • {activeRequest.bagCount} Kantong (~{activeRequest.estVolumeLiters}L)
+              </span>
+              {canEditOrCancelActive && (
+                <>
+                  <button
+                    type="button"
+                    onClick={openEditPickupModal}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+                  {confirmCancelReq ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={handleCancelActiveRequest}
+                        className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                      >
+                        Ya, Batalkan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelReq(false)}
+                        className="px-2 py-1 bg-slate-700 text-slate-200 rounded-lg text-[11px] cursor-pointer"
+                      >
+                        Tidak
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelReq(true)}
+                      className="px-2.5 py-1 bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Batalkan</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
+
+          {activeRequest.notes && (
+            <div className="mt-3 text-[11px] text-slate-300 bg-slate-800/70 px-3 py-2 rounded-xl border border-slate-700/80">
+              Catatan: {activeRequest.notes}
+            </div>
+          )}
 
           {/* Stepper */}
           <div className="grid grid-cols-4 gap-2 mt-5 text-center">
-            {/* Step 1: Dilaporkan */}
             <div className="flex flex-col items-center">
               <div className="w-8 h-8 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center font-bold text-xs shadow-lg shadow-emerald-500/30">
                 <Check className="w-4 h-4" />
@@ -306,7 +437,6 @@ export const CitizenPortalView: React.FC = () => {
               </span>
             </div>
 
-            {/* Step 2: Dijadwalkan / Assigned */}
             <div className="flex flex-col items-center">
               <div
                 className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
@@ -318,10 +448,11 @@ export const CitizenPortalView: React.FC = () => {
                 2
               </div>
               <span className="text-xs font-bold text-white mt-1.5">Petugas Ditugaskan</span>
-              <span className="text-[10px] text-slate-400">Budi Santoso (Viar 01)</span>
+              <span className="text-[10px] text-slate-400">
+                {activeRequest.assignedCollectorId ? 'Petugas Terjadwal' : 'Menunggu Jadwal'}
+              </span>
             </div>
 
-            {/* Step 3: Dalam Perjalanan */}
             <div className="flex flex-col items-center">
               <div
                 className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
@@ -333,10 +464,9 @@ export const CitizenPortalView: React.FC = () => {
                 3
               </div>
               <span className="text-xs font-bold text-white mt-1.5">Dalam Perjalanan</span>
-              <span className="text-[10px] text-slate-400">Sedang menuju RT 05</span>
+              <span className="text-[10px] text-slate-400">Menuju {currentHousehold.rt}</span>
             </div>
 
-            {/* Step 4: Selesai */}
             <div className="flex flex-col items-center">
               <div className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center font-bold text-xs">
                 4
@@ -368,9 +498,7 @@ export const CitizenPortalView: React.FC = () => {
           </div>
 
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold text-emerald-600">
-              {currentHousehold.greenPoints}
-            </span>
+            <span className="text-3xl font-extrabold text-emerald-600">{currentHousehold.greenPoints}</span>
             <span className="text-xs font-medium text-slate-500">Poin Aktif</span>
           </div>
 
@@ -379,10 +507,17 @@ export const CitizenPortalView: React.FC = () => {
           </p>
 
           <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Konsistensi Pemilahan: <strong>Tinggi</strong></span>
-            <span className="text-emerald-700 font-semibold cursor-pointer hover:underline">
-              Lihat Riwayat Poin
+            <span className="text-slate-500">
+              Riwayat: <strong>{hhPointTxs.length} Mutasi</strong>
             </span>
+            <button
+              type="button"
+              onClick={() => setShowPointHistoryModal(true)}
+              className="text-emerald-700 font-semibold cursor-pointer hover:underline flex items-center gap-1"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Lihat Riwayat Poin</span>
+            </button>
           </div>
         </div>
 
@@ -418,15 +553,22 @@ export const CitizenPortalView: React.FC = () => {
           </p>
 
           <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Rekening: <strong>{currentHousehold.code}</strong></span>
-            <span className="text-blue-700 font-semibold cursor-pointer hover:underline">
-              Riwayat Setoran
+            <span className="text-slate-500">
+              Rekening: <strong>{currentHousehold.code}</strong>
             </span>
+            <button
+              type="button"
+              onClick={() => setShowBankHistoryModal(true)}
+              className="text-blue-700 font-semibold cursor-pointer hover:underline flex items-center gap-1"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Riwayat Setoran ({hhBankTxs.length})</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Reward Catalog Section (Pasal 16) */}
+      {/* Reward Catalog Section */}
       <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -488,11 +630,12 @@ export const CitizenPortalView: React.FC = () => {
 
       {/* Jadwal Wilayah & Tombol Pengaduan */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Jadwal Pengambilan */}
         <div className="md:col-span-2 bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
           <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2 mb-3">
             <Calendar className="w-4 h-4 text-emerald-600" />
-            <span>Jadwal Pengambilan Rutin Wilayah RT 05 / RW 02</span>
+            <span>
+              Jadwal Pengambilan Rutin Wilayah {currentHousehold.rt} / {currentHousehold.rw}
+            </span>
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -516,7 +659,6 @@ export const CitizenPortalView: React.FC = () => {
           </div>
         </div>
 
-        {/* Complaint Button */}
         <div className="bg-slate-50 rounded-3xl p-6 border border-slate-200 flex flex-col justify-between">
           <div>
             <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center mb-2">
@@ -536,17 +678,22 @@ export const CitizenPortalView: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal Request "Sampah Siap Diambil" */}
+      {/* Modal Request / Edit "Sampah Siap Diambil" */}
       {showPickupModal && (
         <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl animate-fadeIn max-h-[90vh] overflow-y-auto custom-scroll">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Package className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-extrabold text-slate-900 text-base">Ajukan Sampah Siap Diambil</h3>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  {editingRequestId ? 'Edit Permintaan Penjemputan' : 'Ajukan Sampah Siap Diambil'}
+                </h3>
               </div>
               <button
-                onClick={() => setShowPickupModal(false)}
+                onClick={() => {
+                  setShowPickupModal(false);
+                  setEditingRequestId(null);
+                }}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -554,7 +701,6 @@ export const CitizenPortalView: React.FC = () => {
             </div>
 
             <form onSubmit={handleRequestSubmit} className="space-y-4 mt-4 text-xs">
-              {/* Auto Address (No manual typing needed - Pasal 5) */}
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
                 <span className="text-[10px] text-slate-400 block font-semibold uppercase tracking-wider">
                   Lokasi Pengambilan (Otomatis dari Akun):
@@ -565,7 +711,6 @@ export const CitizenPortalView: React.FC = () => {
                 <span className="text-slate-600 block mt-0.5">{currentHousehold.address}</span>
               </div>
 
-              {/* Waste Type Options */}
               <div>
                 <label className="font-bold text-slate-700 block mb-1.5">Pilih Kategori Sampah:</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -623,7 +768,6 @@ export const CitizenPortalView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Volume & Bags */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Jumlah Kantong / Wadah:</label>
@@ -649,7 +793,6 @@ export const CitizenPortalView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Notes */}
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Catatan Tambahan untuk Petugas:</label>
                 <textarea
@@ -664,7 +807,10 @@ export const CitizenPortalView: React.FC = () => {
               <div className="mt-5 flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setShowPickupModal(false)}
+                  onClick={() => {
+                    setShowPickupModal(false);
+                    setEditingRequestId(null);
+                  }}
                   className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   Batal
@@ -673,10 +819,136 @@ export const CitizenPortalView: React.FC = () => {
                   type="submit"
                   className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md cursor-pointer"
                 >
-                  Kirim Permintaan Penjemputan
+                  {editingRequestId ? 'Simpan Perubahan' : 'Kirim Permintaan Penjemputan'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Riwayat Green Points */}
+      {showPointHistoryModal && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl animate-fadeIn max-h-[85vh] overflow-y-auto custom-scroll">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <Leaf className="w-5 h-5 text-emerald-600" />
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Riwayat Green Points</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {currentHousehold.headName} • Saldo: {currentHousehold.greenPoints} Poin
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowPointHistoryModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs">
+              {hhPointTxs.length > 0 ? (
+                hhPointTxs.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900">{tx.reason}</div>
+                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                        {new Date(tx.timestamp).toLocaleString('id-ID')}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`font-black text-sm ${
+                          tx.pointsChange >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        {tx.pointsChange >= 0 ? `+${tx.pointsChange}` : tx.pointsChange} Poin
+                      </span>
+                      <div className="text-[10px] text-slate-500">Saldo: {tx.balanceAfter}</div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="text-center py-8 text-slate-400">
+                  Belum ada mutasi poin di sesi ini. Poin akan otomatis tercatat saat penjemputan organik diselesaikan atau reward ditukar.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Riwayat Setoran & Mutasi Bank Sampah */}
+      {showBankHistoryModal && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl animate-fadeIn max-h-[85vh] overflow-y-auto custom-scroll">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-blue-600" />
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Riwayat Buku Tabungan Bank Sampah</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {currentHousehold.headName} ({currentHousehold.code}) • Rp{' '}
+                    {currentHousehold.bankBalance.toLocaleString('id-ID')}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowBankHistoryModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs">
+              {hhBankTxs.length > 0 ? (
+                hhBankTxs.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                      tx.voided ? 'bg-slate-100 border-slate-200 opacity-60 line-through' : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900 flex items-center gap-2">
+                        <span>{tx.materialName}</span>
+                        {tx.voided && (
+                          <span className="text-[9px] bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded font-bold no-underline">
+                            VOID
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {tx.type === 'DEPOSIT' ? `Netto ${tx.netWeightKg} kg • Petugas: ${tx.operatorName}` : `Petugas: ${tx.operatorName}`}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        {new Date(tx.timestamp).toLocaleString('id-ID')}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`font-black text-sm ${
+                          tx.type === 'DEPOSIT' ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        {tx.type === 'DEPOSIT' ? '+' : '-'}Rp {Math.abs(tx.amountRp).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="text-center py-8 text-slate-400">
+                  Belum ada riwayat setoran atau penarikan di sesi ini. Lakukan setoran di loket Bank Sampah atau penarikan tunai.
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -744,7 +1016,7 @@ export const CitizenPortalView: React.FC = () => {
                 <label className="font-bold text-slate-700 block mb-1">Kategori Masalah:</label>
                 <select
                   value={complaintCat}
-                  onChange={(e) => setComplaintCat(e.target.value as any)}
+                  onChange={(e) => setComplaintCat(e.target.value as ComplaintTicket['category'])}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs"
                 >
                   <option value="MISSED_PICKUP">Sampah Terlewat / Belum Diambil</option>

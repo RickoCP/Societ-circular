@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Request, Response, NextFunction } from 'express';
-import { UserRole } from '../types';
-import { CURRENT_USER_SESSIONS } from '../mock/seedData';
+import type { Request, Response, NextFunction } from 'express';
+import type { UserRole } from '../types/index.ts';
+import { CURRENT_USER_SESSIONS } from '../mock/seedData.ts';
 
 export interface AuthenticatedRequest extends Request {
   user?: {

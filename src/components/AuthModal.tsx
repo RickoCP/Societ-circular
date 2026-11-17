@@ -3,22 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { UserRole } from '../types';
 import {
   AlertCircle,
-  Building2,
   CheckCircle,
   KeyRound,
   Lock,
   LogOut,
   Mail,
-  MapPin,
   Phone,
   ShieldCheck,
   Sparkles,
-  Truck,
+  Trash2,
   User,
   Users,
   X,
@@ -28,6 +26,7 @@ export const AuthModal: React.FC = () => {
   const {
     currentUser,
     isAuthenticated,
+    registeredUsers,
     showAuthModal,
     setShowAuthModal,
     authMode,
@@ -36,7 +35,13 @@ export const AuthModal: React.FC = () => {
     register,
     logout,
     switchRole,
+    updateProfile,
+    changePassword,
+    updateUserRole,
+    deleteUser,
   } = useApp();
+
+  const [accountTab, setAccountTab] = useState<'OVERVIEW' | 'EDIT_PROFILE' | 'USERS'>('OVERVIEW');
 
   // Login form state
   const [loginEmail, setLoginEmail] = useState('');
@@ -56,9 +61,33 @@ export const AuthModal: React.FC = () => {
   const [regAgree, setRegAgree] = useState(true);
   const [regError, setRegError] = useState<string | null>(null);
 
+  // Profile & password edit state
+  const [profName, setProfName] = useState(currentUser.name);
+  const [profPhone, setProfPhone] = useState(currentUser.phone);
+  const [profAddress, setProfAddress] = useState(currentUser.address || '');
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmNewPwd, setConfirmNewPwd] = useState('');
+  const [profileError, setProfileError] = useState<string | null>(null);
+
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    setProfName(currentUser.name);
+    setProfPhone(currentUser.phone);
+    setProfAddress(currentUser.address || '');
+    if (currentUser.role !== 'SUPER_ADMIN' && accountTab === 'USERS') {
+      setAccountTab('OVERVIEW');
+    }
+  }, [currentUser, accountTab]);
+
   if (!showAuthModal) return null;
+
+  const notifySuccess = (msg: string) => {
+    setProfileError(null);
+    setSuccessNotice(msg);
+    setTimeout(() => setSuccessNotice(null), 3500);
+  };
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,9 +166,38 @@ export const AuthModal: React.FC = () => {
     }, 600);
   };
 
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    const res = updateProfile({ name: profName, phone: profPhone, address: profAddress });
+    if (!res.success) {
+      setProfileError(res.error || 'Gagal memperbarui profil.');
+      return;
+    }
+    notifySuccess('Profil pengguna berhasil diperbarui.');
+  };
+
+  const handleChangePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    if (newPwd !== confirmNewPwd) {
+      setProfileError('Konfirmasi kata sandi baru tidak cocok.');
+      return;
+    }
+    const res = changePassword(oldPwd, newPwd);
+    if (!res.success) {
+      setProfileError(res.error || 'Gagal mengganti kata sandi.');
+      return;
+    }
+    setOldPwd('');
+    setNewPwd('');
+    setConfirmNewPwd('');
+    notifySuccess('Kata sandi berhasil diubah.');
+  };
+
   return (
     <div className="fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
-      <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto custom-scroll border border-slate-100">
+      <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto custom-scroll border border-slate-100">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
@@ -150,7 +208,7 @@ export const AuthModal: React.FC = () => {
               <h3 className="font-bold text-slate-900 text-base">
                 {isAuthenticated ? 'Profil Pengguna & Akun' : authMode === 'LOGIN' ? 'Masuk ke Sistem' : 'Daftar Akun Baru'}
               </h3>
-              <p className="text-[11px] text-slate-500">TPS 3R Sukamaju Management System</p>
+              <p className="text-[11px] text-slate-500">SocieT Circular — TPS 3R Management System</p>
             </div>
           </div>
           <button
@@ -169,65 +227,272 @@ export const AuthModal: React.FC = () => {
           </div>
         )}
 
-        {/* If already authenticated, show User Info & Option to Logout or Switch Role */}
+        {/* Authenticated User View */}
         {isAuthenticated ? (
           <div className="mt-4 space-y-4">
-            <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex items-center gap-4">
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
-                className="w-14 h-14 rounded-full border-2 border-emerald-500 object-cover shrink-0 shadow-sm"
-              />
-              <div className="min-w-0 flex-1">
-                <span className="text-[10px] uppercase tracking-wider font-extrabold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full inline-block mb-1">
-                  {currentUser.roleLabel}
-                </span>
-                <h4 className="font-bold text-slate-900 text-sm truncate">{currentUser.name}</h4>
-                <div className="text-xs text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
-                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>{currentUser.email}</span>
-                </div>
-                {currentUser.phone && (
-                  <div className="text-xs text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span>{currentUser.phone}</span>
-                  </div>
-                )}
-              </div>
+            {/* Authenticated Account Sub-tabs */}
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setAccountTab('OVERVIEW')}
+                className={`flex-1 py-1.5 rounded-xl cursor-pointer transition ${
+                  accountTab === 'OVERVIEW' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                Profil & Peran
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountTab('EDIT_PROFILE')}
+                className={`flex-1 py-1.5 rounded-xl cursor-pointer transition ${
+                  accountTab === 'EDIT_PROFILE' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                Edit Profil & Sandi
+              </button>
+              {currentUser.role === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() => setAccountTab('USERS')}
+                  className={`flex-1 py-1.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1 ${
+                    accountTab === 'USERS' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Pengguna ({registeredUsers.length})</span>
+                </button>
+              )}
             </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 block">Pindah Peran Cepat (Simulasi RBAC):</label>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {[
-                  { role: 'TPS_MANAGER' as UserRole, label: 'Manager TPS 3R' },
-                  { role: 'COLLECTOR' as UserRole, label: 'Petugas Pengangkut' },
-                  { role: 'CITIZEN' as UserRole, label: 'Warga (Nasabah)' },
-                  { role: 'WASTE_BANK_OPERATOR' as UserRole, label: 'Operator Bank Sampah' },
-                  { role: 'TREASURER' as UserRole, label: 'Bendahara KSM' },
-                  { role: 'VILLAGE_ADMIN' as UserRole, label: 'Admin Desa' },
-                ].map((item) => (
-                  <button
-                    key={item.role}
-                    type="button"
-                    onClick={() => {
-                      switchRole(item.role);
-                      setShowAuthModal(false);
-                    }}
-                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition flex items-center justify-between ${
-                      currentUser.role === item.role
-                        ? 'border-emerald-500 bg-emerald-50/80 font-bold text-emerald-900 shadow-sm'
-                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    {currentUser.role === item.role && (
-                      <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+            {accountTab === 'OVERVIEW' && (
+              <>
+                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex items-center gap-4">
+                  <img
+                    src={currentUser.avatar}
+                    alt={currentUser.name}
+                    className="w-14 h-14 rounded-full border-2 border-emerald-500 object-cover shrink-0 shadow-sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full inline-block mb-1">
+                      {currentUser.roleLabel}
+                    </span>
+                    <h4 className="font-bold text-slate-900 text-sm truncate">{currentUser.name}</h4>
+                    <div className="text-xs text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>{currentUser.email}</span>
+                    </div>
+                    {currentUser.phone && (
+                      <div className="text-xs text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
+                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>{currentUser.phone}</span>
+                      </div>
                     )}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-700 block">Pindah Peran Cepat (Simulasi RBAC):</label>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    {[
+                      { role: 'SUPER_ADMIN' as UserRole, label: 'Super Admin' },
+                      { role: 'TPS_MANAGER' as UserRole, label: 'Manager TPS 3R' },
+                      { role: 'FIELD_COORDINATOR' as UserRole, label: 'Koor Lapangan' },
+                      { role: 'COLLECTOR' as UserRole, label: 'Petugas Pengangkut' },
+                      { role: 'TPS_OPERATOR' as UserRole, label: 'Operator TPS' },
+                      { role: 'WASTE_BANK_OPERATOR' as UserRole, label: 'Operator Bank Sampah' },
+                      { role: 'TREASURER' as UserRole, label: 'Bendahara KSM' },
+                      { role: 'VILLAGE_ADMIN' as UserRole, label: 'Admin Desa' },
+                      { role: 'CITIZEN' as UserRole, label: 'Warga (Nasabah)' },
+                      { role: 'BUSINESS_PARTNER' as UserRole, label: 'Mitra Usaha B2B' },
+                    ].map((item) => (
+                      <button
+                        key={item.role}
+                        type="button"
+                        onClick={() => {
+                          switchRole(item.role);
+                          setShowAuthModal(false);
+                        }}
+                        className={`p-2 rounded-xl border text-left cursor-pointer transition flex items-center justify-between ${
+                          currentUser.role === item.role
+                            ? 'border-emerald-500 bg-emerald-50/80 font-bold text-emerald-900 shadow-sm'
+                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span className="truncate">{item.label}</span>
+                        {currentUser.role === item.role && <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {accountTab === 'EDIT_PROFILE' && (
+              <div className="space-y-4 text-xs">
+                {profileError && (
+                  <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-2xl flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{profileError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveProfile} className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <User className="w-4 h-4 text-emerald-600" />
+                    <span>Perbarui Informasi Profil</span>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Nama Lengkap:</label>
+                    <input
+                      type="text"
+                      required
+                      value={profName}
+                      onChange={(e) => setProfName(e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-xl p-2"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Nomor HP / WhatsApp:</label>
+                      <input
+                        type="text"
+                        value={profPhone}
+                        onChange={(e) => setProfPhone(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-xl p-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Alamat:</label>
+                      <input
+                        type="text"
+                        value={profAddress}
+                        onChange={(e) => setProfAddress(e.target.value)}
+                        placeholder="Alamat tempat tinggal"
+                        className="w-full bg-white border border-slate-300 rounded-xl p-2"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    Simpan Profil
                   </button>
-                ))}
+                </form>
+
+                <form onSubmit={handleChangePassword} className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <KeyRound className="w-4 h-4 text-amber-600" />
+                    <span>Ubah Kata Sandi Akun</span>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Kata Sandi Saat Ini:</label>
+                    <input
+                      type="password"
+                      required
+                      value={oldPwd}
+                      onChange={(e) => setOldPwd(e.target.value)}
+                      placeholder="Default demo: password123"
+                      className="w-full bg-white border border-slate-300 rounded-xl p-2"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Kata Sandi Baru:</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={newPwd}
+                        onChange={(e) => setNewPwd(e.target.value)}
+                        placeholder="Min. 6 karakter"
+                        className="w-full bg-white border border-slate-300 rounded-xl p-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Ulangi Kata Sandi Baru:</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={confirmNewPwd}
+                        onChange={(e) => setConfirmNewPwd(e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded-xl p-2"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    Perbarui Kata Sandi
+                  </button>
+                </form>
               </div>
-            </div>
+            )}
+
+            {accountTab === 'USERS' && currentUser.role === 'SUPER_ADMIN' && (
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center gap-2 text-slate-700 font-bold">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Manajemen Daftar Pengguna & Peran (Super Admin)</span>
+                </div>
+
+                <div className="space-y-2 max-h-72 overflow-y-auto custom-scroll pr-1">
+                  {registeredUsers.map((u) => {
+                    const isSelf = u.id === currentUser.id;
+                    return (
+                      <div
+                        key={u.id}
+                        className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">
+                            {u.name} {isSelf && <span className="text-[10px] text-emerald-600">(Anda)</span>}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">{u.email}</div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <select
+                            value={u.role}
+                            onChange={(e) => {
+                              const res = updateUserRole(u.id, e.target.value as UserRole);
+                              if (res.success) notifySuccess(`Peran ${u.name} berhasil diubah.`);
+                            }}
+                            className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                          >
+                            <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                            <option value="TPS_MANAGER">TPS_MANAGER</option>
+                            <option value="FIELD_COORDINATOR">FIELD_COORDINATOR</option>
+                            <option value="COLLECTOR">COLLECTOR</option>
+                            <option value="TPS_OPERATOR">TPS_OPERATOR</option>
+                            <option value="WASTE_BANK_OPERATOR">WASTE_BANK_OPERATOR</option>
+                            <option value="TREASURER">TREASURER</option>
+                            <option value="VILLAGE_ADMIN">VILLAGE_ADMIN</option>
+                            <option value="CITIZEN">CITIZEN</option>
+                            <option value="BUSINESS_PARTNER">BUSINESS_PARTNER</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            disabled={isSelf}
+                            onClick={() => {
+                              const res = deleteUser(u.id);
+                              if (res.success) notifySuccess(`Pengguna ${u.name} telah dihapus.`);
+                            }}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-30 rounded-lg cursor-pointer disabled:cursor-not-allowed"
+                            title={isSelf ? 'Tidak dapat menghapus akun sendiri' : 'Hapus Pengguna'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="pt-2 flex items-center justify-between border-t border-slate-200">
               <button
@@ -282,7 +547,6 @@ export const AuthModal: React.FC = () => {
               </button>
             </div>
 
-            {/* TAB: LOGIN */}
             {authMode === 'LOGIN' && (
               <div className="space-y-4">
                 {loginError && (
@@ -330,7 +594,6 @@ export const AuthModal: React.FC = () => {
                   </button>
                 </form>
 
-                {/* Quick 1-Click Login for Demo */}
                 <div className="pt-3 border-t border-slate-200">
                   <span className="text-[11px] font-bold text-slate-500 block mb-2">
                     Atau Masuk Cepat Sebagai Akun Contoh:
@@ -373,7 +636,6 @@ export const AuthModal: React.FC = () => {
               </div>
             )}
 
-            {/* TAB: REGISTER */}
             {authMode === 'REGISTER' && (
               <form onSubmit={handleRegisterSubmit} className="space-y-3 text-xs">
                 {regError && (

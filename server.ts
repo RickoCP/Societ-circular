@@ -9,6 +9,7 @@ process.env.DISABLE_HMR = 'true';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { apiRouter } from './src/server/routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,6 +40,9 @@ async function startServer() {
       features: ['real-time-map', 'bank-sampah', 'sla-dispatch', 'pwa-ready'],
     });
   });
+
+  // Mount REST API Router before Vite/static middleware
+  app.use('/api', apiRouter);
 
   // Mount Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {

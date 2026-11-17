@@ -9,7 +9,7 @@ import {
   calculateSlaStatus,
   computeNetWeight,
   computeOfftakerSaleMargin,
-} from '../domain/rules';
+} from '../domain/rules.ts';
 import {
   INITIAL_AUDIT_LOGS,
   INITIAL_CASHFLOW,
@@ -25,8 +25,8 @@ import {
   INITIAL_ROUTE,
   INITIAL_VEHICLES,
   INITIAL_WEIGHINGS,
-} from '../mock/seedData';
-import {
+} from '../mock/seedData.ts';
+import type {
   AuditLog,
   CashflowEntry,
   Collector,
@@ -40,17 +40,35 @@ import {
   Offtaker,
   PickupRequest,
   ProcessingBatch,
+  ResidueTransfer,
   RewardCatalogItem,
   RewardRedemption,
   Route,
   SortingRating,
+  SubscriptionInvoice,
+  SubscriptionType,
+  TicketStatus,
   UserRole,
   Vehicle,
   WasteBankTransaction,
   WasteMaterial,
   WasteType,
   WeighingRecord,
-} from '../types';
+} from '../types/index.ts';
+
+export function getSubscriptionFee(plan: SubscriptionType): number {
+  switch (plan) {
+    case 'BUSINESS_LARGE':
+      return 350000;
+    case 'BUSINESS_MEDIUM':
+      return 150000;
+    case 'BUSINESS_SMALL':
+      return 75000;
+    case 'RESIDENTIAL':
+    default:
+      return 25000;
+  }
+}
 
 export class Tps3rDatabaseRepository {
   private defaultTenantId = 'tenant_001';
@@ -64,11 +82,14 @@ export class Tps3rDatabaseRepository {
   private inventory: Map<string, InventoryItem> = new Map();
   private batches: Map<string, ProcessingBatch> = new Map();
   private offtakers: Map<string, Offtaker> = new Map();
+  private materialSales: MaterialSale[] = [];
   private catalog: Map<string, RewardCatalogItem> = new Map();
   private redemptions: Map<string, RewardRedemption> = new Map();
   private complaints: Map<string, ComplaintTicket> = new Map();
   private weighings: Map<string, WeighingRecord> = new Map();
+  private residueTransfers: ResidueTransfer[] = [];
   private cashflow: Map<string, CashflowEntry> = new Map();
+  private subscriptionInvoices: Map<string, SubscriptionInvoice> = new Map();
   private auditLogs: AuditLog[] = [];
   private bankTransactions: WasteBankTransaction[] = [];
   private pointTransactions: GreenPointTransaction[] = [];
@@ -93,6 +114,26 @@ export class Tps3rDatabaseRepository {
     INITIAL_WEIGHINGS.forEach((w) => this.weighings.set(w.id, { ...w }));
     INITIAL_CASHFLOW.forEach((cf) => this.cashflow.set(cf.id, { ...cf }));
     this.auditLogs = [...INITIAL_AUDIT_LOGS];
+
+    // Seed monthly subscription invoices for households
+    INITIAL_HOUSEHOLDS.slice(0, 12).forEach((hh, idx) => {
+      const inv: SubscriptionInvoice = {
+        id: `inv_${hh.id}_202611`,
+        invoiceNo: `INV-202611-${hh.code.slice(-4)}`,
+        householdId: hh.id,
+        householdCode: hh.code,
+        headName: hh.headName,
+        rt: hh.rt,
+        rw: hh.rw,
+        plan: hh.subscriptionPlan,
+        period: 'November 2026',
+        amountRp: getSubscriptionFee(hh.subscriptionPlan),
+        status: idx % 3 === 0 ? 'UNPAID' : 'PAID',
+        paidAt: idx % 3 === 0 ? undefined : '2026-11-01T09:00:00Z',
+        recordedBy: idx % 3 === 0 ? undefined : 'Ibu Ratna Dewi, S.E.',
+      };
+      this.subscriptionInvoices.set(inv.id, inv);
+    });
   }
 
   public recordAudit(actorName: string, actorRole: UserRole, action: string, targetEntity: string, details: string) {
@@ -109,17 +150,127 @@ export class Tps3rDatabaseRepository {
     return log;
   }
 
-  // --- HOUSEHOLDS ---
-  public getHouseholds(tenantId = this.defaultTenantId): Household[] {
+  public getAuditLogs(): AuditLog[] {
+    return this.auditLogs;
+  }
+
+  // --- HOUSEHOLDS CRUD ---
+  public getHouseholds(_tenantId = this.defaultTenantId): Household[] {
     return Array.from(this.households.values());
   }
 
-  public getHouseholdById(id: string, tenantId = this.defaultTenantId): Household | undefined {
+  public getHouseholdById(id: string, _tenantId = this.defaultTenantId): Household | undefined {
     return this.households.get(id);
   }
 
+  public createHousehold(
+    params: {
+      headName: string;
+      phone: string;
+      address: string;
+      rt: string;
+      rw: string;
+      type?: 'HOUSEHOLD' | 'BUSINESS';
+      subscriptionPlan?: SubscriptionType;
+      membersCount?: number;
+      businessName?: string;
+    },
+    actorName = 'Admin TPS',
+    actorRole: UserRole = 'TPS_MANAGER'
+  ): Household {
+    if (!params.headName?.trim() || !params.address?.trim()) {
+      throw new Error('Nama dan alamat warga/mitra wajib diisi');
+    }
+    const rtFmt = params.rt.startsWith('RT') ? params.rt : `RT ${params.rt.padStart(2, '0')}`;
+    const rwFmt = params.rw.startsWith('RW') ? params.rw : `RW ${params.rw.padStart(2, '0')}`;
+    const type = params.type || 'HOUSEHOLD';
+    const plan = params.subscriptionPlan || (type === 'BUSINESS' ? 'BUSINESS_SMALL' : 'RESIDENTIAL');
+    const id = `${type === 'BUSINESS' ? 'biz' : 'hh'}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const prefix = type === 'BUSINESS' ? 'BM' : 'BS';
+    const code = `${prefix}-${rtFmt.replace(/\s+/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newHh: Household = {
+      id,
+      code,
+      headName: params.headName.trim(),
+      phone: params.phone || '-',
+      membersCount: params.membersCount || (type === 'BUSINESS' ? 6 : 4),
+      address: params.address.trim(),
+      village: 'Desa Sukamaju',
+      rw: rwFmt,
+      rt: rtFmt,
+      zone: rwFmt === 'RW 01' ? 'Zona Utara' : rwFmt === 'RW 03' ? 'Zona Timur' : 'Zona Barat',
+      lat: -6.9175 + (Math.random() - 0.5) * 0.008,
+      lng: 107.6191 + (Math.random() - 0.5) * 0.008,
+      type,
+      businessName: params.businessName,
+      subscriptionPlan: plan,
+      wasteScore: 80,
+      tier: 'SILVER',
+      active: true,
+      bankBalance: 0,
+      greenPoints: 0,
+    };
+    this.households.set(newHh.id, newHh);
+
+    const inv: SubscriptionInvoice = {
+      id: `inv_${newHh.id}_202611`,
+      invoiceNo: `INV-202611-${newHh.code.slice(-4)}`,
+      householdId: newHh.id,
+      householdCode: newHh.code,
+      headName: newHh.headName,
+      rt: newHh.rt,
+      rw: newHh.rw,
+      plan,
+      period: 'November 2026',
+      amountRp: getSubscriptionFee(plan),
+      status: 'UNPAID',
+    };
+    this.subscriptionInvoices.set(inv.id, inv);
+
+    this.recordAudit(actorName, actorRole, 'CREATE_HOUSEHOLD', 'Household', `Menambahkan data warga/mitra baru ${newHh.headName} (${newHh.code})`);
+    return newHh;
+  }
+
+  public updateHousehold(
+    id: string,
+    patch: Partial<Pick<Household, 'headName' | 'phone' | 'address' | 'rt' | 'rw' | 'subscriptionPlan' | 'active' | 'type' | 'businessName'>>,
+    actorName = 'Admin TPS',
+    actorRole: UserRole = 'TPS_MANAGER'
+  ): Household {
+    const existing = this.households.get(id);
+    if (!existing) throw new Error('Data warga/mitra tidak ditemukan');
+    const updated: Household = { ...existing, ...patch };
+    this.households.set(id, updated);
+
+    if (patch.subscriptionPlan || patch.headName || patch.rt || patch.rw) {
+      for (const inv of this.subscriptionInvoices.values()) {
+        if (inv.householdId === id) {
+          inv.headName = updated.headName;
+          inv.rt = updated.rt;
+          inv.rw = updated.rw;
+          if (patch.subscriptionPlan) {
+            inv.plan = patch.subscriptionPlan;
+            inv.amountRp = getSubscriptionFee(patch.subscriptionPlan);
+          }
+        }
+      }
+    }
+
+    this.recordAudit(actorName, actorRole, 'UPDATE_HOUSEHOLD', 'Household', `Memperbarui data ${updated.headName} (${updated.code})`);
+    return updated;
+  }
+
+  public deleteHousehold(id: string, actorName = 'Admin TPS', actorRole: UserRole = 'TPS_MANAGER'): boolean {
+    const existing = this.households.get(id);
+    if (!existing) return false;
+    this.households.delete(id);
+    this.recordAudit(actorName, actorRole, 'DELETE_HOUSEHOLD', 'Household', `Menghapus data warga/mitra ${existing.headName} (${existing.code})`);
+    return true;
+  }
+
   // --- PICKUP REQUESTS ---
-  public getPickupRequests(tenantId = this.defaultTenantId): PickupRequest[] {
+  public getPickupRequests(_tenantId = this.defaultTenantId): PickupRequest[] {
     return Array.from(this.pickupRequests.values()).map((req) => {
       const { ageHours, slaStatus } = calculateSlaStatus(req.reportedAt, req.status);
       return { ...req, ageHours, slaStatus };
@@ -134,7 +285,7 @@ export class Tps3rDatabaseRepository {
       estVolumeLiters: number;
       notes?: string;
     },
-    tenantId = this.defaultTenantId,
+    _tenantId = this.defaultTenantId,
     actorName = 'Warga'
   ): PickupRequest {
     const hh = this.households.get(params.householdId);
@@ -182,11 +333,47 @@ export class Tps3rDatabaseRepository {
     return newReq;
   }
 
+  public updatePickupRequest(
+    requestId: string,
+    patch: Partial<Pick<PickupRequest, 'wasteType' | 'bagCount' | 'estVolumeLiters' | 'notes'>>,
+    actorName = 'Warga',
+    actorRole: UserRole = 'CITIZEN'
+  ): PickupRequest {
+    const existing = this.pickupRequests.get(requestId);
+    if (!existing) throw new Error('Request penjemputan tidak ditemukan');
+    if (existing.status !== 'REPORTED' && existing.status !== 'SCHEDULED') {
+      throw new Error('Hanya permintaan berstatus REPORTED atau SCHEDULED yang dapat diubah');
+    }
+    const updated: PickupRequest = { ...existing, ...patch };
+    this.pickupRequests.set(requestId, updated);
+    this.recordAudit(actorName, actorRole, 'UPDATE_PICKUP_REQUEST', 'PickupRequest', `Mengubah request ${updated.id} (${updated.wasteType}, ${updated.bagCount} kantong)`);
+    return updated;
+  }
+
+  public cancelPickupRequest(
+    requestId: string,
+    actorName = 'Warga',
+    actorRole: UserRole = 'CITIZEN'
+  ): boolean {
+    const existing = this.pickupRequests.get(requestId);
+    if (!existing) return false;
+    if (existing.status !== 'REPORTED' && existing.status !== 'SCHEDULED') {
+      throw new Error('Hanya permintaan berstatus REPORTED atau SCHEDULED yang dapat dibatalkan');
+    }
+    this.pickupRequests.delete(requestId);
+    const hh = this.households.get(existing.householdId);
+    if (hh && hh.currentPickupRequestId === requestId) {
+      hh.currentPickupRequestId = undefined;
+    }
+    this.recordAudit(actorName, actorRole, 'CANCEL_PICKUP_REQUEST', 'PickupRequest', `Membatalkan permintaan penjemputan ${requestId} milik ${existing.headName}`);
+    return true;
+  }
+
   public verifyAndCompletePickup(
     requestId: string,
     rating: SortingRating,
     contaminations: ContaminationType[] = [],
-    notes?: string,
+    _notes?: string,
     collectorName = 'Budi Santoso'
   ): { request: PickupRequest; greenPointsEarned: number; newBalance: number } {
     const req = this.pickupRequests.get(requestId);
@@ -251,7 +438,6 @@ export class Tps3rDatabaseRepository {
     req.failedReason = reason;
     req.failedNotes = notes;
 
-    // Auto generate supervisor ticket
     const ticketNo = `WASTE-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(
       1000 + Math.random() * 9000
     )}`;
@@ -281,7 +467,209 @@ export class Tps3rDatabaseRepository {
     return { request: req, ticket: newTicket };
   }
 
+  // --- VEHICLES CRUD ---
+  public getVehicles(): Vehicle[] {
+    return Array.from(this.vehicles.values());
+  }
+
+  public createVehicle(
+    params: Omit<Vehicle, 'id' | 'tpsId' | 'lat' | 'lng'> & { lat?: number; lng?: number },
+    actorName = 'Koordinator Armada',
+    actorRole: UserRole = 'FIELD_COORDINATOR'
+  ): Vehicle {
+    const vehicle: Vehicle = {
+      id: `veh_${Date.now()}`,
+      tpsId: 'tps_001',
+      plateNumber: params.plateNumber,
+      name: params.name,
+      type: params.type,
+      capacityKg: params.capacityKg,
+      currentLoadKg: params.currentLoadKg || 0,
+      status: params.status || 'AVAILABLE',
+      driverName: params.driverName,
+      fuelPercent: params.fuelPercent ?? 100,
+      odometerKm: params.odometerKm ?? 0,
+      lat: params.lat ?? -6.9175,
+      lng: params.lng ?? 107.6191,
+    };
+    this.vehicles.set(vehicle.id, vehicle);
+    this.recordAudit(actorName, actorRole, 'CREATE_VEHICLE', 'Vehicle', `Menambah armada ${vehicle.plateNumber} (${vehicle.name})`);
+    return vehicle;
+  }
+
+  public updateVehicle(
+    id: string,
+    patch: Partial<Vehicle>,
+    actorName = 'Koordinator Armada',
+    actorRole: UserRole = 'FIELD_COORDINATOR'
+  ): Vehicle {
+    const existing = this.vehicles.get(id);
+    if (!existing) throw new Error('Armada tidak ditemukan');
+    const updated: Vehicle = { ...existing, ...patch };
+    this.vehicles.set(id, updated);
+    this.recordAudit(actorName, actorRole, 'UPDATE_VEHICLE', 'Vehicle', `Memperbarui armada ${updated.plateNumber} (status: ${updated.status})`);
+    return updated;
+  }
+
+  public deleteVehicle(id: string, actorName = 'Koordinator Armada', actorRole: UserRole = 'FIELD_COORDINATOR'): boolean {
+    const existing = this.vehicles.get(id);
+    if (!existing) return false;
+    this.vehicles.delete(id);
+    this.recordAudit(actorName, actorRole, 'DELETE_VEHICLE', 'Vehicle', `Menghapus armada ${existing.plateNumber}`);
+    return true;
+  }
+
+  // --- COLLECTORS CRUD ---
+  public getCollectors(): Collector[] {
+    return Array.from(this.collectors.values());
+  }
+
+  public createCollector(
+    params: Omit<Collector, 'id' | 'tpsId' | 'rating' | 'completedTodayCount'> & { rating?: number; completedTodayCount?: number },
+    actorName = 'Koordinator Lapangan',
+    actorRole: UserRole = 'FIELD_COORDINATOR'
+  ): Collector {
+    const collector: Collector = {
+      id: `col_${Date.now()}`,
+      name: params.name,
+      phone: params.phone,
+      tpsId: 'tps_001',
+      vehicleId: params.vehicleId,
+      rating: params.rating ?? 4.8,
+      active: params.active ?? true,
+      completedTodayCount: params.completedTodayCount ?? 0,
+      attendanceStatus: params.attendanceStatus || 'PRESENT',
+    };
+    this.collectors.set(collector.id, collector);
+    this.recordAudit(actorName, actorRole, 'CREATE_COLLECTOR', 'Collector', `Menambah petugas baru ${collector.name}`);
+    return collector;
+  }
+
+  public updateCollector(
+    id: string,
+    patch: Partial<Collector>,
+    actorName = 'Koordinator Lapangan',
+    actorRole: UserRole = 'FIELD_COORDINATOR'
+  ): Collector {
+    const existing = this.collectors.get(id);
+    if (!existing) throw new Error('Petugas tidak ditemukan');
+    const updated: Collector = { ...existing, ...patch };
+    this.collectors.set(id, updated);
+    this.recordAudit(actorName, actorRole, 'UPDATE_COLLECTOR', 'Collector', `Memperbarui petugas ${updated.name} (status: ${updated.attendanceStatus})`);
+    return updated;
+  }
+
+  public deleteCollector(id: string, actorName = 'Koordinator Lapangan', actorRole: UserRole = 'FIELD_COORDINATOR'): boolean {
+    const existing = this.collectors.get(id);
+    if (!existing) return false;
+    this.collectors.delete(id);
+    this.recordAudit(actorName, actorRole, 'DELETE_COLLECTOR', 'Collector', `Menghapus petugas ${existing.name}`);
+    return true;
+  }
+
+  // --- MATERIALS CRUD ---
+  public getMaterials(): WasteMaterial[] {
+    return Array.from(this.materials.values());
+  }
+
+  public createMaterial(
+    params: Omit<WasteMaterial, 'id' | 'effectiveDate'> & { effectiveDate?: string },
+    actorName = 'Operator Bank Sampah',
+    actorRole: UserRole = 'WASTE_BANK_OPERATOR'
+  ): WasteMaterial {
+    const mat: WasteMaterial = {
+      id: `mat_${Date.now()}`,
+      code: params.code,
+      name: params.name,
+      category: params.category,
+      unit: params.unit || 'kg',
+      grade: params.grade || 'A',
+      purchasePricePerKg: params.purchasePricePerKg,
+      sellingPricePerKg: params.sellingPricePerKg,
+      effectiveDate: params.effectiveDate || new Date().toISOString().split('T')[0],
+      stockKg: params.stockKg ?? 0,
+    };
+    this.materials.set(mat.id, mat);
+    this.recordAudit(actorName, actorRole, 'CREATE_MATERIAL', 'WasteMaterial', `Menambah katalog material ${mat.code} - ${mat.name}`);
+    return mat;
+  }
+
+  public updateMaterial(
+    id: string,
+    patch: Partial<WasteMaterial>,
+    actorName = 'Operator Bank Sampah',
+    actorRole: UserRole = 'WASTE_BANK_OPERATOR'
+  ): WasteMaterial {
+    const existing = this.materials.get(id);
+    if (!existing) throw new Error('Material tidak ditemukan');
+    const updated: WasteMaterial = {
+      ...existing,
+      ...patch,
+      effectiveDate: patch.effectiveDate || new Date().toISOString().split('T')[0],
+    };
+    this.materials.set(id, updated);
+    this.recordAudit(actorName, actorRole, 'UPDATE_MATERIAL', 'WasteMaterial', `Memperbarui harga/data ${updated.name} (Beli Rp ${updated.purchasePricePerKg}, Jual Rp ${updated.sellingPricePerKg})`);
+    return updated;
+  }
+
+  public deleteMaterial(id: string, actorName = 'Operator Bank Sampah', actorRole: UserRole = 'WASTE_BANK_OPERATOR'): boolean {
+    const existing = this.materials.get(id);
+    if (!existing) return false;
+    this.materials.delete(id);
+    this.recordAudit(actorName, actorRole, 'DELETE_MATERIAL', 'WasteMaterial', `Menghapus material ${existing.name}`);
+    return true;
+  }
+
+  // --- OFFTAKERS CRUD ---
+  public getOfftakers(): Offtaker[] {
+    return Array.from(this.offtakers.values());
+  }
+
+  public createOfftaker(
+    params: Omit<Offtaker, 'id'>,
+    actorName = 'Manager TPS',
+    actorRole: UserRole = 'TPS_MANAGER'
+  ): Offtaker {
+    const off: Offtaker = {
+      id: `off_${Date.now()}`,
+      ...params,
+    };
+    this.offtakers.set(off.id, off);
+    this.recordAudit(actorName, actorRole, 'CREATE_OFFTAKER', 'Offtaker', `Menambah mitra off-taker ${off.companyName}`);
+    return off;
+  }
+
+  public updateOfftaker(
+    id: string,
+    patch: Partial<Offtaker>,
+    actorName = 'Manager TPS',
+    actorRole: UserRole = 'TPS_MANAGER'
+  ): Offtaker {
+    const existing = this.offtakers.get(id);
+    if (!existing) throw new Error('Mitra off-taker tidak ditemukan');
+    const updated: Offtaker = { ...existing, ...patch };
+    this.offtakers.set(id, updated);
+    this.recordAudit(actorName, actorRole, 'UPDATE_OFFTAKER', 'Offtaker', `Memperbarui mitra ${updated.companyName} (${updated.contractStatus})`);
+    return updated;
+  }
+
+  public deleteOfftaker(id: string, actorName = 'Manager TPS', actorRole: UserRole = 'TPS_MANAGER'): boolean {
+    const existing = this.offtakers.get(id);
+    if (!existing) return false;
+    this.offtakers.delete(id);
+    this.recordAudit(actorName, actorRole, 'DELETE_OFFTAKER', 'Offtaker', `Menghapus mitra off-taker ${existing.companyName}`);
+    return true;
+  }
+
+  public getMaterialSales(): MaterialSale[] {
+    return this.materialSales;
+  }
+
   // --- BANK SAMPAH ---
+  public getWasteBankTransactions(): WasteBankTransaction[] {
+    return this.bankTransactions;
+  }
+
   public recordWasteBankDeposit(
     params: {
       householdId: string;
@@ -308,7 +696,6 @@ export class Tps3rDatabaseRepository {
     hh.bankBalance += amountRp;
     mat.stockKg += netWeightKg;
 
-    // Update inventory item
     for (const inv of this.inventory.values()) {
       if (inv.materialCode === mat.code) {
         inv.currentStockKg += netWeightKg;
@@ -344,6 +731,47 @@ export class Tps3rDatabaseRepository {
       'BANK_SAMPAH_DEPOSIT',
       'WasteBankTransaction',
       `Setor ${mat.name} (${netWeightKg}kg @ Rp ${mat.purchasePricePerKg}). Saldo ${hh.headName} bertambah Rp ${amountRp}.`
+    );
+
+    return tx;
+  }
+
+  public voidWasteBankTransaction(txId: string, actorName = 'Manager TPS', actorRole: UserRole = 'TPS_MANAGER'): WasteBankTransaction {
+    const tx = this.bankTransactions.find((t) => t.id === txId);
+    if (!tx) throw new Error('Transaksi Bank Sampah tidak ditemukan');
+    if (tx.voided) throw new Error('Transaksi sudah di-void sebelumnya');
+
+    tx.voided = true;
+    tx.voidedAt = new Date().toISOString();
+    tx.voidedBy = actorName;
+
+    const hh = this.households.get(tx.householdId);
+    if (hh) {
+      if (tx.type === 'DEPOSIT') {
+        hh.bankBalance = Math.max(0, hh.bankBalance - tx.amountRp);
+      } else {
+        hh.bankBalance += Math.abs(tx.amountRp);
+      }
+    }
+
+    if (tx.type === 'DEPOSIT' && tx.netWeightKg > 0) {
+      const mat = this.materials.get(tx.materialId);
+      if (mat) {
+        mat.stockKg = Math.max(0, mat.stockKg - tx.netWeightKg);
+        for (const inv of this.inventory.values()) {
+          if (inv.materialCode === mat.code) {
+            inv.currentStockKg = Math.max(0, inv.currentStockKg - tx.netWeightKg);
+          }
+        }
+      }
+    }
+
+    this.recordAudit(
+      actorName,
+      actorRole,
+      'VOID_WASTE_BANK_TX',
+      'WasteBankTransaction',
+      `Membatalkan (VOID) transaksi ${tx.id} milik ${tx.householdName} senilai Rp ${Math.abs(tx.amountRp).toLocaleString('id-ID')}`
     );
 
     return tx;
@@ -427,6 +855,7 @@ export class Tps3rDatabaseRepository {
       transactionDate: new Date().toISOString().split('T')[0],
       recordedBy: actorName,
     };
+    this.materialSales.unshift(sale);
 
     const cf: CashflowEntry = {
       id: `cf_${Date.now()}`,
@@ -450,7 +879,11 @@ export class Tps3rDatabaseRepository {
     return sale;
   }
 
-  // --- TRUCK SCALE WEIGHING ---
+  // --- TRUCK SCALE WEIGHING & BATCHES ---
+  public getWeighings(): WeighingRecord[] {
+    return Array.from(this.weighings.values());
+  }
+
   public recordTruckWeighing(
     params: {
       vehiclePlate: string;
@@ -493,20 +926,318 @@ export class Tps3rDatabaseRepository {
     return record;
   }
 
+  public updateTruckWeighing(
+    id: string,
+    patch: Partial<Pick<WeighingRecord, 'vehiclePlate' | 'collectorName' | 'routeZone' | 'wasteType' | 'grossKg' | 'tareKg'>>,
+    operatorName = 'Operator Timbang TPS'
+  ): WeighingRecord {
+    const existing = this.weighings.get(id);
+    if (!existing) throw new Error('Data timbangan tidak ditemukan');
+    const grossKg = patch.grossKg ?? existing.grossKg;
+    const tareKg = patch.tareKg ?? existing.tareKg;
+    if (grossKg < tareKg) throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
+    const netKg = computeNetWeight(grossKg, tareKg);
+    const updated: WeighingRecord = { ...existing, ...patch, grossKg, tareKg, netKg };
+    this.weighings.set(id, updated);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'UPDATE_WEIGHING', 'WeighingRecord', `Mengedit timbangan ${updated.vehiclePlate} (Netto: ${netKg}kg)`);
+    return updated;
+  }
+
+  public deleteTruckWeighing(id: string, operatorName = 'Operator Timbang TPS'): boolean {
+    const existing = this.weighings.get(id);
+    if (!existing) return false;
+    this.weighings.delete(id);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'DELETE_WEIGHING', 'WeighingRecord', `Menghapus catatan timbangan ${existing.vehiclePlate}`);
+    return true;
+  }
+
+  public getBatches(): ProcessingBatch[] {
+    return Array.from(this.batches.values());
+  }
+
+  public startProcessingBatch(
+    params: {
+      method: ProcessingBatch['method'];
+      inputKg: number;
+      notes: string;
+    },
+    operatorName = 'Operator TPS'
+  ): ProcessingBatch {
+    const code = `BATCH-${params.method.replace('_', '-')}-${Date.now().toString().slice(-4)}`;
+    const newBatch: ProcessingBatch = {
+      id: `batch_${Date.now()}`,
+      code,
+      method: params.method,
+      inputKg: params.inputKg,
+      outputKg: 0,
+      residueKg: 0,
+      startDate: new Date().toISOString().split('T')[0],
+      estimatedFinishDate: new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString().split('T')[0],
+      status: 'IN_PROCESS',
+      notes: params.notes,
+    };
+    this.batches.set(newBatch.id, newBatch);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'START_BATCH', 'ProcessingBatch', `Memulai batch ${code} (${params.inputKg}kg)`);
+    return newBatch;
+  }
+
+  public updateProcessingBatch(
+    id: string,
+    patch: Partial<Pick<ProcessingBatch, 'method' | 'inputKg' | 'outputKg' | 'residueKg' | 'estimatedFinishDate' | 'status' | 'notes'>>,
+    operatorName = 'Operator TPS'
+  ): ProcessingBatch {
+    const existing = this.batches.get(id);
+    if (!existing) throw new Error('Batch pengolahan tidak ditemukan');
+    const updated: ProcessingBatch = { ...existing, ...patch };
+    this.batches.set(id, updated);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'UPDATE_BATCH', 'ProcessingBatch', `Memperbarui batch ${updated.code}`);
+    return updated;
+  }
+
+  public harvestProcessingBatch(batchId: string, outputKg: number, residueKg: number, operatorName = 'Operator TPS'): ProcessingBatch {
+    const existing = this.batches.get(batchId);
+    if (!existing) throw new Error('Batch tidak ditemukan');
+    const updated: ProcessingBatch = { ...existing, outputKg, residueKg, status: 'HARVESTED' };
+    this.batches.set(batchId, updated);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'HARVEST_BATCH', 'ProcessingBatch', `Panen batch ${updated.code}: Output ${outputKg}kg, Residu ${residueKg}kg`);
+    return updated;
+  }
+
+  public deleteProcessingBatch(id: string, operatorName = 'Operator TPS'): boolean {
+    const existing = this.batches.get(id);
+    if (!existing) return false;
+    this.batches.delete(id);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'DELETE_BATCH', 'ProcessingBatch', `Menghapus batch ${existing.code}`);
+    return true;
+  }
+
+  public getResidueTransfers(): ResidueTransfer[] {
+    return this.residueTransfers;
+  }
+
+  public transferResidueToTpa(
+    params: { weightKg: number; vehiclePlate: string; destinationTpa?: string; notes?: string },
+    operatorName = 'Operator TPS'
+  ): ResidueTransfer {
+    if (params.weightKg <= 0) throw new Error('Berat transfer residu harus lebih dari 0 kg');
+    const transfer: ResidueTransfer = {
+      id: `res_${Date.now()}`,
+      weightKg: params.weightKg,
+      vehiclePlate: params.vehiclePlate,
+      destinationTpa: params.destinationTpa || 'TPA Sarimukti',
+      transferredAt: new Date().toISOString(),
+      operatorName,
+      notes: params.notes,
+    };
+    this.residueTransfers.unshift(transfer);
+    this.recordAudit(
+      operatorName,
+      'TPS_OPERATOR',
+      'TRANSFER_RESIDUE_TPA',
+      'ResidueTransfer',
+      `Mengangkut ${params.weightKg}kg residu dari bunker ke ${transfer.destinationTpa} (${params.vehiclePlate})`
+    );
+    return transfer;
+  }
+
+  // --- FINANCE: CASHFLOW & SUBSCRIPTIONS ---
+  public getCashflow(): CashflowEntry[] {
+    return Array.from(this.cashflow.values());
+  }
+
+  public addCashflowEntry(
+    params: Omit<CashflowEntry, 'id'>,
+    actorName = 'Bendahara',
+    actorRole: UserRole = 'TREASURER'
+  ): CashflowEntry {
+    const entry: CashflowEntry = {
+      id: `cf_${Date.now()}`,
+      ...params,
+    };
+    this.cashflow.set(entry.id, entry);
+    this.recordAudit(
+      actorName,
+      actorRole,
+      'ADD_CASHFLOW',
+      'CashflowEntry',
+      `Menambah mutasi kas ${entry.type}: ${entry.title} sebesar Rp ${entry.amountRp.toLocaleString('id-ID')}`
+    );
+    return entry;
+  }
+
+  public updateCashflowEntry(
+    id: string,
+    patch: Partial<CashflowEntry>,
+    actorName = 'Bendahara',
+    actorRole: UserRole = 'TREASURER'
+  ): CashflowEntry {
+    const existing = this.cashflow.get(id);
+    if (!existing) throw new Error('Data mutasi kas tidak ditemukan');
+    const updated: CashflowEntry = { ...existing, ...patch };
+    this.cashflow.set(id, updated);
+    this.recordAudit(
+      actorName,
+      actorRole,
+      'UPDATE_CASHFLOW',
+      'CashflowEntry',
+      `Memperbarui mutasi kas ${updated.title} menjadi Rp ${updated.amountRp.toLocaleString('id-ID')}`
+    );
+    return updated;
+  }
+
+  public deleteCashflowEntry(id: string, actorName = 'Bendahara', actorRole: UserRole = 'TREASURER'): boolean {
+    const existing = this.cashflow.get(id);
+    if (!existing) return false;
+    this.cashflow.delete(id);
+    this.recordAudit(
+      actorName,
+      actorRole,
+      'DELETE_CASHFLOW',
+      'CashflowEntry',
+      `Menghapus mutasi kas ${existing.title} (Rp ${existing.amountRp.toLocaleString('id-ID')})`
+    );
+    return true;
+  }
+
+  public getSubscriptionInvoices(): SubscriptionInvoice[] {
+    return Array.from(this.subscriptionInvoices.values());
+  }
+
+  public recordSubscriptionPayment(
+    householdId: string,
+    period = 'November 2026',
+    actorName = 'Bendahara',
+    actorRole: UserRole = 'TREASURER'
+  ): { invoice: SubscriptionInvoice; cashflowEntry: CashflowEntry } {
+    const hh = this.households.get(householdId);
+    if (!hh) throw new Error('Warga / Pelanggan tidak ditemukan');
+    const fee = getSubscriptionFee(hh.subscriptionPlan);
+    const key = `inv_${hh.id}_202611`;
+    const existing = this.subscriptionInvoices.get(key);
+    if (existing && existing.status === 'PAID') {
+      throw new Error('Tagihan periode ini sudah lunas');
+    }
+
+    const invoice: SubscriptionInvoice = existing
+      ? {
+          ...existing,
+          plan: hh.subscriptionPlan,
+          amountRp: fee,
+          status: 'PAID',
+          paidAt: new Date().toISOString(),
+          recordedBy: actorName,
+        }
+      : {
+          id: key,
+          invoiceNo: `INV-202611-${hh.code.slice(-4)}`,
+          householdId: hh.id,
+          householdCode: hh.code,
+          headName: hh.headName,
+          rt: hh.rt,
+          rw: hh.rw,
+          plan: hh.subscriptionPlan,
+          period,
+          amountRp: fee,
+          status: 'PAID',
+          paidAt: new Date().toISOString(),
+          recordedBy: actorName,
+        };
+    this.subscriptionInvoices.set(invoice.id, invoice);
+
+    const cashflowEntry = this.addCashflowEntry(
+      {
+        type: 'INCOME',
+        category: 'SUBSCRIPTION_IURAN',
+        title: `Pembayaran Iuran ${period} - ${hh.headName} (${hh.code})`,
+        amountRp: fee,
+        date: new Date().toISOString().split('T')[0],
+        referenceNo: invoice.invoiceNo,
+      },
+      actorName,
+      actorRole
+    );
+
+    return { invoice, cashflowEntry };
+  }
+
   // --- COMPLAINTS ---
   public getComplaints(): ComplaintTicket[] {
     return Array.from(this.complaints.values());
   }
 
-  public resolveComplaint(ticketId: string, resolutionNotes: string, actorName = 'Koor Lapangan') {
+  public createComplaint(
+    params: { householdId: string; category: ComplaintTicket['category']; description: string; priority?: ComplaintTicket['priority'] },
+    actorName = 'Warga'
+  ): ComplaintTicket {
+    const hh = this.households.get(params.householdId);
+    const ticketNo = `WASTE-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const ticket: ComplaintTicket = {
+      id: `comp_${Date.now()}`,
+      ticketNo,
+      householdId: params.householdId,
+      householdName: hh?.headName || actorName,
+      householdAddress: hh?.address || '-',
+      phone: hh?.phone || '-',
+      category: params.category,
+      description: params.description,
+      status: 'OPEN',
+      priority: params.priority || 'MEDIUM',
+      createdAt: new Date().toISOString(),
+    };
+    this.complaints.set(ticket.id, ticket);
+    this.recordAudit(actorName, 'CITIZEN', 'FILE_COMPLAINT', 'ComplaintTicket', `Pengaduan ${ticketNo}: ${params.description}`);
+    return ticket;
+  }
+
+  public assignComplaint(
+    ticketId: string,
+    assignedStaff: string,
+    actorName = 'Koor Lapangan',
+    actorRole: UserRole = 'FIELD_COORDINATOR'
+  ): ComplaintTicket {
+    const t = this.complaints.get(ticketId);
+    if (!t) throw new Error('Tiket tidak ditemukan');
+    t.assignedStaff = assignedStaff;
+    t.status = 'ASSIGNED';
+    this.recordAudit(actorName, actorRole, 'ASSIGN_COMPLAINT', 'ComplaintTicket', `Tiket ${t.ticketNo} ditugaskan ke ${assignedStaff}`);
+    return t;
+  }
+
+  public updateComplaintStatus(
+    ticketId: string,
+    status: TicketStatus,
+    assignedStaff?: string,
+    resolutionNotes?: string,
+    actorName = 'Koor Lapangan',
+    actorRole: UserRole = 'FIELD_COORDINATOR'
+  ): ComplaintTicket {
+    const t = this.complaints.get(ticketId);
+    if (!t) throw new Error('Tiket tidak ditemukan');
+    t.status = status;
+    if (assignedStaff) t.assignedStaff = assignedStaff;
+    if (resolutionNotes) t.resolutionNotes = resolutionNotes;
+    if (status === 'RESOLVED' || status === 'CLOSED') {
+      t.resolvedAt = new Date().toISOString();
+    }
+    this.recordAudit(actorName, actorRole, 'UPDATE_COMPLAINT_STATUS', 'ComplaintTicket', `Status tiket ${t.ticketNo} diubah ke ${status}`);
+    return t;
+  }
+
+  public resolveComplaint(
+    ticketId: string,
+    resolutionNotes: string,
+    actorName = 'Koor Lapangan',
+    assignedStaff?: string
+  ): ComplaintTicket {
     const t = this.complaints.get(ticketId);
     if (!t) throw new Error('Tiket tidak ditemukan');
 
     t.status = 'RESOLVED';
+    if (assignedStaff) t.assignedStaff = assignedStaff;
     t.resolutionNotes = resolutionNotes;
     t.resolvedAt = new Date().toISOString();
 
-    this.recordAudit(actorName, 'FIELD_COORDINATOR', 'RESOLVE_COMPLAINT', 'ComplaintTicket', `Tiket ${t.ticketNo} diselesaikan: ${resolutionNotes}`);
+    this.recordAudit(actorName, 'FIELD_COORDINATOR', 'RESOLVE_COMPLAINT', 'ComplaintTicket', `Tiket ${t.ticketNo} diselesaikan (${t.assignedStaff || 'Tim TPS'}): ${resolutionNotes}`);
     return t;
   }
 
