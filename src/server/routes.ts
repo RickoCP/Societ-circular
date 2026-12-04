@@ -5,6 +5,7 @@
 
 import { Router } from 'express';
 import type { Response } from 'express';
+import { accountRouter } from './accountRoutes.ts';
 import { tenantRepository } from './persistence.ts';
 import { enforceScope, validateMutation } from './requestPolicy.ts';
 import { authenticateToken, authorizeRoles, login, logout } from './authMiddleware.ts';
@@ -28,6 +29,7 @@ apiRouter.post('/auth/login', login);
 apiRouter.use(authenticateToken);
 apiRouter.post('/auth/logout', logout);
 apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => res.json({ user: req.user }));
+apiRouter.use('/accounts',accountRouter);
 apiRouter.use(tenantRepository);
 apiRouter.use(enforceScope);
 apiRouter.use(validateMutation);
@@ -148,6 +150,7 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { rating, contaminations, notes } = req.body;
+      if(req.user?.role==='COLLECTOR'&&!req.repository!.getPickupRequests().some(p=>p.id===req.params.id&&p.status==='ARRIVED')){res.status(409).json({error:'Petugas harus tiba sebelum verifikasi'});return;}
       const result = req.repository!.verifyAndCompletePickup(
         req.params.id,
         rating,
@@ -666,6 +669,30 @@ apiRouter.get('/audit-logs', (req: AuthenticatedRequest, res: Response) => {
 apiRouter.get('/analytics/metrics', (req: AuthenticatedRequest, res: Response) => {
   const metrics = req.repository!.getDiversionMetrics();
   res.json({ metrics });
+});
+
+
+apiRouter.get('/routes',(req:AuthenticatedRequest,res:Response)=>res.json({routes:req.repository!.getRoutes().filter(x=>req.user!.role!=='COLLECTOR'||x.collectorId===req.user!.collectorId)}));
+apiRouter.get('/inventory',(req:AuthenticatedRequest,res:Response)=>res.json({inventory:req.repository!.getInventory()}));
+apiRouter.get('/rewards/catalog',(req:AuthenticatedRequest,res:Response)=>res.json({catalog:req.repository!.getRewardCatalog()}));
+apiRouter.get('/rewards/points',(req:AuthenticatedRequest,res:Response)=>res.json({points:req.repository!.getPointTransactions().filter(x=>!req.user!.householdId||x.householdId===req.user!.householdId)}));
+apiRouter.get('/rewards/redemptions',(req:AuthenticatedRequest,res:Response)=>res.json({redemptions:req.repository!.getRedemptions().filter(x=>!req.user!.householdId||x.householdId===req.user!.householdId)}));
+apiRouter.post('/pickups/:id/assign',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({request:req.repository!.assignPickup(req.params.id,req.body.collectorId,req.body.vehicleId,req.user!.name,req.user!.role)});}
+ catch{res.status(409).json({error:'Penugasan tidak valid atau armada tidak tersedia'});}
+});
+apiRouter.post('/pickups/:id/transition',authorizeRoles('COLLECTOR','TPS_MANAGER','FIELD_COORDINATOR','TPS_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({request:req.repository!.transitionPickup(req.params.id,req.body.status,req.user!.name,req.user!.role)});}
+ catch{res.status(409).json({error:'Transisi pickup tidak valid'});}
+});
+apiRouter.post('/rewards/catalog',authorizeRoles('TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({reward:req.repository!.createReward(req.body,req.user!.name,req.user!.role)});}catch{res.status(400).json({error:'Reward tidak valid'});}
+});
+apiRouter.post('/rewards/redemptions',authorizeRoles('CITIZEN','BUSINESS_PARTNER','TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({redemption:req.repository!.redeemReward(req.body.householdId,req.body.rewardId,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Poin atau stok reward tidak cukup'});}
+});
+apiRouter.post('/rewards/redemptions/:id/transition',authorizeRoles('TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({redemption:req.repository!.transitionRedemption(req.params.id,req.body.status,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Status reward tidak valid'});}
 });
 
 apiRouter.use((_req, res) => { res.status(404).json({error:'Endpoint tidak ditemukan'}); });

@@ -465,6 +465,7 @@ export class Tps3rDatabaseRepository {
       }
     }
 
+    if (req.wasteType==='B3_SPECIAL') throw new Error('B3 memerlukan proses pengelolaan khusus');
     req.status = 'COLLECTED';
     req.slaStatus = 'COLLECTED';
     req.collectedAt = nowIso;
@@ -522,6 +523,51 @@ export class Tps3rDatabaseRepository {
   }
 
   // --- VEHICLES CRUD ---
+
+  public assignPickup(requestId:string,collectorId:string,vehicleId:string,actorName:string,actorRole:UserRole):PickupRequest{
+    const p=this.pickupRequests.get(requestId),c=this.collectors.get(collectorId),v=this.vehicles.get(vehicleId);
+    if(!p||!['REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED'].includes(p.status)||p.wasteType==='B3_SPECIAL')throw new Error('Pickup tidak dapat ditugaskan');
+    if(!c?.active||!['PRESENT','ON_DUTY'].includes(c.attendanceStatus)||!v||['FULL','MAINTENANCE','BROKEN'].includes(v.status)||v.currentLoadKg>=v.capacityKg)throw new Error('Petugas atau kendaraan tidak tersedia');
+    if(c.vehicleId&&c.vehicleId!==v.id)throw new Error('Armada tidak sesuai penugasan petugas');
+    if(Array.from(this.pickupRequests.values()).some(q=>q.id!==p.id&&['ASSIGNED','ON_ROUTE','ARRIVED'].includes(q.status)&&((q.assignedVehicleId===v.id&&q.assignedCollectorId!==c.id)||(q.assignedCollectorId===c.id&&q.assignedVehicleId!==v.id))))throw new Error('Armada atau petugas telah ditugaskan');
+    p.status='ASSIGNED';p.assignedCollectorId=c.id;p.assignedVehicleId=v.id;p.assignedRouteId=undefined;p.failedReason=undefined;p.failedNotes=undefined;
+    this.recordAudit(actorName,actorRole,'ASSIGN_PICKUP','PickupRequest',p.id+' -> '+c.id+'/'+v.id);
+    return p;
+  }
+
+  public transitionPickup(requestId:string,status:PickupRequest['status'],actorName:string,actorRole:UserRole):PickupRequest{
+    const p=this.pickupRequests.get(requestId);
+    const allowed:Partial<Record<PickupRequest['status'],PickupRequest['status'][]>>={ASSIGNED:['ON_ROUTE'],ON_ROUTE:['ARRIVED'],COLLECTED:['DELIVERED_TO_TPS'],DELIVERED_TO_TPS:['WEIGHED'],WEIGHED:['PROCESSED']};
+    if(!p||!allowed[p.status]?.includes(status))throw new Error('Transisi pickup tidak valid');
+    if(['ON_ROUTE','ARRIVED','DELIVERED_TO_TPS'].includes(status)&&!['COLLECTOR','FIELD_COORDINATOR','TPS_MANAGER','SUPER_ADMIN'].includes(actorRole))throw new Error('Akses ditolak');
+    if(['WEIGHED','PROCESSED'].includes(status)&&!['TPS_OPERATOR','TPS_MANAGER','SUPER_ADMIN'].includes(actorRole))throw new Error('Akses ditolak');
+    p.status=status;this.recordAudit(actorName,actorRole,'PICKUP_TRANSITION','PickupRequest',p.id+' -> '+status);return p;
+  }
+
+  public getRoutes(){return Array.from(this.routes.values());}
+  public getInventory(){return Array.from(this.inventory.values());}
+  public getPointTransactions(){return this.pointTransactions;}
+  public getRewardCatalog(){return Array.from(this.catalog.values());}
+  public getRedemptions(){return Array.from(this.redemptions.values());}
+  public createReward(input:Omit<RewardCatalogItem,'id'>,actor:string,role:UserRole){
+    const item={...input,id:'reward_'+randomUUID()};
+    this.catalog.set(item.id,item);this.recordAudit(actor,role,'CREATE_REWARD','RewardCatalogItem',item.id);return item;
+  }
+  public redeemReward(householdId:string,rewardId:string,actor:string,role:UserRole){
+    const h=this.households.get(householdId),reward=this.catalog.get(rewardId);
+    if(!h?.active||!reward||reward.stock<1||h.greenPoints<reward.pointsRequired)throw new Error('Poin atau stok tidak cukup');
+    h.greenPoints-=reward.pointsRequired;reward.stock--;
+    const redemption:RewardRedemption={id:'redemption_'+randomUUID(),householdId:h.id,householdName:h.headName,rewardId:reward.id,rewardName:reward.name,pointsSpent:reward.pointsRequired,status:'PENDING',timestamp:new Date().toISOString()};
+    this.redemptions.set(redemption.id,redemption);
+    this.pointTransactions.unshift({id:'gpt_'+randomUUID(),householdId:h.id,householdCode:h.code,householdName:h.headName,pointsChange:-reward.pointsRequired,balanceAfter:h.greenPoints,reason:'Penukaran reward '+reward.name,timestamp:redemption.timestamp});
+    this.recordAudit(actor,role,'REDEEM_REWARD','RewardRedemption',redemption.id);return redemption;
+  }
+  public transitionRedemption(id:string,status:RewardRedemption['status'],actor:string,role:UserRole){
+    const x=this.redemptions.get(id);
+    if(!x||!((x.status==='PENDING'&&status==='READY_FOR_PICKUP')||(x.status==='READY_FOR_PICKUP'&&status==='COLLECTED')))throw new Error('Transisi reward tidak valid');
+    x.status=status;this.recordAudit(actor,role,'REWARD_TRANSITION','RewardRedemption',id+' -> '+status);return x;
+  }
+
   public getVehicles(): Vehicle[] {
     return Array.from(this.vehicles.values());
   }
@@ -888,7 +934,7 @@ export class Tps3rDatabaseRepository {
   ): MaterialSale {
     const off = this.offtakers.get(params.offtakerId);
     const mat = this.materials.get(params.materialId);
-    if (!off || !mat) throw new Error('Offtaker atau Material tidak valid');
+    if (!off || !mat || off.contractStatus!=='ACTIVE') throw new Error('Offtaker aktif atau Material tidak valid');
     if (Array.from(this.inventory.values()).some(v=>v.materialCode===mat.code && v.currentStockKg<params.weightKg)) throw new Error('Stok inventaris tidak mencukupi');
     if (mat.stockKg < params.weightKg) throw new Error('Stok gudang tidak mencukupi');
     if (!Number.isFinite(params.weightKg) || !Number.isSafeInteger(params.salePricePerKg) || params.weightKg <= 0 || params.salePricePerKg <= 0) throw new Error('Kuantitas atau harga tidak valid');
@@ -1055,6 +1101,7 @@ export class Tps3rDatabaseRepository {
     const existing = this.batches.get(id);
     if (!existing) throw new Error('Batch pengolahan tidak ditemukan');
     const updated: ProcessingBatch = { ...existing, ...patch };
+    if(existing.status==='HARVESTED'||updated.inputKg<updated.outputKg+updated.residueKg)throw new Error('Batch tidak dapat diubah');
     this.batches.set(id, updated);
     this.recordAudit(operatorName, 'TPS_OPERATOR', 'UPDATE_BATCH', 'ProcessingBatch', `Memperbarui batch ${updated.code}`);
     return updated;
@@ -1177,7 +1224,7 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'TREASURER'
   ): { invoice: SubscriptionInvoice; cashflowEntry: CashflowEntry } {
     const hh = this.households.get(householdId);
-    if (!hh) throw new Error('Warga / Pelanggan tidak ditemukan');
+    if (!hh || !hh.active) throw new Error('Warga / Pelanggan tidak ditemukan atau tidak aktif');
     const periodKey = invoicePeriodKey(period);
     const key = `inv_${hh.id}_${periodKey}`;
     const existing = this.subscriptionInvoices.get(key);
@@ -1311,11 +1358,9 @@ export class Tps3rDatabaseRepository {
 
   // --- NORTH STAR METRICS ---
   public getDiversionMetrics() {
-    const organicKg = 1240 + 620;
-    const recyclableKg = Array.from(this.inventory.values())
-      .filter((i) => i.category === 'PLASTIC' || i.category === 'PAPER' || i.category === 'METAL')
-      .reduce((sum, item) => sum + item.currentStockKg, 0);
-    const residueKg = 2100;
+    const organicKg = Array.from(this.batches.values()).filter(b=>b.status==='HARVESTED'&&['COMPOST_AEROBIC','MAGGOT_BSF'].includes(b.method)).reduce((s,b)=>s+b.outputKg,0);
+    const recyclableKg = this.materialSales.reduce((sum, sale) => sum + sale.weightKg, 0);
+    const residueKg = this.residueTransfers.reduce((s,x)=>s+x.weightKg,0);
 
     const rate = calculateDiversionRate(organicKg, recyclableKg, residueKg);
     return {
@@ -1323,7 +1368,8 @@ export class Tps3rDatabaseRepository {
       organicKg,
       recyclableKg,
       residueKg,
-      totalReceivedKg: organicKg + recyclableKg + residueKg,
+      totalReceivedKg: Array.from(this.weighings.values()).reduce((s,w)=>s+w.netKg,0),
+      metricScope: 'recorded_outputs_only',
     };
   }
 }

@@ -15,22 +15,25 @@ export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunc
   if(citizen.includes(role)){
     if(!u.householdId) {deny();return;}
     if(read){
-      const permitted=['/households','/pickups','/materials','/waste-bank/transactions','/finance/subscriptions','/complaints'];
+      const permitted=['/households','/pickups','/materials','/waste-bank/transactions','/finance/subscriptions','/complaints','/rewards/catalog','/rewards/redemptions','/rewards/points'];
       if(path.startsWith('/households/') && path!='/households/'+u.householdId){deny();return;}
       if(!permitted.includes(path) && path!='/households/'+u.householdId){deny();return;}
     }else{
-      if(!/^\/pickups(?:\/[^/]+)?$/.test(path) && path!='/complaints'){deny();return;}
+      if(!/^\/pickups(?:\/[^/]+)?$/.test(path) && path!='/complaints' && path!='/rewards/redemptions'){deny();return;}
       if(req.method==='POST' && req.body?.householdId!==u.householdId){deny();return;}
       if(path.startsWith('/pickups/') && !repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.householdId===u.householdId)){deny();return;}
     }
   }else if(role==='COLLECTOR'){
-    if(read && path!='/pickups'){deny();return;}
-    if(!read && (!/^\/pickups\/[^/]+\/(verify|fail)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
+    if(read && !['/pickups','/routes'].includes(path)){deny();return;}
+    if(!read && (!/^\/pickups\/[^/]+\/(verify|fail|transition)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
   }else if(read){
     let allow:string[]=[];
     if(path.startsWith('/finance'))allow=finance;
     else if(path.startsWith('/audit-logs'))allow=finance;
     else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=bank;
+    else if(path.startsWith('/rewards'))allow=bank;
+    else if(path.startsWith('/routes'))allow=operations;
+    else if(path.startsWith('/inventory'))allow=[...bank,...tps];
     else if(path.startsWith('/materials'))allow=[...bank,...tps];
     else if(path.startsWith('/tps'))allow=tps;
     else if(path.startsWith('/households'))allow=[...operations,...bank];
@@ -76,6 +79,11 @@ const cash={type:one('INCOME','EXPENSE'),category:one('SUBSCRIPTION_IURAN','RECY
 const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /households':[household,['headName','address','rt','rw']], 'PATCH /households/:id':[household,[]],
  'POST /pickups':[{...pickup,householdId:id},['householdId','wasteType','bagCount','estVolumeLiters']], 'PATCH /pickups/:id':[pickup,[]],
+ 'POST /pickups/:id/assign':[{collectorId:id,vehicleId:id},['collectorId','vehicleId']],
+ 'POST /pickups/:id/transition':[{status:one('ON_ROUTE','ARRIVED','DELIVERED_TO_TPS','WEIGHED','PROCESSED')},['status']],
+ 'POST /rewards/catalog':[{name:required,category:one('SEED','FERTILIZER','GARDEN_KIT','GROCERY'),pointsRequired:positiveInt,stock:integer,description:str,imageUrl:str},['name','category','pointsRequired','stock','description','imageUrl']],
+ 'POST /rewards/redemptions':[{householdId:id,rewardId:id},['householdId','rewardId']],
+ 'POST /rewards/redemptions/:id/transition':[{status:one('READY_FOR_PICKUP','COLLECTED')},['status']],
  'POST /pickups/:id/verify':[{rating:one('EXCELLENT','GOOD','CONTAMINATED','UNSORTED'),contaminations:list(one('PLASTIC','DIAPERS','GLASS','METAL','HAZARDOUS','OTHER')),notes:str},['rating']],
  'POST /pickups/:id/fail':[{reason:one('NOT_FOUND','NOT_PUT_OUT','UNSORTED','ACCESS_BLOCKED','VEHICLE_FULL','VEHICLE_BROKEN','ROAD_IMPASSABLE','HAZARDOUS_CONDITION','OTHER'),notes:str},['reason','notes']],
  'POST /vehicles':[vehicle,['plateNumber','name','type','capacityKg']], 'PATCH /vehicles/:id':[vehicle,[]],
@@ -99,7 +107,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
 };
 function pattern(path:string){
  return path.replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
-  .replace(/^\/(offtakers|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
+  .replace(/^\/(offtakers|rewards\/redemptions|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
 }
 export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){
   if(!['POST','PATCH'].includes(req.method)){next();return;}
@@ -116,6 +124,9 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
   }
   if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body))){
     res.status(400).json({error:'Koordinat rumah wajib dikonfirmasi'});return;
+  }
+  if(!isDemoMode() && req.method==='POST' && route==='/finance/cashflow' && ['SUBSCRIPTION_IURAN','RECYCLABLE_SALE'].includes(body.category)){
+    res.status(400).json({error:'Gunakan transaksi iuran atau penjualan untuk mutasi otomatis'});return;
   }
   if(!isDemoMode() && (('stockKg' in body && req.method==='PATCH') || ('currentLoadKg' in body && req.method==='PATCH'))){
     res.status(400).json({error:'Gunakan transaksi pergerakan stok atau muatan'});return;
