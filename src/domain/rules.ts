@@ -19,7 +19,7 @@ import type {
  * - >= 48 jam: Critical
  * - >= 72 jam: SLA Breach
  */
-export function calculateSlaStatus(reportedAtIso: string, status: PickupStatus): { ageHours: number; slaStatus: SlaStatus } {
+export function calculateSlaStatus(reportedAtIso: string, status: PickupStatus, now = Date.now()): { ageHours: number; slaStatus: SlaStatus } {
   if (status === 'COLLECTED' || status === 'DELIVERED_TO_TPS' || status === 'WEIGHED' || status === 'PROCESSED') {
     return { ageHours: 0, slaStatus: 'COLLECTED' };
   }
@@ -28,7 +28,7 @@ export function calculateSlaStatus(reportedAtIso: string, status: PickupStatus):
   }
 
   const reportedTime = new Date(reportedAtIso).getTime();
-  const now = new Date('2026-11-02T12:00:00Z').getTime(); // Realistic reference time or Date.now()
+  if (status === 'CANCELLED') return { ageHours: 0, slaStatus: 'NO_REQUEST' };
   const ageMs = Math.max(0, now - reportedTime);
   const ageHours = Math.round((ageMs / (1000 * 60 * 60)) * 10) / 10;
 

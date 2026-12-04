@@ -45,6 +45,11 @@ import {
 import {
   CURRENT_USER_SESSIONS,
   INITIAL_AUDIT_LOGS,
+  INITIAL_MATERIAL_SALES,
+  INITIAL_REDEMPTIONS,
+  INITIAL_RESIDUE_TRANSFERS,
+  INITIAL_BANK_TRANSACTIONS,
+  INITIAL_POINT_TRANSACTIONS,
   INITIAL_CASHFLOW,
   INITIAL_COLLECTORS,
   INITIAL_COMPLAINTS,
@@ -88,7 +93,7 @@ const ROLE_LABELS_MAP: Record<UserRole, string> = {
 };
 
 function buildInitialSubscriptionInvoices(households: Household[]): SubscriptionInvoice[] {
-  return households.slice(0, 12).map((hh, idx) => ({
+  return households.filter(h => h.active).map((hh, idx) => ({
     id: `inv_${hh.id}_202611`,
     invoiceNo: `INV-202611-${hh.code.slice(-4)}`,
     householdId: hh.id,
@@ -347,21 +352,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [inventory, setInventory] = useState<InventoryItem[]>(() => loadStorage('inventory', INITIAL_INVENTORY));
   const [batches, setBatches] = useState<ProcessingBatch[]>(() => loadStorage('batches', INITIAL_PROCESSING_BATCHES));
   const [offtakers, setOfftakers] = useState<Offtaker[]>(() => loadStorage('offtakers', INITIAL_OFFTAKERS));
-  const [materialSales, setMaterialSales] = useState<MaterialSale[]>(() => loadStorage('material_sales', []));
+  const [materialSales, setMaterialSales] = useState<MaterialSale[]>(() => loadStorage('material_sales', INITIAL_MATERIAL_SALES));
   const [catalog] = useState<RewardCatalogItem[]>(INITIAL_REWARD_CATALOG);
-  const [redemptions, setRedemptions] = useState<RewardRedemption[]>(() => loadStorage('redemptions', []));
+  const [redemptions, setRedemptions] = useState<RewardRedemption[]>(() => loadStorage('redemptions', INITIAL_REDEMPTIONS));
   const [complaints, setComplaints] = useState<ComplaintTicket[]>(() => loadStorage('complaints', INITIAL_COMPLAINTS));
   const [weighings, setWeighings] = useState<WeighingRecord[]>(() => loadStorage('weighings', INITIAL_WEIGHINGS));
   const [residueTransfers, setResidueTransfers] = useState<ResidueTransfer[]>(() =>
-    loadStorage('residue_transfers', [])
+    loadStorage('residue_transfers', INITIAL_RESIDUE_TRANSFERS)
   );
   const [cashflow, setCashflow] = useState<CashflowEntry[]>(() => loadStorage('cashflow', INITIAL_CASHFLOW));
   const [subscriptionInvoices, setSubscriptionInvoices] = useState<SubscriptionInvoice[]>(() =>
     loadStorage('subscription_invoices', buildInitialSubscriptionInvoices(INITIAL_HOUSEHOLDS))
   );
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => loadStorage('audit', INITIAL_AUDIT_LOGS));
-  const [bankTransactions, setBankTransactions] = useState<WasteBankTransaction[]>(() => loadStorage('bank_txs', []));
-  const [pointTransactions, setPointTransactions] = useState<GreenPointTransaction[]>(() => loadStorage('point_txs', []));
+  const [bankTransactions, setBankTransactions] = useState<WasteBankTransaction[]>(() => loadStorage('bank_txs', INITIAL_BANK_TRANSACTIONS));
+  const [pointTransactions, setPointTransactions] = useState<GreenPointTransaction[]>(() => loadStorage('point_txs', INITIAL_POINT_TRANSACTIONS));
 
   // Auto-save all persistent state changes to localStorage
   useEffect(() => {
@@ -418,12 +423,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Recalculate SLA on load
   useEffect(() => {
-    setRequests((prev) =>
-      prev.map((req) => {
-        const { ageHours, slaStatus } = calculateSlaStatus(req.reportedAt, req.status);
-        return { ...req, ageHours, slaStatus };
-      })
-    );
+    const refresh = () => setRequests(prev => prev.map(req => ({ ...req, ...calculateSlaStatus(req.reportedAt, req.status) })));
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => clearInterval(timer);
   }, []);
 
   const addAudit = (action: string, targetEntity: string, details: string) => {
@@ -1810,7 +1813,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetToSeed = () => {
-    localStorage.clear();
+    Object.keys(localStorage).filter(key => key.startsWith(STORAGE_KEY + '_')).forEach(key => localStorage.removeItem(key));
     setRegisteredUsers(INITIAL_REGISTERED_USERS);
     setHouseholds(INITIAL_HOUSEHOLDS);
     setRequests(INITIAL_PICKUP_REQUESTS);
@@ -1821,16 +1824,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setInventory(INITIAL_INVENTORY);
     setBatches(INITIAL_PROCESSING_BATCHES);
     setOfftakers(INITIAL_OFFTAKERS);
-    setMaterialSales([]);
-    setRedemptions([]);
+    setMaterialSales(INITIAL_MATERIAL_SALES);
+    setRedemptions(INITIAL_REDEMPTIONS);
     setComplaints(INITIAL_COMPLAINTS);
     setWeighings(INITIAL_WEIGHINGS);
-    setResidueTransfers([]);
+    setResidueTransfers(INITIAL_RESIDUE_TRANSFERS);
     setCashflow(INITIAL_CASHFLOW);
     setSubscriptionInvoices(buildInitialSubscriptionInvoices(INITIAL_HOUSEHOLDS));
     setAuditLogs(INITIAL_AUDIT_LOGS);
-    setBankTransactions([]);
-    setPointTransactions([]);
+    setBankTransactions(INITIAL_BANK_TRANSACTIONS);
+    setPointTransactions(INITIAL_POINT_TRANSACTIONS);
   };
 
   // Metrics

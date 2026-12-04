@@ -130,7 +130,7 @@ export const FinanceView: React.FC = () => {
   // Merge subscription invoices with households so newly added households are also shown
   const invoiceRows = useMemo(() => {
     const invoiceByHhId = new Map(subscriptionInvoices.map((inv) => [inv.householdId, inv]));
-    return households.slice(0, 20).map((hh) => {
+    return households.filter(h => h.active).map((hh) => {
       const existing = invoiceByHhId.get(hh.id);
       if (existing) {
         return {

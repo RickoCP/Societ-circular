@@ -12,6 +12,11 @@ import {
 } from '../domain/rules.ts';
 import {
   INITIAL_AUDIT_LOGS,
+  INITIAL_MATERIAL_SALES,
+  INITIAL_REDEMPTIONS,
+  INITIAL_RESIDUE_TRANSFERS,
+  INITIAL_BANK_TRANSACTIONS,
+  INITIAL_POINT_TRANSACTIONS,
   INITIAL_CASHFLOW,
   INITIAL_COLLECTORS,
   INITIAL_COMPLAINTS,
@@ -114,9 +119,14 @@ export class Tps3rDatabaseRepository {
     INITIAL_WEIGHINGS.forEach((w) => this.weighings.set(w.id, { ...w }));
     INITIAL_CASHFLOW.forEach((cf) => this.cashflow.set(cf.id, { ...cf }));
     this.auditLogs = [...INITIAL_AUDIT_LOGS];
+    this.materialSales = INITIAL_MATERIAL_SALES.map(x => ({ ...x }));
+    this.redemptions = new Map(INITIAL_REDEMPTIONS.map(x => [x.id, { ...x }]));
+    this.residueTransfers = INITIAL_RESIDUE_TRANSFERS.map(x => ({ ...x }));
+    this.bankTransactions = INITIAL_BANK_TRANSACTIONS.map(x => ({ ...x }));
+    this.pointTransactions = INITIAL_POINT_TRANSACTIONS.map(x => ({ ...x }));
 
     // Seed monthly subscription invoices for households
-    INITIAL_HOUSEHOLDS.slice(0, 12).forEach((hh, idx) => {
+    INITIAL_HOUSEHOLDS.filter(h => h.active).forEach((hh, idx) => {
       const inv: SubscriptionInvoice = {
         id: `inv_${hh.id}_202611`,
         invoiceNo: `INV-202611-${hh.code.slice(-4)}`,

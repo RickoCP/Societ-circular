@@ -1348,3 +1348,178 @@ export const INITIAL_AUDIT_LOGS: AuditLog[] = [
     timestamp: '2026-11-02T07:45:00Z',
   },
 ];
+
+/** Synthetic, deterministic demo extension. Existing scenario IDs remain stable.
+ *  The original balances and inventory are opening snapshots, not historical ledger totals.
+ *  New movements below are applied to those opening balances exactly once.
+ */
+export const INITIAL_MATERIAL_SALES: MaterialSale[] = [];
+export const INITIAL_REDEMPTIONS: RewardRedemption[] = [];
+export const INITIAL_RESIDUE_TRANSFERS: import('../types/index.ts').ResidueTransfer[] = [];
+export const INITIAL_BANK_TRANSACTIONS: WasteBankTransaction[] = [];
+export const INITIAL_POINT_TRANSACTIONS: GreenPointTransaction[] = [];
+const demoNow = Date.now();
+const hoursAgo = (h: number) => new Date(demoNow - h * 3600000).toISOString();
+const dateAgo = (h: number) => hoursAgo(h).slice(0, 10);
+const shiftLegacy = (value: string) => new Date(Date.parse(value) + demoNow - Date.parse('2026-11-02T12:00:00Z')).toISOString();
+
+// Keep the original guided demo scenarios usable on any calendar date.
+for (const p of INITIAL_PICKUP_REQUESTS) {
+  p.reportedAt = shiftLegacy(p.reportedAt);
+  p.slaDeadline = shiftLegacy(p.slaDeadline);
+  p.scheduledDate = shiftLegacy(p.scheduledDate).slice(0, 10);
+  if (p.collectedAt) p.collectedAt = shiftLegacy(p.collectedAt);
+}
+INITIAL_ROUTE.date = dateAgo(0);
+INITIAL_ROUTE.totalStops = INITIAL_ROUTE.stops.length;
+INITIAL_ROUTE.completedStops = INITIAL_ROUTE.stops.filter(s => s.status === 'COMPLETED').length;
+for (const s of INITIAL_ROUTE.stops) {
+  const p = INITIAL_PICKUP_REQUESTS.find(p => p.id === s.pickupRequestId);
+  if (p && s.status === 'ARRIVED') p.status = 'ARRIVED';
+}
+
+const zones = ['Zona Barat', 'Zona Utara', 'Zona Timur', 'Zona Selatan'];
+const names = ['Melati', 'Kenanga', 'Anggrek', 'Mawar', 'Cempaka', 'Teratai', 'Flamboyan', 'Dahlia'];
+const businesses = ['Warung', 'Kedai', 'Kantin', 'Toko', 'Katering', 'Restoran'];
+const types = ['ORGANIC', 'RECYCLABLE', 'RESIDUE', 'B3_SPECIAL'] as const;
+const statuses = ['REPORTED', 'SCHEDULED', 'ASSIGNED', 'ON_ROUTE', 'ARRIVED', 'COLLECTED', 'DELIVERED_TO_TPS', 'WEIGHED', 'PROCESSED', 'FAILED_PICKUP', 'CANCELLED', 'RESCHEDULED'] as const;
+for (let i = 0; i < 60; i++) {
+  const no = String(i + 1).padStart(3, '0');
+  const business = i >= 48;
+  const rw = String(i % 4 + 1).padStart(2, '0');
+  const rt = String(i % 12 + 1).padStart(2, '0');
+  const hh: Household = {
+    id: 'demo_hh_' + no, code: (business ? 'BM' : 'BS') + '-RT' + rt + '-' + (7000 + i),
+    headName: (business ? businesses[i % businesses.length] : 'Keluarga') + ' Demo ' + no,
+    phone: '', membersCount: business ? 1 : 2 + i % 5,
+    address: 'Alamat simulasi Jl. ' + names[i % names.length] + ' No. ' + (100 + i) + ', RT ' + rt + ' / RW ' + rw,
+    village: 'Desa Sukamaju', rt: 'RT ' + rt, rw: 'RW ' + rw, zone: zones[i % 4],
+    lat: BASE_LAT + ((i % 10) - 4.5) * 0.00065,
+    lng: BASE_LNG + (Math.floor(i / 10) - 2.5) * 0.0011,
+    type: business ? 'BUSINESS' : 'HOUSEHOLD',
+    ...(business ? { businessName: businesses[i % businesses.length] + ' Demo ' + no } : {}),
+    subscriptionPlan: business ? (['BUSINESS_SMALL', 'BUSINESS_MEDIUM', 'BUSINESS_LARGE'] as const)[i % 3] : 'RESIDENTIAL',
+    wasteScore: 55 + i % 46, tier: (['BRONZE', 'SILVER', 'GOLD', 'CHAMPION'] as const)[i % 4],
+    active: i % 17 !== 0, bankBalance: 0, greenPoints: 0,
+  };
+  INITIAL_HOUSEHOLDS.push(hh);
+  if (!hh.active) continue;
+  for (let j = 0; j < 3; j++) {
+    const current = j === 2;
+    const wasteType = current ? types[i % 4] : j === 0 ? 'ORGANIC' : 'RECYCLABLE';
+    const status = current ? statuses[i % statuses.length] : 'PROCESSED';
+    const age = current ? [4, 28, 52, 76][Math.floor(i / 12) % 4] : 24 * (12 - j * 7) + i % 12;
+    const done = ['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED'].includes(status);
+    const p: PickupRequest = {
+      id: 'demo_req_' + no + '_' + j, householdId: hh.id, householdCode: hh.code, headName: hh.headName,
+      address: hh.address, rt: hh.rt, rw: hh.rw, lat: hh.lat, lng: hh.lng, wasteType,
+      bagCount: 1 + i % 4, estVolumeLiters: 10 + (i % 5) * 10,
+      notes: 'Sampel demonstrasi — ' + wasteType, status, reportedAt: hoursAgo(age),
+      scheduledDate: dateAgo(age), slaDeadline: hoursAgo(age - (wasteType === 'RECYCLABLE' ? 168 : 24)),
+      ageHours: done || status === 'FAILED_PICKUP' ? 0 : age,
+      slaStatus: done ? 'COLLECTED' : status === 'FAILED_PICKUP' ? 'FAILED' : status === 'CANCELLED' ? 'NO_REQUEST' : age >= 72 ? 'BREACH' : age >= 48 ? 'CRITICAL' : age >= 24 ? 'WARNING' : 'NORMAL',
+      ...(done ? {collectedAt: hoursAgo(Math.max(0, age - 2)), sortingRating: i % 5 === 0 ? 'CONTAMINATED' : 'EXCELLENT'} as const : {}),
+      ...(status === 'FAILED_PICKUP' ? {failedReason: 'NOT_PUT_OUT', failedNotes: 'Simulasi sampah belum dikeluarkan'} as const : {}),
+    };
+    if (['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','FAILED_PICKUP'].includes(status)) {
+      p.assignedCollectorId = INITIAL_COLLECTORS[0].id;
+      p.assignedVehicleId = INITIAL_VEHICLES[0].id;
+    }
+    INITIAL_PICKUP_REQUESTS.push(p);
+    if (current && !done && status !== 'CANCELLED') hh.currentPickupRequestId = p.id;
+    if (done && wasteType === 'ORGANIC') {
+      const points = i % 5 === 0 ? 10 : 25;
+      hh.greenPoints += points;
+      INITIAL_POINT_TRANSACTIONS.push({ id: 'demo_pt_' + p.id, householdId: hh.id, householdCode: hh.code, householdName: hh.headName,
+        pointsChange: points, balanceAfter: hh.greenPoints, reason: 'Pemilahan organik (demo)', timestamp: p.collectedAt!, relatedRequestId: p.id });
+    }
+  }
+}
+for (const [i, hh] of INITIAL_HOUSEHOLDS.entries()) {
+  if (!hh.active) continue;
+  for (let j = 0; j < 2; j++) {
+    const m = INITIAL_MATERIALS[(i + j) % INITIAL_MATERIALS.length];
+    const net = 2 + (i + j) % 8;
+    const amount = Math.round(net * m.purchasePricePerKg);
+    const tx: WasteBankTransaction = {id: 'demo_wb_' + hh.id + '_' + j, householdId: hh.id, householdCode: hh.code, householdName: hh.headName,
+      materialId: m.id, materialName: m.name, grossWeightKg: net + 0.5, deductionKg: 0.5, netWeightKg: net,
+      unitPrice: m.purchasePricePerKg, amountRp: amount, type: 'DEPOSIT', timestamp: hoursAgo(24 * (10 - j * 6) + i % 12), operatorName: 'Operator Demo', notes: 'Setoran simulasi'};
+    hh.bankBalance += amount; m.stockKg += net;
+    const inv = INITIAL_INVENTORY.find(v => v.materialCode === m.code);
+    if (inv) inv.currentStockKg += net;
+    INITIAL_BANK_TRANSACTIONS.push(tx);
+  }
+  if (i % 4 === 0 && hh.bankBalance >= 5000) {
+    hh.bankBalance -= 5000;
+    INITIAL_BANK_TRANSACTIONS.push({id: 'demo_withdraw_' + hh.id, householdId: hh.id, householdCode: hh.code, householdName: hh.headName,
+      materialId: 'CASH', materialName: 'Penarikan Saldo Tunai', grossWeightKg: 0, deductionKg: 0, netWeightKg: 0,
+      unitPrice: 0, amountRp: -5000, type: 'WITHDRAWAL', timestamp: hoursAgo(36), operatorName: 'Bendahara Demo'});
+  }
+  if (i < 10) {
+    // Legacy households have an opening point balance; add an explicit opening entry.
+    INITIAL_POINT_TRANSACTIONS.push({id:'demo_open_points_' + hh.id, householdId:hh.id, householdCode:hh.code, householdName:hh.headName,
+      pointsChange:hh.greenPoints, balanceAfter:hh.greenPoints, reason:'Saldo awal simulasi', timestamp:hoursAgo(24 * 30)});
+  }
+  if (i < 10 && i % 2 === 0) {
+    const reward = INITIAL_REWARD_CATALOG[i % INITIAL_REWARD_CATALOG.length];
+    if (hh.greenPoints >= reward.pointsRequired && reward.stock > 0) {
+      hh.greenPoints -= reward.pointsRequired; reward.stock--;
+      const id = 'demo_reward_' + hh.id;
+      INITIAL_REDEMPTIONS.push({id, householdId: hh.id, householdName: hh.headName, rewardId: reward.id, rewardName: reward.name,
+        pointsSpent: reward.pointsRequired, status: (['PENDING','READY_FOR_PICKUP','COLLECTED'] as const)[(i / 2) % 3], timestamp: hoursAgo(20 + i)});
+      INITIAL_POINT_TRANSACTIONS.push({id:'demo_pt_' + id, householdId: hh.id, householdCode: hh.code, householdName:hh.headName,
+        pointsChange:-reward.pointsRequired, balanceAfter:hh.greenPoints, reason:'Penukaran ' + reward.name, timestamp:hoursAgo(20+i)});
+    }
+  }
+}
+for (let i = 0; i < 12; i++) {
+  const m = INITIAL_MATERIALS[i % 5];
+  const buyer = INITIAL_OFFTAKERS[i % 5 < 3 ? 0 : 1];
+  const weight = 10 + i * 2;
+  if (m.stockKg < weight) continue;
+  const inv = INITIAL_INVENTORY.find(v => v.materialCode === m.code);
+  if (inv && inv.currentStockKg < weight) continue;
+  m.stockKg -= weight;
+  if (inv) inv.currentStockKg -= weight;
+  const total = weight * m.sellingPricePerKg;
+  const cogs = weight * (m.purchasePricePerKg + 300);
+  const id = 'demo_sale_' + i;
+  INITIAL_MATERIAL_SALES.push({id, offtakerId:buyer.id, offtakerName:buyer.companyName, materialId:m.id, materialName:m.name,
+    weightKg:weight, salePricePerKg:m.sellingPricePerKg, totalSaleRp:total, cogsRp:cogs, marginRp:total-cogs,
+    transactionDate:dateAgo(24*(i+1)), recordedBy:'Operator Demo'});
+  INITIAL_CASHFLOW.push({id:'demo_cf_'+id, type:'INCOME', category:'RECYCLABLE_SALE', title:'Penjualan ' + m.name + ' (demo)', amountRp:total,
+    date:dateAgo(24*(i+1)), referenceNo:id});
+}
+for (let i = 0; i < 21; i++) {
+  const vehicle = INITIAL_VEHICLES[i % INITIAL_VEHICLES.length];
+  const net = 60 + i * 5;
+  INITIAL_WEIGHINGS.push({id:'demo_weigh_'+i, tpsId:'tps_001', vehiclePlate:vehicle.plateNumber, collectorName:vehicle.driverName || 'Petugas Demo',
+    routeZone:zones[i%4], wasteType:types[i%3], grossKg:220+net, tareKg:220, netKg:net, weighedAt:hoursAgo(24*(i+1)), operatorName:'Operator Demo'});
+  if (i % 3 === 2) INITIAL_RESIDUE_TRANSFERS.push({id:'demo_residue_'+i, weightKg:net-10, vehiclePlate:vehicle.plateNumber,
+    destinationTpa:'TPA Simulasi', transferredAt:hoursAgo(24*(i+1)-2), operatorName:'Operator Demo'});
+}
+for(let i=0;i<9;i++){
+  const method = (['COMPOST_AEROBIC','MAGGOT_BSF','RESIDUE_BALING'] as const)[i%3];
+  const status = (['IN_PROCESS','MATURED','HARVESTED'] as const)[Math.floor(i/3)];
+  INITIAL_PROCESSING_BATCHES.push({id:'demo_batch_'+i, code:'DEMO-BATCH-'+i, method, inputKg:100+i*10,
+    outputKg:status==='IN_PROCESS'?0:40+i*5, residueKg:status==='IN_PROCESS'?0:10,
+    startDate:dateAgo(24*(i+3)), estimatedFinishDate:dateAgo(24*(i-2)), status, notes:'Batch simulasi pengolahan'});
+}
+for(let i=0;i<12;i++){
+  const hh=INITIAL_HOUSEHOLDS[10+i];
+  const status=(['OPEN','ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED'] as const)[i%5];
+  const closed=status==='RESOLVED'||status==='CLOSED';
+  INITIAL_COMPLAINTS.push({id:'demo_complaint_'+i, ticketNo:'DEMO-TKT-'+(100+i), householdId:hh.id, householdName:hh.headName,
+    householdAddress:hh.address, phone:hh.phone, category:(['MISSED_PICKUP','LATE_PICKUP','SPILLAGE','STAFF_CONDUCT','ODOR','SYSTEM_AUTO_SLA'] as const)[i%6],
+    description:'Keluhan simulasi layanan '+(i+1), status, priority:(['LOW','MEDIUM','HIGH','EMERGENCY'] as const)[i%4],
+    createdAt:hoursAgo(48+i), ...(status!=='OPEN'?{assignedStaff:INITIAL_COLLECTORS[0].name}:{}),
+    ...(closed?{resolutionNotes:'Penanganan simulasi selesai',resolvedAt:hoursAgo(24+i)}:{})});
+  INITIAL_AUDIT_LOGS.push({id:'demo_audit_'+i, actorName:'Petugas Demo', actorRole:'FIELD_COORDINATOR', action:'DEMO_COMPLAINT_'+status,
+    targetEntity:'ComplaintTicket', details:'Skenario tiket DEMO-TKT-'+(100+i), timestamp:hoursAgo(24+i)});
+}
+for(let i=0;i<12;i++){
+  INITIAL_CASHFLOW.push({id:'demo_expense_'+i,type:'EXPENSE',category:(['SALARY','FUEL_MAINTENANCE','ELECTRICITY_UTILITY','OPERATIONAL_OTHER'] as const)[i%4],
+    title:'Biaya operasional simulasi '+(i+1),amountRp:50000+i*12500,date:dateAgo(24*(i+1))});
+}
+INITIAL_BANK_TRANSACTIONS.sort((a,b)=>b.timestamp.localeCompare(a.timestamp));
+INITIAL_POINT_TRANSACTIONS.sort((a,b)=>b.timestamp.localeCompare(a.timestamp));

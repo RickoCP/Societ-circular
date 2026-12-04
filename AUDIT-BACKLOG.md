@@ -1,0 +1,23 @@
+# Static source audit — 2026-12-04
+Base main 1e3df47aa05432eaff2f2d9411d6ef6b12c6a8ac. This is not a live browser/production audit.
+## P0
+- authMiddleware.ts trusts X-Role, defaults to TPS_MANAGER, ignores Authorization; verify sessions server-side, fail closed, constrain role assignment. AppContext stores plaintext demo passwords, accepts omitted passwords and defaults authenticated; isolate demo from production.
+- routes.ts GET households/pickups/finance/audit endpoints lack object-level authorization; repo tenant arguments are unused; require tenant and ownership for every read/write, reject cross-tenant IDs and enforce on DB.
+- repository.ts uses Map, schema.sql unused, frontend has zero fetch calls in AppContext; use durable Postgres with migrations, API source of truth, transactional ledgers, backup/restore. Add actual tables for users, routes/stops, reward catalogue/redemptions, inventory, off-takers, cashflow, invoices, residue transfers. Add FK and tenant composite integrity; disallow invalid net/negative balances, unique idempotency per tenant.
+- Idempotency Set is volatile, financial void clamps to zero, raw body patches allow invalid fields; use typed server validation, immutable reversals, atomic transactions and authorized fields only.
+- AppContext offline banner promises sync but no queue/API; implement IndexedDB outbox, retries, conflict handling and offline status; don't claim sync until done.
+## P1
+- Pickup schedule: organic daily, recyclable weekly (business requirements); SLA thresholds must depend on pickup type, scheduled deadline, timezone. SLA map needs status + text, multiple requests per household, actual GPS evidence, failed/retry flow and B3 separate safe handling.
+- App.tsx string state routing, no URL/deep link/browser history and authorization effect after render; add router + guards and lazy modules. MainLayout logout doesn't gate content.
+- AppContext 1967 lines, single provider and 18+ state slices with entire state persisted on change; split domains, selectors, query cache and mutation hooks; remove duplicate business logic from client.
+- FinanceView, WasteBankView, CommandCenterView, TpsOperationsView wide tables (600–760px), horizontal filter tabs; mobile cards/filters, keyboard and screen-reader labels, modal focus trapping, 44px targets, safe-area.
+- Route seed and API need multi-route dispatch, route/stop persistence, shift handoff, capacity and real evidence. Random coordinates for new users must be replaced by confirmed pin.
+- Invoice periods and IDs hard-coded November 2026; unique household+period, preserve paid invoice amounts, collection reconciliation. Actual paid ledger vs cashflow and bank liabilities require reconciliation.
+- Metrics use constants 1240/1037/2100, heuristic percentages and stock vs inflows; use time-bounded mass-balance and consistent formulas. Avoid double count of stock and throughput.
+- Tests use custom assertions, no browser/API contract/accessibility/E2E suite, no CI workflows in main tree. Add CI for locked install/typecheck/build/unit/API/integration/Playwright mobile+desktop and auth negative tests.
+## P2
+- PWA tile caching only; review OSM tile policy and replace with permitted tile provider, offline map fallback.
+- Add price history and approval, stock movements, batch traceability, scale/QR evidence, notifications, reward stock atomic decrement, maintenance schedule, PPE checklists, complaint SLAs, role-specific dashboard, exports with correct period and privacy.
+- Replace demo-only images/phone/identity fixtures with clearly synthetic data before public demos; separate demo dataset and environment; accessibility, loading/empty/error states and CSV export testing.
+## Acceptance
+No production readiness claim until durable data, secure authorization, financial/mass reconciliation, real browser and API tests pass. New fixture enrichment is for demo only, not a migration or synchronization implementation.

@@ -33,19 +33,19 @@ async function runTestSuite() {
   // --- 1. UNIT TESTS: DOMAIN RULES & CALCULATIONS ---
   console.log('📌 1. Unit Tests: SLA, Scoring & Calculations');
 
-  const slaNormal = calculateSlaStatus('2026-11-02T10:00:00Z', 'REPORTED');
+  const slaNormal = calculateSlaStatus('2026-11-02T10:00:00Z', 'REPORTED', Date.parse('2026-11-02T12:00:00Z'));
   assert(slaNormal.slaStatus === 'NORMAL', 'SLA < 24 jam status is NORMAL');
 
-  const slaWarning = calculateSlaStatus('2026-11-01T08:00:00Z', 'REPORTED');
+  const slaWarning = calculateSlaStatus('2026-11-01T08:00:00Z', 'REPORTED', Date.parse('2026-11-02T12:00:00Z'));
   assert(slaWarning.slaStatus === 'WARNING', 'SLA >= 24 jam status is WARNING');
 
-  const slaCritical = calculateSlaStatus('2026-10-31T08:00:00Z', 'REPORTED');
+  const slaCritical = calculateSlaStatus('2026-10-31T08:00:00Z', 'REPORTED', Date.parse('2026-11-02T12:00:00Z'));
   assert(slaCritical.slaStatus === 'CRITICAL', 'SLA >= 48 jam status is CRITICAL');
 
-  const slaBreach = calculateSlaStatus('2026-10-29T08:00:00Z', 'REPORTED');
+  const slaBreach = calculateSlaStatus('2026-10-29T08:00:00Z', 'REPORTED', Date.parse('2026-11-02T12:00:00Z'));
   assert(slaBreach.slaStatus === 'BREACH', 'SLA >= 72 jam status is BREACH');
 
-  const slaCollected = calculateSlaStatus('2026-10-29T08:00:00Z', 'COLLECTED');
+  const slaCollected = calculateSlaStatus('2026-10-29T08:00:00Z', 'COLLECTED', Date.parse('2026-11-02T12:00:00Z'));
   assert(slaCollected.slaStatus === 'COLLECTED', 'Collected pickup status is always COLLECTED');
 
   const excellentPoint = calculateGreenPointsEarned('EXCELLENT', [], true);
