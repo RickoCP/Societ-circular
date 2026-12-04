@@ -17,6 +17,7 @@ export function LivePortal(){
  const [token,setToken]=useState(''),[user,setUser]=useState<User|null>(null);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
  const [data,setData]=useState<Record<string,Row[]>>({}),[busy,setBusy]=useState(false);
+ const [reconciliation,setReconciliation]=useState<{balanced:boolean;[key:string]:unknown}|null>(null);
  const [waste,setWaste]=useState('ORGANIC'),[bags,setBags]=useState(1),[notes,setNotes]=useState('');
  const [complaint,setComplaint]=useState('');
  const [offlineConsent,setOfflineConsent]=useState(false);
@@ -29,7 +30,7 @@ export function LivePortal(){
  const request=async(path:string,method='GET',body?:unknown,key?:string)=>{
    const r=await fetch('/api'+path,{method,cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
    const value=await r.json();
-   if(r.status===401&&token&&sessionRef.current===token){sessionRef.current='';setToken('');setUser(null);setData({});setPending([]);}
+   if(r.status===401&&token&&sessionRef.current===token){sessionRef.current='';setToken('');setUser(null);setData({});setReconciliation(null);setPending([]);}
    if(!r.ok)throw new HttpError(value.error||'Permintaan gagal',r.status);
    return value;
  };
@@ -99,10 +100,11 @@ export function LivePortal(){
    const account=path==='/accounts'||path.startsWith('/accounts/');
    // Do not persist a password or its fingerprint in UI retry state.
    const signature=account?'':method+path+JSON.stringify(body);
+   if(!account&&requestKey&&requestKey.signature!==signature){setBusy(false);setMessage('Masih ada transaksi dengan hasil belum pasti. Ulangi input sebelumnya sebelum memulai transaksi lain.');return false;}
    const key=requestKey?.signature===signature?requestKey.key:crypto.randomUUID();
    if(!account)setRequestKey({signature,key});
    try{await request(path,method,method==='DELETE'?undefined:body,account?undefined:key);if(sessionRef.current!==token)return false;setRequestKey(null);setMessage('Data tersimpan di server.');await refresh();return true;}
-   catch(e){if(sessionRef.current===token)setMessage((e as Error).message+(account?'':' — jika mengulang, gunakan input yang sama.'));return false;}
+   catch(e){if(sessionRef.current===token){if(e instanceof HttpError&&[400,403,404,409,422].includes(e.status))setRequestKey(null);setMessage((e as Error).message+(account?'':' — jika mengulang, gunakan input yang sama.'));}return false;}
    finally{setBusy(false);}
  }
  async function actionSubmit(path:string,body:Record<string,unknown>,method:string,offline:boolean){
@@ -131,6 +133,7 @@ export function LivePortal(){
  <h2 className="font-bold">Pengaduan pengangkutan</h2><label className="block">Keluhan<textarea className={inputClass} required value={complaint} onChange={e=>setComplaint(e.target.value)}/></label><button className={buttonClass} disabled={busy||!online}>Kirim pengaduan</button></form></>}
  {user.role==='COLLECTOR'&&<label className="flex gap-2 bg-white p-4 rounded-xl text-sm"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Simpan tindakan pickup sementara pada perangkat pribadi ketika jaringan tidak tersedia.</label>}
   {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{String(row.body.wasteType||row.body.status||row.body.rating||row.body.reason||'Pickup')} · {row.path&&row.path!=='/pickups'?'Tindakan petugas':String(row.body.bagCount||0)+' kantong'} · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
+ {['SUPER_ADMIN','TPS_MANAGER','TREASURER'].includes(user.role)&&<section className="bg-white rounded-xl p-4 space-y-2"><h2 className="font-bold">Rekonsiliasi transaksi</h2><button className={buttonClass} disabled={!online||busy} onClick={async()=>{try{const x=await request('/finance/reconciliation');if(sessionRef.current===token)setReconciliation(x.reconciliation);}catch(e){setMessage((e as Error).message);}}}>Periksa saldo dan stok</button>{reconciliation&&<><p role="status" className={reconciliation.balanced?'text-emerald-700':'text-amber-800'}>{reconciliation.balanced?'Tidak ada selisih pada ledger tercatat':'Ditemukan selisih; perlu pemeriksaan saldo awal dan transaksi'}</p><pre className="text-xs overflow-auto max-h-60 whitespace-pre-wrap break-words">{JSON.stringify(reconciliation,null,2)}</pre></>}</section>}
  <OperationPanel role={user.role} data={data} busy={busy} online={online} consent={offlineConsent} submit={actionSubmit}/>
  {Object.entries(data).map(([label,rows])=><details key={label} className="bg-white rounded-xl p-4"><summary className="font-bold cursor-pointer">{label} ({rows.length})</summary>
  {!rows.length?<p className="text-sm mt-2">Belum ada data.</p>:<div className="space-y-2 mt-3">{rows.map((r,i)=><article key={String(r.id??i)} className="border rounded-lg p-3 break-words">

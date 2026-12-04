@@ -1361,6 +1361,34 @@ export class Tps3rDatabaseRepository {
   }
 
   // --- NORTH STAR METRICS ---
+  // Read-only reconciliation: nonzero differences are findings, not auto-adjustments.
+  // For imported data, a reviewed opening ledger is required before reconciliation can pass.
+  public reconcileLedgers() {
+    const money=new Map<string,number>(),points=new Map<string,number>(),stock=new Map<string,number>();
+    const add=(map:Map<string,number>,key:string,value:number)=>map.set(key,(map.get(key)||0)+value);
+    for(const tx of this.bankTransactions)if(!tx.voided){
+      add(money,tx.householdId,tx.amountRp);
+      if(tx.type==='DEPOSIT')add(stock,tx.materialId,tx.netWeightKg);
+    }
+    for(const tx of this.pointTransactions)add(points,tx.householdId,tx.pointsChange);
+    for(const sale of this.materialSales)add(stock,sale.materialId,-sale.weightKg);
+    const h=Array.from(this.households.values()).flatMap(x=>{
+      const bankDifference=x.bankBalance-(money.get(x.id)||0),pointDifference=x.greenPoints-(points.get(x.id)||0);
+      return bankDifference||pointDifference?[{householdId:x.id,bankDifference,pointDifference}]:[];
+    });
+    const m=Array.from(this.materials.values()).flatMap(x=>{
+      const ledgerDifference=Math.round((x.stockKg-(stock.get(x.id)||0))*1e6)/1e6;
+      const inventoryDifference=Math.round((x.stockKg-Array.from(this.inventory.values()).filter(v=>v.materialCode===x.code).reduce((s,v)=>s+v.currentStockKg,0))*1e6)/1e6;
+      return ledgerDifference||inventoryDifference?[{materialId:x.id,ledgerDifference,inventoryDifference}]:[];
+    });
+    const cash=Array.from(this.cashflow.values());
+    const referenceAmount=(ref:string,category:CashflowEntry['category'])=>cash.filter(c=>c.type==='INCOME'&&c.category===category&&c.referenceNo===ref).reduce((s,c)=>s+c.amountRp,0);
+    const invoices=Array.from(this.subscriptionInvoices.values()).filter(i=>i.status==='PAID'&&referenceAmount(i.invoiceNo,'SUBSCRIPTION_IURAN')!==i.amountRp).map(i=>({invoiceId:i.id,difference:i.amountRp-referenceAmount(i.invoiceNo,'SUBSCRIPTION_IURAN')}));
+    const sales=this.materialSales.filter(x=>referenceAmount(x.id,'RECYCLABLE_SALE')!==x.totalSaleRp).map(x=>({saleId:x.id,difference:x.totalSaleRp-referenceAmount(x.id,'RECYCLABLE_SALE')}));
+    const orphanedCash=cash.filter(c=>c.category==='SUBSCRIPTION_IURAN'&&!Array.from(this.subscriptionInvoices.values()).some(i=>i.status==='PAID'&&i.invoiceNo===c.referenceNo)||c.category==='RECYCLABLE_SALE'&&!this.materialSales.some(s=>s.id===c.referenceNo)).map(c=>c.id);
+    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length),households:h,materials:m,invoices,sales,orphanedCash,scope:'all recorded transactions; opening balances require separate review'};
+  }
+
   public getDiversionMetrics() {
     const organicKg = Array.from(this.batches.values()).filter(b=>b.status==='HARVESTED'&&['COMPOST_AEROBIC','MAGGOT_BSF'].includes(b.method)).reduce((s,b)=>s+b.outputKg,0);
     const recyclableKg = this.materialSales.reduce((sum, sale) => sum + sale.weightKg, 0);
@@ -1368,7 +1396,8 @@ export class Tps3rDatabaseRepository {
 
     const rate = calculateDiversionRate(organicKg, recyclableKg, residueKg);
     return {
-      diversionRate: rate,
+      diversionRate: rate, // Legacy field: share of recorded outputs, not a verified mass-balance rate.
+      verifiedDiversionRate: null,
       organicKg,
       recyclableKg,
       residueKg,

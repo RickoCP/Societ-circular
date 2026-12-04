@@ -13,7 +13,8 @@ async function main(){
  const password='test-only-'+randomUUID();
  const salt=randomBytes(16);const passwordHash=salt.toString('hex')+':'+scryptSync(password,salt,64).toString('hex');
  const tenant1='test_'+randomUUID(),tenant2='test_'+randomUUID();
- const admin=(id:string,tenantId:string)=>({id,name:id,role:'TPS_MANAGER',email:id+'@example.invalid',tenantId,passwordHash});
+ const suffix=randomUUID().slice(0,8);
+ const admin=(id:string,tenantId:string)=>({id,name:id,role:'TPS_MANAGER',email:id+suffix+'@example.invalid',tenantId,passwordHash});
  if(operational)process.env.SOCIET_ACCOUNTS_JSON=JSON.stringify([admin('managerA',tenant1),admin('managerB',tenant2)]);
  validateAuthConfig();await initPersistence();
  const app=express();app.use(express.json());app.use('/api',apiRouter);
@@ -31,7 +32,7 @@ async function main(){
   assert.equal((await call('/households','GET',undefined,undefined,undefined,{'X-Role':'SUPER_ADMIN'})).status,401);
   assert.equal((await call('/auth/login','POST',{email:'unknown@example.invalid',password:''})).status,400);
   if(operational){
-   const a=await login('managerA@example.invalid',password),b=await login('managerB@example.invalid',password);
+   const a=await login('managerA'+suffix+'@example.invalid',password),b=await login('managerB'+suffix+'@example.invalid',password);
    const body={headName:'Synthetic Test',address:'Test Street',rt:'01',rw:'01',lat:-6.1,lng:107.1};
    assert.equal((await call('/households','POST',body,a)).status,400);
    const key=randomUUID();
@@ -43,6 +44,32 @@ async function main(){
    assert.equal((await call('/households/'+first.body.household.id,'PATCH',{bankBalance:999999},a,randomUUID())).status,400);
    assert.equal((await call('/households/'+first.body.household.id,'DELETE',undefined,a,randomUUID())).status,409);
    assert.equal((await call('/households','GET',undefined,a)).body.households.length,1);
+   const hh=first.body.household.id;
+   const post=async(path:string,body:unknown,token=a,expected=201)=>{
+    const r=await call(path,'POST',body,token,randomUUID());assert.equal(r.status,expected,JSON.stringify(r));return r.body;
+   };
+   const citizenEmail='citizen'+suffix+'@example.invalid';
+   assert.equal((await call('/accounts','POST',{name:'Forbidden',email:'bad'+suffix+'@example.invalid',role:'SUPER_ADMIN',password},a)).status,400);
+   assert.equal((await call('/accounts','POST',{name:'Cross tenant',email:'cross'+suffix+'@example.invalid',role:'CITIZEN',password,householdId:hh},b)).status,409);
+   const account=await post('/accounts',{name:'Citizen',email:citizenEmail,role:'CITIZEN',password,householdId:hh});
+   const citizenToken=await login(citizenEmail,password);
+   assert.equal((await call('/households','GET',undefined,citizenToken)).body.households.length,1);
+   const vehicle=(await post('/vehicles',{plateNumber:'TEST-'+suffix,name:'Armada',type:'Pick-up',capacityKg:250})).vehicle;
+   const collector=(await post('/collectors',{name:'Driver',phone:'-',vehicleId:vehicle.id})).collector;
+   const pick=(await post('/pickups',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken)).request;
+   await post('/pickups/'+pick.id+'/assign',{collectorId:collector.id,vehicleId:vehicle.id},a,200);
+   await post('/pickups/'+pick.id+'/transition',{status:'ON_ROUTE'},a,200);
+   await post('/pickups/'+pick.id+'/transition',{status:'ARRIVED'},a,200);
+   await post('/pickups/'+pick.id+'/verify',{rating:'EXCELLENT'},a,200);
+   const reward=(await post('/rewards/catalog',{name:'Bibit',category:'SEED',pointsRequired:10,stock:2,description:'Test',imageUrl:''})).reward;
+   await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken);
+   const material=(await post('/materials',{code:'TEST',name:'PET',category:'PLASTIC',purchasePricePerKg:1000,sellingPricePerKg:2000})).material;
+   await post('/waste-bank/transactions',{householdId:hh,materialId:material.id,grossWeightKg:5,deductionKg:0});
+   await post('/waste-bank/withdraw',{householdId:hh,amountRp:2000},a,200);
+   const ledger=await call('/finance/reconciliation','GET',undefined,a);
+   assert.equal(ledger.status,200);assert.equal(ledger.body.reconciliation.balanced,true,JSON.stringify(ledger.body));
+   assert.equal((await call('/accounts/'+account.id,'PATCH',{active:false},a)).status,200);
+   assert.equal((await call('/auth/me','GET',undefined,citizenToken)).status,401);
   }else{
    const token=await login('dewi.sartika@gmail.com','password123');
    const rows=await call('/households','GET',undefined,token,undefined,{'X-Role':'SUPER_ADMIN'});

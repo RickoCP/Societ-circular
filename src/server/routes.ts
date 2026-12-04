@@ -695,4 +695,6 @@ apiRouter.post('/rewards/redemptions/:id/transition',authorizeRoles('TPS_MANAGER
  try{res.json({redemption:req.repository!.transitionRedemption(req.params.id,req.body.status,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Status reward tidak valid'});}
 });
 
+apiRouter.get('/finance/reconciliation',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({reconciliation:req.repository!.reconcileLedgers()}));
+
 apiRouter.use((_req, res) => { res.status(404).json({error:'Endpoint tidak ditemukan'}); });

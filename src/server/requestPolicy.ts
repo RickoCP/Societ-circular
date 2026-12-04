@@ -126,6 +126,9 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
   if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body))){
     res.status(400).json({error:'Koordinat rumah wajib dikonfirmasi'});return;
   }
+  if(!isDemoMode() && req.method==='POST' && route==='/materials' && Number(body.stockKg||0)!==0){
+    res.status(400).json({error:'Stok awal harus nol; gunakan setoran atau prosedur saldo awal terotorisasi'});return;
+  }
   if(!isDemoMode() && req.method==='POST' && route==='/finance/cashflow' && ['SUBSCRIPTION_IURAN','RECYCLABLE_SALE'].includes(body.category)){
     res.status(400).json({error:'Gunakan transaksi iuran atau penjualan untuk mutasi otomatis'});return;
   }

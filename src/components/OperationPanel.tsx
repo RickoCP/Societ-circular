@@ -68,7 +68,7 @@ function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data
   if(path.includes(':id')){setMessage('Pilih data terlebih dahulu');return;}
   const ok=await submit(path,body,action.method||'POST',!!action.offline);
   if(ok){form.reset();setRole('FIELD_COORDINATOR');}
-  else if(action.path==='/accounts'){const password=form.elements.namedItem('password') as HTMLInputElement|null;if(password)password.value='';}
+  else if(action.path==='/accounts'||action.path.startsWith('/accounts/')){const password=form.elements.namedItem('password') as HTMLInputElement|null;if(password)password.value='';}
  }
  return <form onSubmit={send} className="border rounded-xl p-4 space-y-3"><h3 className="font-semibold">{action.label}</h3>
  {fields.map(f=><label className="block text-sm" key={f.key}>{f.label}
