@@ -56,6 +56,13 @@ export async function migrateEntityStore(client:pg.PoolClient){
    FOREIGN KEY(tenant_id,household_id) REFERENCES societ_v2_households(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
    FOREIGN KEY(tenant_id,pickup_id) REFERENCES societ_v2_pickups(tenant_id,id) DEFERRABLE INITIALLY DEFERRED
  )`);
+ await client.query("ALTER TABLE societ_v2_weighings ADD COLUMN IF NOT EXISTS route_id text GENERATED ALWAYS AS (payload->>'routeId') STORED");
+ await client.query("ALTER TABLE societ_v2_batches ADD COLUMN IF NOT EXISTS source_weighing_id text GENERATED ALWAYS AS (payload->>'sourceWeighingId') STORED");
+ for(const [name,tableName,column,target] of [['societ_weigh_route_fk','societ_v2_weighings','route_id','societ_v2_routes'],['societ_batch_weigh_fk','societ_v2_batches','source_weighing_id','societ_v2_weighings']]){
+  await client.query("DO $ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='"+name+"' AND conrelid='"+tableName+"'::regclass) THEN ALTER TABLE "+tableName+" ADD CONSTRAINT "+name+" FOREIGN KEY(tenant_id,"+column+") REFERENCES "+target+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED; END IF; END $");
+ }
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS societ_weigh_route_unique ON societ_v2_weighings(tenant_id,route_id) WHERE route_id IS NOT NULL');
+ await client.query('CREATE INDEX IF NOT EXISTS societ_batch_source_idx ON societ_v2_batches(tenant_id,source_weighing_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_route_stops_pickup_idx ON societ_v3_route_stops(tenant_id,pickup_id)');
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_pickup_active_unique ON societ_v2_pickups(tenant_id,household_id,(payload->>'wasteType')) WHERE payload->>'status' NOT IN ('COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED')");
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_point_pickup_unique ON societ_v2_point_transactions(tenant_id,pickup_id) WHERE pickup_id IS NOT NULL");

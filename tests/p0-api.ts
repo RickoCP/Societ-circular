@@ -68,9 +68,16 @@ async function main(){
    await post('/pickups/'+pick.id+'/transition',{status:'DELIVERED_TO_TPS'},a,200);
    const closedRoute=(await call('/routes','GET',undefined,a)).body.routes.find((x:any)=>x.id===route.id);
    assert.equal(closedRoute.status,'COMPLETED');assert.equal(closedRoute.stops.length,1);
+   const weighBody={routeId:route.id,vehiclePlate:vehicle.plateNumber,collectorName:collector.name,routeZone:'Test',wasteType:'ORGANIC',grossKg:120,tareKg:100};
+   const weighing=(await post('/tps/weighing',weighBody)).record;
+   assert.equal((await call('/tps/weighing','POST',weighBody,a,randomUUID())).status,400);
+   const batch=(await post('/tps/batches',{sourceWeighingId:weighing.id,method:'COMPOST_AEROBIC',inputKg:20,notes:'Test'})).batch;
+   assert.equal((await call('/tps/batches','POST',{sourceWeighingId:weighing.id,method:'COMPOST_AEROBIC',inputKg:1,notes:'Overflow'},a,randomUUID())).status,400);
+   await post('/tps/batches/'+batch.id+'/harvest',{outputKg:10,residueKg:2},a,200);
+   assert.equal((await call('/pickups','GET',undefined,a)).body.requests.find((p:any)=>p.id===pick.id).status,'PROCESSED');
    const invoice=(await call('/finance/subscriptions','GET',undefined,a)).body.invoices[0];
    await post('/finance/subscriptions/generate',{period:invoice.period},a,200);
-   await post('/finance/subscriptions',{householdId:hh,period:invoice.period});
+   await post('/finance/subscriptions',{householdId:hh,period:invoice.period},a,201);
    const reward=(await post('/rewards/catalog',{name:'Bibit',category:'SEED',pointsRequired:10,stock:2,description:'Test',imageUrl:''})).reward;
    await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken);
    const material=(await post('/materials',{code:'TEST',name:'PET',category:'PLASTIC',purchasePricePerKg:1000,sellingPricePerKg:2000})).material;

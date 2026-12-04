@@ -32,7 +32,7 @@ export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunc
     else if(path.startsWith('/audit-logs'))allow=finance;
     else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=[...bank,'TREASURER'];
     else if(path.startsWith('/rewards'))allow=bank;
-    else if(path.startsWith('/routes'))allow=operations;
+    else if(path.startsWith('/routes'))allow=[...operations,...tps];
     else if(path.startsWith('/inventory'))allow=[...bank,...tps];
     else if(path.startsWith('/materials'))allow=[...bank,...tps,'TREASURER'];
     else if(path.startsWith('/tps'))allow=tps;
@@ -97,8 +97,8 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /waste-bank/withdraw':[{householdId:id,amountRp:positiveInt},['householdId','amountRp']],
  'POST /offtakers':[off,['name','companyName','phone','materialsAccepted','paymentTerm','contractStatus']], 'PATCH /offtakers/:id':[off,[]],
  'POST /offtakers/sales':[{offtakerId:id,materialId:id,weightKg:positive,salePricePerKg:positiveInt},['offtakerId','materialId','weightKg','salePricePerKg']],
- 'POST /tps/weighing':[weighing,Object.keys(weighing)], 'PATCH /tps/weighing/:id':[weighing,[]],
- 'POST /tps/batches':[{method:batch,inputKg:positive,notes:str},['method','inputKg','notes']],
+ 'POST /tps/weighing':[{...weighing,routeId:id},Object.keys(weighing)], 'PATCH /tps/weighing/:id':[weighing,[]],
+ 'POST /tps/batches':[{method:batch,inputKg:positive,notes:str,sourceWeighingId:id},['method','inputKg','notes']],
  'PATCH /tps/batches/:id':[{method:batch,inputKg:positive,estimatedFinishDate:date,notes:str},[]],
  'POST /tps/batches/:id/harvest':[{outputKg:num,residueKg:num},['outputKg','residueKg']],
  'POST /tps/residue-transfer':[{weightKg:positive,vehiclePlate:required,destinationTpa:required,notes:str},['weightKg','vehiclePlate','destinationTpa']],

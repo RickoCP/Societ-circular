@@ -285,6 +285,7 @@ export interface MaterialSale {
 }
 
 export interface ProcessingBatch {
+  sourceWeighingId?: string;
   id: string;
   code: string;
   method: ProcessingMethod;
@@ -311,6 +312,7 @@ export interface InventoryItem {
 }
 
 export interface WeighingRecord {
+  routeId?: string;
   id: string;
   tpsId: string;
   vehiclePlate: string;
