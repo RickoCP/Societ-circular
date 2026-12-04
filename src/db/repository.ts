@@ -286,7 +286,7 @@ export class Tps3rDatabaseRepository {
 
   public updateHousehold(
     id: string,
-    patch: Partial<Pick<Household, 'headName' | 'phone' | 'address' | 'rt' | 'rw' | 'subscriptionPlan' | 'active' | 'type' | 'businessName'>>,
+    patch: Partial<Pick<Household, 'headName' | 'phone' | 'address' | 'rt' | 'rw' | 'subscriptionPlan' | 'active' | 'type' | 'businessName' | 'lat' | 'lng'>>,
     actorName = 'Admin TPS',
     actorRole: UserRole = 'TPS_MANAGER'
   ): Household {

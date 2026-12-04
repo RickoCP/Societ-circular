@@ -1,7 +1,9 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
+import {listPending,putPending,removePending,type PendingPickup} from '../services/pickupOutbox';
 import type {FormEvent} from 'react';
 type User={id:string;name:string;role:string;tenantId:string;householdId?:string};
 type Row=Record<string,unknown>;
+class HttpError extends Error {constructor(message:string,public status:number){super(message);}}
 const sections=[
  ['Warga','/households','households'],['Penjemputan','/pickups','requests'],['Material','/materials','materials'],
  ['Bank sampah','/waste-bank/transactions','transactions'],['Iuran','/finance/subscriptions','invoices'],['Pengaduan','/complaints','complaints'],
@@ -15,23 +17,75 @@ export function LivePortal(){
  const [data,setData]=useState<Record<string,Row[]>>({}),[busy,setBusy]=useState(false);
  const [waste,setWaste]=useState('ORGANIC'),[bags,setBags]=useState(1),[notes,setNotes]=useState('');
  const [complaint,setComplaint]=useState('');
+ const [offlineConsent,setOfflineConsent]=useState(false);
+ const [pending,setPending]=useState<PendingPickup[]>([]);
+ const [online,setOnline]=useState(navigator.onLine);
+ const sessionRef=useRef('');
+ const syncLock=useRef(false);
+ const owner=user?user.tenantId+'|'+user.id:'';
  const [requestKey,setRequestKey]=useState<{signature:string;key:string}|null>(null);
  const request=async(path:string,method='GET',body?:unknown,key?:string)=>{
    const r=await fetch('/api'+path,{method,cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
    const value=await r.json();
-   if(r.status===401&&token){setToken('');setUser(null);setData({});}
-   if(!r.ok)throw new Error(value.error||'Permintaan gagal');
+   if(r.status===401&&token&&sessionRef.current===token){sessionRef.current='';setToken('');setUser(null);setData({});setPending([]);}
+   if(!r.ok)throw new HttpError(value.error||'Permintaan gagal',r.status);
    return value;
  };
  const refresh=async()=>{
    const results=await Promise.all(sections.map(async ([label,path,key])=>{
      try{const r=await request(path);return [label,Array.isArray(r[key])?r[key]:[]] as const;}catch{return null;}
    }));
-   setData(Object.fromEntries(results.filter((x):x is NonNullable<typeof x>=>x!==null)));
+   if(sessionRef.current===token)setData(Object.fromEntries(results.filter((x):x is NonNullable<typeof x>=>x!==null)));
  };
- useEffect(()=>{if(token)void refresh();},[token]);
+ useEffect(()=>{
+   const update=()=>setOnline(navigator.onLine);
+   window.addEventListener('online',update);window.addEventListener('offline',update);
+   return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
+ },[]);
+ async function syncPending(){
+   if(!token||!owner||!navigator.onLine||syncLock.current)return;
+   syncLock.current=true;
+   try{
+     const rows=await listPending(owner);
+     for(const row of rows){
+       if(sessionRef.current!==token||!navigator.onLine)break;
+       if(row.error)continue;
+       try{
+         await request('/pickups','POST',row.body,row.key);
+         await removePending(owner,row.key);
+       }catch(e){
+         if(e instanceof HttpError&&[400,403,404,409,422].includes(e.status)){
+           await putPending({...row,error:e.message});
+         }else break; // network, authentication expiry or server failure: keep same key
+       }
+     }
+     if(sessionRef.current===token){setPending(await listPending(owner));await refresh();}
+   }catch{if(sessionRef.current===token)setMessage('Antrean offline tidak dapat dibaca; periksa penyimpanan browser.');}
+   finally{syncLock.current=false;}
+ }
+ useEffect(()=>{
+   if(!token||!owner)return;
+   void listPending(owner).then(rows=>{if(sessionRef.current===token)setPending(rows);}).catch(()=>{});
+   if(online)void syncPending();
+ },[token,owner,online]);
+ async function submitPickup(body:PendingPickup['body']){
+   if(!offlineConsent){await mutate('/pickups',body);return;}
+   setBusy(true);setMessage('');
+   try{
+     const rows=await listPending(owner);
+     if(rows.length>=100)throw new Error('Antrean penuh. Sinkronkan atau hapus laporan yang ditolak.');
+     const signature=JSON.stringify(body);
+     const duplicate=rows.find(r=>!r.error&&JSON.stringify(r.body)===signature);
+     if(!duplicate)await putPending({key:crypto.randomUUID(),owner,createdAt:Date.now(),body});
+     if(sessionRef.current!==token)return;
+     setPending(await listPending(owner));
+     setMessage('Laporan masuk antrean lokal. Belum dikonfirmasi server.');
+     if(navigator.onLine)await syncPending();
+   }catch(e){setMessage((e as Error).message+' — laporan belum dikonfirmasi.');}
+   finally{setBusy(false);}
+ }
  async function signIn(e:FormEvent){e.preventDefault();setBusy(true);setMessage('');try{
-   const r=await request('/auth/login','POST',{email,password});setToken(r.token);setUser(r.user);
+   const r=await request('/auth/login','POST',{email,password});sessionRef.current=r.token;setToken(r.token);setUser(r.user);
  }catch(e){setMessage((e as Error).message);}finally{setPassword('');setBusy(false);}}
  async function mutate(path:string,body:unknown){
    setBusy(true);setMessage('');
@@ -45,7 +99,7 @@ export function LivePortal(){
  const inputClass='border rounded-lg p-3 w-full bg-white text-slate-900';
  const buttonClass='bg-emerald-700 text-white rounded-lg p-3 font-semibold disabled:opacity-50';
  return <main className="min-h-screen bg-slate-100 text-slate-900 p-4 md:p-8"><div className="max-w-4xl mx-auto space-y-4">
- <header><h1 className="text-2xl font-bold">SocieT Circular</h1><p className="text-sm">Portal operasional • data server</p></header>
+ <header><h1 className="text-2xl font-bold">SocieT Circular</h1><p className="text-sm">Portal operasional • data server</p>{!online&&<p role="status" className="text-amber-800">Offline — hanya laporan pickup dengan izin antrean lokal yang dapat disimpan.</p>}</header>
  {message&&<p role="status" className="bg-white rounded-lg border p-3">{message}</p>}
  {!user?<form onSubmit={signIn} className="bg-white p-5 rounded-xl space-y-3 max-w-md">
  <h2 className="font-bold">Masuk</h2><label className="block">Email<input className={inputClass} type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username"/></label>
@@ -53,14 +107,15 @@ export function LivePortal(){
  <button disabled={busy} className={buttonClass}>Masuk</button></form>:<>
  <div className="bg-white rounded-xl p-4 flex flex-wrap gap-3 items-center"><div className="flex-1"><strong>{user.name}</strong><p className="text-sm">{user.role}</p></div>
  <button className={buttonClass} disabled={busy} onClick={()=>void refresh()}>Muat ulang</button>
- <button className="border rounded-lg p-3" onClick={async()=>{try{await request('/auth/logout','POST');}finally{setToken('');setUser(null);setData({});setRequestKey(null);}}}>Keluar</button></div>
+ <button className="border rounded-lg p-3" onClick={async()=>{try{await request('/auth/logout','POST');}finally{sessionRef.current='';setToken('');setUser(null);setData({});setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');}}}>Keluar</button></div>
  {user.householdId&&['CITIZEN','BUSINESS_PARTNER'].includes(user.role)&&<>
- <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void mutate('/pickups',{householdId:user.householdId,wasteType:waste,bagCount:bags,estVolumeLiters:bags*10,notes});}}>
+ <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submitPickup({householdId:user.householdId,wasteType:waste,bagCount:bags,estVolumeLiters:bags*10,notes});}}>
  <h2 className="font-bold">Laporkan sampah siap diambil</h2><label className="block">Jenis sampah<select className={inputClass} value={waste} onChange={e=>setWaste(e.target.value)}>{['ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL'].map(v=><option key={v}>{v}</option>)}</select></label>
  <label className="block">Jumlah kantong<input className={inputClass} type="number" min={1} max={100} required value={bags} onChange={e=>setBags(Number(e.target.value))}/></label>
- <label className="block">Catatan<textarea className={inputClass} value={notes} onChange={e=>setNotes(e.target.value)}/></label><button className={buttonClass} disabled={busy}>Kirim laporan</button></form>
+ <label className="block">Catatan<textarea className={inputClass} value={notes} onChange={e=>setNotes(e.target.value)}/></label><label className="flex gap-2 text-sm items-start"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Izinkan antrean offline di perangkat pribadi. Isi laporan disimpan lokal hingga berhasil terkirim; jangan masukkan data sensitif.</label><button className={buttonClass} disabled={busy||(!online&&!offlineConsent)}>Kirim laporan</button></form>
+ {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{row.body.wasteType} · {row.body.bagCount} kantong · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
  <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void mutate('/complaints',{householdId:user.householdId,category:'MISSED_PICKUP',description:complaint});}}>
- <h2 className="font-bold">Pengaduan pengangkutan</h2><label className="block">Keluhan<textarea className={inputClass} required value={complaint} onChange={e=>setComplaint(e.target.value)}/></label><button className={buttonClass} disabled={busy}>Kirim pengaduan</button></form></>}
+ <h2 className="font-bold">Pengaduan pengangkutan</h2><label className="block">Keluhan<textarea className={inputClass} required value={complaint} onChange={e=>setComplaint(e.target.value)}/></label><button className={buttonClass} disabled={busy||!online}>Kirim pengaduan</button></form></>}
  {Object.entries(data).map(([label,rows])=><details key={label} className="bg-white rounded-xl p-4"><summary className="font-bold cursor-pointer">{label} ({rows.length})</summary>
  {!rows.length?<p className="text-sm mt-2">Belum ada data.</p>:<div className="space-y-2 mt-3">{rows.slice(0,100).map((r,i)=><article key={String(r.id??i)} className="border rounded-lg p-3 break-words">
  {Object.entries(r).filter(([k,v])=>!['id','householdId','lat','lng','phone'].includes(k)&&v!==null&&typeof v!=='object').map(([k,v])=><p key={k} className="text-sm"><span className="text-slate-500">{k}: </span>{String(v)}</p>)}</article>)}</div>}

@@ -11,3 +11,6 @@ Normalized relational migrations and DB constraints, provision users/tenant/hous
 
 ## Additional verification changes
 Added real HTTP tests for unauthorized requests, ownership, role spoofing, logout, payload validation and (with a PostgreSQL service) tenant isolation and replay protection. GitHub Actions runs both suites plus lint/build. The new invoice API uses distinct monthly keys in Jakarta time, and server-side household creation requires explicit coordinates in operational mode. Legacy demo UI retains its original invoice logic. CI is not verified until run results are checked.
+
+## Offline pickup outbox
+Added opt-in IndexedDB persistence for pickup reports in the authenticated operational portal, scoped by tenant and user. Pending records retain the same idempotency key across retries; permanent 4xx rejections are visible and removable; transient errors retain the queue. Credentials are not persisted. Complaints and financial operations are intentionally online-only. Initial offline login/config fetch, collector offline workflow, attachment storage, encrypted local storage and multi-device conflict resolution remain outstanding. Do not use the queue on shared devices. Browser testing pending.
