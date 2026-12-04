@@ -64,7 +64,10 @@ async function main(){
    await post('/pickups/'+pick.id+'/transition',{status:'ARRIVED'},a,200);
    await post('/pickups/'+pick.id+'/verify',{rating:'EXCELLENT'},a,200);
    const routeAfter=(await call('/routes','GET',undefined,a)).body.routes.find((x:any)=>x.id===route.id);
-   assert.equal(routeAfter.status,'COMPLETED');assert.equal(routeAfter.completedStops,1);
+   assert.equal(routeAfter.status,'IN_PROGRESS');assert.equal(routeAfter.completedStops,1);
+   await post('/pickups/'+pick.id+'/transition',{status:'DELIVERED_TO_TPS'},a,200);
+   const closedRoute=(await call('/routes','GET',undefined,a)).body.routes.find((x:any)=>x.id===route.id);
+   assert.equal(closedRoute.status,'COMPLETED');assert.equal(closedRoute.stops.length,1);
    const invoice=(await call('/finance/subscriptions','GET',undefined,a)).body.invoices[0];
    await post('/finance/subscriptions/generate',{period:invoice.period},a,200);
    await post('/finance/subscriptions',{householdId:hh,period:invoice.period});

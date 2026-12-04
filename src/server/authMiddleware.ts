@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { bootstrapAccounts, consumeAttempt, findAccount, saveSession, findSession, deleteSession, pruneAuth } from './accountStore.ts';
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, scryptSync, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { UserRole } from '../types/index.ts';
 import type { Tps3rDatabaseRepository } from '../db/repository.ts';
 import { CURRENT_USER_SESSIONS } from '../mock/seedData.ts';
@@ -37,6 +38,13 @@ export function verifyPassword(password: string, encoded: string): boolean {
   if (!/^[a-f0-9]{32}$/.test(salt || '') || !/^[a-f0-9]{128}$/.test(digest || '')) return false;
   return timingSafeEqual(scryptSync(password, Buffer.from(salt,'hex'), 64), Buffer.from(digest,'hex'));
 }
+const scryptAsync=promisify(scrypt);
+async function verifyPasswordAsync(password:string,encoded:string){
+ const [salt,digest]=encoded.split(':');
+ if(!/^[a-f0-9]{32}$/.test(salt||'')||!/^[a-f0-9]{128}$/.test(digest||''))return false;
+ const derived=await scryptAsync(password,Buffer.from(salt,'hex'),64) as Buffer;
+ return timingSafeEqual(derived,Buffer.from(digest,'hex'));
+}
 export async function initOperationalAccounts(){if(!isDemoMode()){await bootstrapAccounts(accounts());await pruneAuth();}}
 export async function login(req: Request, res: Response) {
  try {
@@ -47,27 +55,28 @@ export async function login(req: Request, res: Response) {
   const now = Date.now();
   for (const [key,value] of attempts) if (value.until <= now) attempts.delete(key);
   for (const [key,value] of sessions) if (value.expires <= now) sessions.delete(key);
-  const key = req.ip || 'unknown';
-  if(!isDemoMode() && !await consumeAttempt(hash(key))){res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}
+  const key = (req.ip || 'unknown')+'|'+email.trim().toLowerCase();
+  if(!isDemoMode() && (!await consumeAttempt(hash('ip:'+ (req.ip||'unknown')),100)||!await consumeAttempt(hash('account:'+key),10))){res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}
   if(!attempts.has(key)&&attempts.size>=10000){res.status(503).json({error:'Layanan masuk sibuk'});return;}
   const attempt = attempts.get(key) || {count:0,until:now+600000};
   if (attempt.count >= 10) {res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}
   attempt.count++; attempts.set(key,attempt);
   let user: Principal | undefined;
+  let verifiedHash:string|undefined;
   if (isDemoMode()) {
     const a = Object.values(CURRENT_USER_SESSIONS).find(a => a.email.toLowerCase() === email.trim().toLowerCase());
     if (a && password === 'password123') user = {id:a.id,name:a.name,role:a.role,tenantId:'tenant_001',householdId:a.householdId,collectorId:a.role==='COLLECTOR'?a.id:undefined};
   } else {
     const a = await findAccount(email.trim().toLowerCase());
-    const ok = verifyPassword(password, a?.passwordHash || '0'.repeat(32)+':'+'0'.repeat(128));
-    if (a && ok) user = {id:a.id,name:a.name,role:a.role,tenantId:a.tenantId,householdId:a.householdId,collectorId:a.collectorId};
+    const ok = await verifyPasswordAsync(password, a?.passwordHash || '0'.repeat(32)+':'+'0'.repeat(128));
+    if (a && ok) {verifiedHash=a.passwordHash;user = {id:a.id,name:a.name,role:a.role,tenantId:a.tenantId,householdId:a.householdId,collectorId:a.collectorId};}
   }
   if (!user) {res.status(401).json({error:'Email atau kata sandi tidak sesuai'});return;}
   if (sessions.size >= 10000) {res.status(503).json({error:'Kapasitas sesi penuh'});return;}
   attempts.delete(key);
   const token=randomBytes(32).toString('base64url');
   if(isDemoMode())sessions.set(hash(token),{user,expires:now+8*3600000});
-  else await saveSession(hash(token),user,now+8*3600000);
+  else if(!await saveSession(hash(token),user,now+8*3600000,verifiedHash!)){res.status(401).json({error:'Akun telah berubah; silakan masuk kembali'});return;}
   res.set('Cache-Control','no-store').json({token,user,expiresIn:28800});
  }catch{res.status(503).json({error:'Layanan autentikasi tidak tersedia'});}
 }

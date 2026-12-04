@@ -40,6 +40,26 @@ export async function migrateEntityStore(client:pg.PoolClient){
  for(const [,name] of collections){
   await client.query('CREATE TABLE IF NOT EXISTS '+table(name)+' (tenant_id varchar(64) NOT NULL REFERENCES societ_tenant_state(tenant_id),id text NOT NULL,ordinal integer NOT NULL CHECK(ordinal>=0),payload jsonb NOT NULL CHECK(jsonb_typeof(payload)=\'object\' AND payload ? \'id\' AND payload->>\'id\'=id),PRIMARY KEY(tenant_id,id)'+(checks[name]?.length?','+checks[name].join(','):'')+')');
  }
+ await client.query(`CREATE TABLE IF NOT EXISTS societ_v3_route_stops (
+   tenant_id varchar(64) NOT NULL,
+   id text NOT NULL,
+   route_id text NOT NULL,
+   household_id text NOT NULL,
+   pickup_id text NOT NULL,
+   sequence integer NOT NULL CHECK(sequence>0),
+   status text NOT NULL CHECK(status IN ('PENDING','ARRIVED','COMPLETED','FAILED')),
+   payload jsonb NOT NULL CHECK(jsonb_typeof(payload)='object' AND payload->>'id'=id),
+   PRIMARY KEY(tenant_id,id),
+   UNIQUE(tenant_id,route_id,sequence) DEFERRABLE INITIALLY DEFERRED,
+   UNIQUE(tenant_id,route_id,pickup_id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,route_id) REFERENCES societ_v2_routes(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,household_id) REFERENCES societ_v2_households(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,pickup_id) REFERENCES societ_v2_pickups(tenant_id,id) DEFERRABLE INITIALLY DEFERRED
+ )`);
+ await client.query('CREATE INDEX IF NOT EXISTS societ_route_stops_pickup_idx ON societ_v3_route_stops(tenant_id,pickup_id)');
+ await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_pickup_active_unique ON societ_v2_pickups(tenant_id,household_id,(payload->>'wasteType')) WHERE payload->>'status' NOT IN ('COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED')");
+ await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_point_pickup_unique ON societ_v2_point_transactions(tenant_id,pickup_id) WHERE pickup_id IS NOT NULL");
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS societ_inventory_material_unique ON societ_v2_inventory(tenant_id,material_code)');
 }
 function rowsFor(state:Record<string,unknown>,entry:Collection){
  const [key,,isMap]=entry;
@@ -57,11 +77,24 @@ function rowsFor(state:Record<string,unknown>,entry:Collection){
 export async function saveEntities(client:pg.PoolClient,tenant:string,state:Record<string,unknown>){
  for(const entry of collections){
   const rows=rowsFor(state,entry),name=table(entry[1]);
+  if(entry[0]==='routes')for(const row of rows){const {stops:_,...payload}=row.payload;row.payload=payload as Entity;}
   await client.query('INSERT INTO '+name+' (tenant_id,id,ordinal,payload) SELECT $1,id,ordinal,payload FROM jsonb_to_recordset($2::jsonb) AS x(id text,ordinal integer,payload jsonb) ON CONFLICT(tenant_id,id) DO UPDATE SET ordinal=EXCLUDED.ordinal,payload=EXCLUDED.payload WHERE ('+name+'.ordinal,'+name+'.payload) IS DISTINCT FROM (EXCLUDED.ordinal,EXCLUDED.payload)',[tenant,JSON.stringify(rows)]);
   await client.query('DELETE FROM '+name+' WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,rows.map(r=>r.id)]);
  }
+ const stops=rowsFor(state,collections.find(e=>e[0]==='routes')!).flatMap(row=>{
+  if(!Array.isArray(row.payload.stops))throw new Error('Invalid route stops');
+  return row.payload.stops.map(s=>{
+   if(s.routeId!==row.id)throw new Error('Invalid route reference');
+   return {id:s.id,route_id:row.id,household_id:s.householdId,pickup_id:s.pickupRequestId,sequence:s.sequence,status:s.status,payload:s};
+  });
+ });
+ await client.query(`INSERT INTO societ_v3_route_stops(tenant_id,id,route_id,household_id,pickup_id,sequence,status,payload)
+ SELECT $1,id,route_id,household_id,pickup_id,sequence,status,payload
+ FROM jsonb_to_recordset($2::jsonb) AS x(id text,route_id text,household_id text,pickup_id text,sequence integer,status text,payload jsonb)
+ ON CONFLICT(tenant_id,id) DO UPDATE SET route_id=EXCLUDED.route_id,household_id=EXCLUDED.household_id,pickup_id=EXCLUDED.pickup_id,sequence=EXCLUDED.sequence,status=EXCLUDED.status,payload=EXCLUDED.payload`,[tenant,JSON.stringify(stops)]);
+ await client.query('DELETE FROM societ_v3_route_stops WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,stops.map(s=>s.id)]);
  // The original tenant row remains the lock and migration marker, no duplicate entity data.
- await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=2,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
+ await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=3,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
 }
 export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entity_version:number;state:Record<string,unknown>}){
  if(row.entity_version===0){
@@ -70,11 +103,19 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
   await saveEntities(client,tenant,repo.exportState());
   return repo;
  }
- if(row.entity_version!==2)throw new Error('Unsupported entity store version');
+ if(![2,3].includes(row.entity_version))throw new Error('Unsupported entity store version');
  const state:Record<string,unknown>={processedIdempotencyKeys:row.state.processedIdempotencyKeys??[]};
  for(const [key,name,isMap] of collections){
   const result=await client.query('SELECT id,payload FROM '+table(name)+' WHERE tenant_id=$1 ORDER BY ordinal,id',[tenant]);
   state[key]=result.rows.map(r=>isMap?[r.id,r.payload]:r.payload);
  }
- return Tps3rDatabaseRepository.fromState(state);
+ if(row.entity_version===3){
+  const rows=await client.query('SELECT route_id,payload FROM societ_v3_route_stops WHERE tenant_id=$1 ORDER BY sequence,id',[tenant]);
+  const grouped=new Map<string,unknown[]>();
+  for(const stop of rows.rows){const list=grouped.get(stop.route_id)||[];list.push(stop.payload);grouped.set(stop.route_id,list);}
+  for(const [id,payload] of state.routes as [string,Record<string,unknown>][])payload.stops=grouped.get(id)||[];
+ }
+ const repo=Tps3rDatabaseRepository.fromState(state);
+ if(row.entity_version===2)await saveEntities(client,tenant,repo.exportState());
+ return repo;
 }

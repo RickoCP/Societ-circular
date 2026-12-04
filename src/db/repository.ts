@@ -551,7 +551,7 @@ export class Tps3rDatabaseRepository {
     if(!p||!allowed[p.status]?.includes(status))throw new Error('Transisi pickup tidak valid');
     if(['ON_ROUTE','ARRIVED','DELIVERED_TO_TPS'].includes(status)&&!['COLLECTOR','FIELD_COORDINATOR','TPS_MANAGER','SUPER_ADMIN'].includes(actorRole))throw new Error('Akses ditolak');
     if(['WEIGHED','PROCESSED'].includes(status)&&!['TPS_OPERATOR','TPS_MANAGER','SUPER_ADMIN'].includes(actorRole))throw new Error('Akses ditolak');
-    p.status=status;if(status==='ARRIVED')this.updateRouteStop(p,'ARRIVED');this.recordAudit(actorName,actorRole,'PICKUP_TRANSITION','PickupRequest',p.id+' -> '+status);return p;
+    p.status=status;if(status==='ON_ROUTE'&&p.assignedRouteId){const route=this.routes.get(p.assignedRouteId);if(route)route.status='IN_PROGRESS';const v=p.assignedVehicleId?this.vehicles.get(p.assignedVehicleId):undefined;if(v&&v.status==='ASSIGNED')v.status='ON_ROUTE';}if(status==='ARRIVED')this.updateRouteStop(p,'ARRIVED');if(status==='DELIVERED_TO_TPS')this.updateRouteStop(p,'COMPLETED');this.recordAudit(actorName,actorRole,'PICKUP_TRANSITION','PickupRequest',p.id+' -> '+status);return p;
   }
 
   private updateRouteStop(p:PickupRequest,status:'ARRIVED'|'COMPLETED'|'FAILED'){
@@ -561,7 +561,7 @@ export class Tps3rDatabaseRepository {
     const stop=route.stops.find(s=>s.pickupRequestId===p.id);
     if(stop)stop.status=status;
     route.completedStops=route.stops.filter(s=>s.status==='COMPLETED').length;
-    if(route.stops.every(s=>['COMPLETED','FAILED'].includes(s.status))){route.status='COMPLETED';const c=this.collectors.get(route.collectorId);if(c?.activeRouteId===route.id){c.activeRouteId=undefined;if(c.attendanceStatus==='ON_DUTY')c.attendanceStatus='PRESENT';}const v=this.vehicles.get(route.vehicleId);if(v&&['ASSIGNED','ON_ROUTE'].includes(v.status))v.status='AVAILABLE';}
+    if(route.stops.every(s=>s.status==='FAILED'||(s.status==='COMPLETED'&&['DELIVERED_TO_TPS','WEIGHED','PROCESSED'].includes(this.pickupRequests.get(s.pickupRequestId)?.status||'')))){route.status='COMPLETED';const c=this.collectors.get(route.collectorId);if(c?.activeRouteId===route.id){c.activeRouteId=undefined;if(c.attendanceStatus==='ON_DUTY')c.attendanceStatus='PRESENT';}const v=this.vehicles.get(route.vehicleId);if(v&&['ASSIGNED','ON_ROUTE'].includes(v.status))v.status='AVAILABLE';}
     else route.status='IN_PROGRESS';
   }
 

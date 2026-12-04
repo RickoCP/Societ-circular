@@ -37,15 +37,22 @@ export async function findAccount(email:string):Promise<StoredAccount|undefined>
  const r=await databasePool().query('SELECT '+columns+',email,password_hash AS "passwordHash" FROM societ_accounts WHERE email=$1 AND active',[email]);
  return r.rows[0];
 }
-export async function consumeAttempt(key:string){
+export async function consumeAttempt(key:string,limit=10){
  const pool=databasePool();
  const r=await pool.query(`INSERT INTO societ_login_attempts(attempt_key,count,expires_at) VALUES($1,1,now()+interval '10 minutes')
- ON CONFLICT(attempt_key) DO UPDATE SET count=CASE WHEN societ_login_attempts.expires_at<=now() THEN 1 ELSE least(11,societ_login_attempts.count+1) END,
- expires_at=CASE WHEN societ_login_attempts.expires_at<=now() THEN now()+interval '10 minutes' ELSE societ_login_attempts.expires_at END RETURNING count`,[key]);
- return r.rows[0].count<=10;
+ ON CONFLICT(attempt_key) DO UPDATE SET count=CASE WHEN societ_login_attempts.expires_at<=now() THEN 1 ELSE least($2+1,societ_login_attempts.count+1) END,
+ expires_at=CASE WHEN societ_login_attempts.expires_at<=now() THEN now()+interval '10 minutes' ELSE societ_login_attempts.expires_at END RETURNING count`,[key,limit]);
+ return r.rows[0].count<=limit;
 }
-export async function saveSession(hash:string,user:Principal,expires:number){
- await databasePool().query('INSERT INTO societ_sessions(token_hash,tenant_id,actor_id,expires_at) VALUES($1,$2,$3,$4)',[hash,user.tenantId,user.id,new Date(expires)]);
+export async function saveSession(hash:string,user:Principal,expires:number,verifiedHash:string){
+ const client=await databasePool().connect();
+ try{
+  await client.query('BEGIN');
+  const account=await client.query('SELECT id FROM societ_accounts WHERE tenant_id=$1 AND id=$2 AND active AND password_hash=$3 FOR UPDATE',[user.tenantId,user.id,verifiedHash]);
+  if(!account.rowCount){await client.query('ROLLBACK');return false;}
+  await client.query('INSERT INTO societ_sessions(token_hash,tenant_id,actor_id,expires_at) VALUES($1,$2,$3,$4)',[hash,user.tenantId,user.id,new Date(expires)]);
+  await client.query('COMMIT');return true;
+ }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 export async function findSession(hash:string):Promise<Principal|undefined>{
  const r=await databasePool().query('SELECT a.id,a.name,a.role,a.tenant_id AS "tenantId",a.household_id AS "householdId",a.collector_id AS "collectorId" FROM societ_sessions s JOIN societ_accounts a ON (a.tenant_id,a.id)=(s.tenant_id,s.actor_id) WHERE s.token_hash=$1 AND s.expires_at>now() AND a.active',[hash]);

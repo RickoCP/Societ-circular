@@ -34,7 +34,7 @@ export async function initPersistence() {
 export async function checkPersistence() {
   if (isDemoMode()) return 'demo-memory';
   await databasePool().query('SELECT 1 FROM societ_tenant_state LIMIT 1');
-  return 'postgresql-entity-store-v2';
+  return 'postgresql-entity-store-v3';
 }
 // Each write is serialized within its tenant and acknowledged only after commit.
 // Reads and writes never load another tenant's state.
@@ -71,6 +71,7 @@ export function tenantRepository(req:AuthenticatedRequest,res:Response,next:Next
       await client.query('INSERT INTO societ_tenant_state(tenant_id,state) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING',[user.tenantId,JSON.stringify(emptyState())]);
       const row=await client.query('SELECT state,entity_version FROM societ_tenant_state WHERE tenant_id=$1 FOR UPDATE',[user.tenantId]);
       req.repository=await loadEntities(client,user.tenantId,row.rows[0]);
+      if(res.destroyed){await client.query('ROLLBACK');finalized=true;client.release();return;}
       if(write){
         const previous=await client.query('SELECT fingerprint,response_code,response_body FROM societ_api_idempotency WHERE tenant_id=$1 AND actor_id=$2 AND request_key=$3',[user.tenantId,user.id,key]);
         if(previous.rowCount){
