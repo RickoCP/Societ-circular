@@ -10,12 +10,14 @@ export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunc
  if(citizen.includes(role)&&(!u.householdId||!repo.getHouseholdById(u.householdId)?.active)){deny();return;}
  if(role==='COLLECTOR'&&(!u.collectorId||!repo.getCollectors().some(c=>c.id===u.collectorId&&c.active))){deny();return;}
  if(read){
+  const evidence=/^\/pickups\/([^/]+)\/evidence$/.exec(path);
+  if(evidence){const p=repo.getPickupRequests().find(p=>p.id===evidence[1]);if(!p){res.status(404).json({error:'Pickup tidak ditemukan'});return;}if(citizen.includes(role)&&p.householdId!==u.householdId||role==='COLLECTOR'&&p.assignedCollectorId!==u.collectorId){deny();return;}}
   if(path!=='/workspace'&&!canRead(u,path)){deny();return;}
  }else if(citizen.includes(role)){
   if(!/^\/pickups(?:\/[^/]+)?$/.test(path)&&path!='/complaints'&&path!='/rewards/redemptions'){deny();return;}
   if(req.method==='POST'&&req.body?.householdId!==u.householdId){deny();return;}
   if(path.startsWith('/pickups/')&&!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.householdId===u.householdId)){deny();return;}
- }else if(role==='COLLECTOR'&&(!/^\/pickups\/[^/]+\/(verify|fail|transition)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
+ }else if(role==='COLLECTOR'&&(!/^\/pickups\/[^/]+\/(verify|fail|transition|evidence)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
   // Preserve historical references and generated financial entries until dedicated
   // archival/reversal endpoints and normalized foreign keys are implemented.
   if(!isDemoMode() && ((req.method==='DELETE' && !path.startsWith('/pickups/')) ||
@@ -66,6 +68,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /rewards/catalog':[{name:required,category:one('SEED','FERTILIZER','GARDEN_KIT','GROCERY'),pointsRequired:positiveInt,stock:integer,description:str,imageUrl:str},['name','category','pointsRequired','stock','description','imageUrl']],
  'POST /rewards/redemptions':[{householdId:id,rewardId:id},['householdId','rewardId']],
  'POST /rewards/redemptions/:id/transition':[{status:one('READY_FOR_PICKUP','COLLECTED')},['status']],
+ 'POST /pickups/:id/evidence':[{capturedAt:v=>typeof v==='string'&&v.length<=40&&Number.isFinite(Date.parse(v)),latitude:v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,longitude:v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180,accuracyMeters:v=>num(v)&&Number(v)<=10000,photoJpeg:v=>typeof v==='string'&&v.length<=40000&&/^[A-Za-z0-9+/]+={0,2}$/.test(v),notes:str},['capturedAt','notes']],
  'POST /pickups/:id/verify':[{rating:one('EXCELLENT','GOOD','CONTAMINATED','UNSORTED'),contaminations:list(one('PLASTIC','DIAPERS','GLASS','METAL','HAZARDOUS','OTHER')),notes:str},['rating']],
  'POST /pickups/:id/fail':[{reason:one('NOT_FOUND','NOT_PUT_OUT','UNSORTED','ACCESS_BLOCKED','VEHICLE_FULL','VEHICLE_BROKEN','ROAD_IMPASSABLE','HAZARDOUS_CONDITION','OTHER'),notes:str},['reason','notes']],
  'POST /vehicles':[vehicle,['plateNumber','name','type','capacityKg']], 'PATCH /vehicles/:id':[vehicle,[]],

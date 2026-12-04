@@ -7,7 +7,7 @@ const collections = [
  ['routes','routes',true], ['pickupRequests','pickups',true], ['inventory','inventory',true],
  ['batches','batches',true], ['redemptions','redemptions',true], ['complaints','complaints',true],
  ['weighings','weighings',true], ['cashflow','cashflow',true], ['subscriptionInvoices','invoices',true],
- ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],
+ ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],['pickupEvidence','pickup_evidence',true],
  ['materialSales','sales',false], ['residueTransfers','residue_transfers',false],
  ['auditLogs','audit_logs',false], ['bankTransactions','bank_transactions',false], ['pointTransactions','point_transactions',false]
 ] as const;
@@ -18,6 +18,7 @@ const generated=(col:string,key:string)=>col+" text GENERATED ALWAYS AS (payload
 const number=(key:string)=>"((payload->>'"+key+"')::numeric)";
 const fk=(col:string,target:string)=>"FOREIGN KEY(tenant_id,"+col+") REFERENCES "+table(target)+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED";
 const checks:Record<string,string[]>={
+ pickup_evidence:[generated('pickup_id','pickupId'),generated('household_id','householdId'),fk('pickup_id','pickups'),fk('household_id','households'),"CHECK(pickup_id IS NOT NULL AND household_id IS NOT NULL AND (payload ? 'photoJpeg' OR (payload ? 'latitude' AND payload ? 'longitude')))"],
  price_changes:[generated('material_id','materialId'),fk('material_id','materials'),"CHECK(material_id IS NOT NULL AND payload->>'status' IN ('PENDING','APPROVED','REJECTED'))"],
  maintenance_records:[generated('vehicle_id','vehicleId'),fk('vehicle_id','vehicles'),"CHECK(vehicle_id IS NOT NULL AND payload->>'status' IN ('PLANNED','IN_PROGRESS','COMPLETED'))"],
  safety_checks:[generated('collector_id','collectorId'),fk('collector_id','collectors'),'CHECK(collector_id IS NOT NULL)'],
@@ -91,6 +92,7 @@ export async function migrateEntityStore(client:pg.PoolClient){
  )`);
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_pending_price_unique ON societ_v2_price_changes(tenant_id,material_id) WHERE payload->>'status'='PENDING'");
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_active_maintenance_unique ON societ_v2_maintenance_records(tenant_id,vehicle_id) WHERE payload->>'status'='IN_PROGRESS'");
+ await client.query('CREATE INDEX IF NOT EXISTS societ_pickup_evidence_idx ON societ_v2_pickup_evidence(tenant_id,pickup_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_sale_alloc_deposit_idx ON societ_sale_allocations(tenant_id,deposit_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_residue_alloc_source_idx ON societ_residue_allocations(tenant_id,source_key)');
 }

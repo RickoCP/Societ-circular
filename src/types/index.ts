@@ -414,3 +414,9 @@ export interface PriceChange {
 }
 export interface MaintenanceRecord {id:string;vehicleId:string;vehiclePlate:string;scheduledDate:string;description:string;status:'PLANNED'|'IN_PROGRESS'|'COMPLETED';createdAt:string;completedAt?:string;notes?:string}
 export interface SafetyCheck {id:string;collectorId:string;collectorName:string;gloves:boolean;mask:boolean;boots:boolean;vest:boolean;tools:boolean;notes:string;passed:boolean;checkedAt:string;checkedBy:string}
+
+export interface PickupEvidence {
+ id:string;pickupId:string;householdId:string;actorId:string;actorName:string;
+ capturedAt:string;receivedAt:string;latitude?:number;longitude?:number;accuracyMeters?:number;
+ photoJpeg?:string;notes:string;
+}

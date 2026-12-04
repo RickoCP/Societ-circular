@@ -4,6 +4,7 @@ import type {FormEvent} from 'react';
 import {OperationPanel} from './OperationPanel';
 import {OperationalMap} from './OperationalMap';
 import {WorkspaceRecords,WorkspaceSummary} from './WorkspaceRecords';
+import {PickupEvidencePanel} from './PickupEvidencePanel';
 import {pickupId,projectPickups} from '../services/pickupProjection';
 type User={id:string;name:string;role:string;tenantId:string;householdId?:string};
 type Row=Record<string,unknown>;
@@ -158,7 +159,7 @@ export function LivePortal(){
   {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{String(row.body.wasteType||row.body.status||row.body.rating||row.body.reason||'Pickup')} · {row.path&&row.path!=='/pickups'?'Tindakan petugas':String(row.body.bagCount||0)+' kantong'} · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy||syncing} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
  {['SUPER_ADMIN','TPS_MANAGER','TREASURER'].includes(user.role)&&<section className="bg-white rounded-xl p-4 space-y-2"><h2 className="font-bold">Rekonsiliasi transaksi</h2><button className={buttonClass} disabled={!online||busy} onClick={async()=>{try{const x=await request('/finance/reconciliation');if(sessionRef.current===token)setReconciliation(x.reconciliation);}catch(e){setMessage((e as Error).message);}}}>Periksa saldo dan stok</button>{reconciliation&&<><p role="status" className={reconciliation.balanced?'text-emerald-700':'text-amber-800'}>{reconciliation.balanced?'Tidak ada selisih pada ledger tercatat':'Ditemukan selisih; perlu pemeriksaan saldo awal dan transaksi'}</p><pre className="text-xs overflow-auto max-h-60 whitespace-pre-wrap break-words">{JSON.stringify(reconciliation,null,2)}</pre></>}</section>}
  {tab==='actions'&&<OperationPanel role={user.role} data={displayData} busy={busy||syncing} online={online} consent={offlineConsent} submit={actionSubmit}/>}
- {tab==='records'&&<WorkspaceRecords data={data} role={user.role}/>}
+ {tab==='records'&&<><WorkspaceRecords data={data} role={user.role}/><PickupEvidencePanel pickups={data.Penjemputan||[]} role={user.role} online={online} busy={busy||syncing} submit={mutate} load={request}/></>}
  <p className="text-sm text-slate-600">Mode operasional: setiap perubahan harus dikonfirmasi oleh server. Antrean lokal bukan bukti transaksi selesai. Tampilan ini berbeda dari UI demo.</p>
  </>}
  </div></main>;

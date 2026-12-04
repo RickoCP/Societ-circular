@@ -709,6 +709,10 @@ apiRouter.post('/rewards/redemptions/:id/transition',authorizeRoles('TPS_MANAGER
  try{res.json({redemption:req.repository!.transitionRedemption(req.params.id,req.body.status,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Status reward tidak valid'});}
 });
 
+apiRouter.get('/pickups/:id/evidence',(req:AuthenticatedRequest,res:Response)=>res.json({evidence:req.repository!.getPickupEvidence(req.params.id)}));
+apiRouter.post('/pickups/:id/evidence',authorizeRoles('COLLECTOR','TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{const e=req.repository!.recordPickupEvidence(req.params.id,req.body,req.user!.id,req.user!.name,req.user!.role);const {photoJpeg,...metadata}=e;res.status(201).json({evidence:metadata,hasPhoto:!!photoJpeg});}catch{res.status(400).json({error:'Bukti tidak valid, terlalu besar atau batas bukti tercapai'});}
+});
 apiRouter.post('/pickups/:id/schedule',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
  try{res.json({request:req.repository!.schedulePickup(req.params.id,req.body.date,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Jadwal tidak valid atau pickup tidak tersedia'});}
 });

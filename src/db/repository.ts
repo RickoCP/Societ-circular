@@ -117,6 +117,7 @@ export class Tps3rDatabaseRepository {
   private priceChanges=new Map<string,import('../types/index.ts').PriceChange>();
   private maintenanceRecords=new Map<string,import('../types/index.ts').MaintenanceRecord>();
   private safetyChecks=new Map<string,import('../types/index.ts').SafetyCheck>();
+  private pickupEvidence=new Map<string,import('../types/index.ts').PickupEvidence>();
 
   constructor(private seedDemo = true) {
     if (seedDemo) this.seed();
@@ -124,7 +125,7 @@ export class Tps3rDatabaseRepository {
 
   // Transitional persistence adapter: each tenant owns an independently locked snapshot.
   // Only explicitly declared collections are serialized; no user-provided property names.
-  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks'] as const;
+  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence'] as const;
   private static readonly arrayKeys = ['materialSales','residueTransfers','auditLogs','bankTransactions','pointTransactions'] as const;
   public exportState(): Record<string, unknown> {
     const state: Record<string, unknown> = {};
@@ -136,7 +137,7 @@ export class Tps3rDatabaseRepository {
   public static fromState(state: Record<string, any>): Tps3rDatabaseRepository {
     const repo = new Tps3rDatabaseRepository(false);
     for (const key of this.mapKeys) {
-      if(['priceChanges','maintenanceRecords','safetyChecks'].includes(key)&&state[key]===undefined)continue;
+      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence'].includes(key)&&state[key]===undefined)continue;
       if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
       (repo as any)[key] = new Map(state[key]);
     }
@@ -832,6 +833,20 @@ export class Tps3rDatabaseRepository {
       v.status='MAINTENANCE';
     }else{if(v.status==='MAINTENANCE')v.status='AVAILABLE';x.completedAt=new Date().toISOString();}
     x.status=status;x.notes=notes;this.recordAudit(actor,role,'MAINTENANCE_'+status,'MaintenanceRecord',id);return x;
+  }
+  public getPickupEvidence(pickupId:string){return Array.from(this.pickupEvidence.values()).filter(e=>e.pickupId===pickupId);}
+  public recordPickupEvidence(pickupId:string,input:{capturedAt:string;latitude?:number;longitude?:number;accuracyMeters?:number;photoJpeg?:string;notes:string},actorId:string,actorName:string,role:UserRole){
+    const p=this.pickupRequests.get(pickupId);
+    if(!p||!['ARRIVED','COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','FAILED_PICKUP'].includes(p.status))throw new Error('Pickup belum mencapai tahap bukti lapangan');
+    const captured=Date.parse(input.capturedAt),now=Date.now();
+    if(!Number.isFinite(captured)||captured>now+300000||captured<now-86400000*7)throw new Error('Waktu bukti tidak valid');
+    const gps=input.latitude!==undefined||input.longitude!==undefined||input.accuracyMeters!==undefined;
+    if(gps&&(!Number.isFinite(input.latitude)||!Number.isFinite(input.longitude)||!Number.isFinite(input.accuracyMeters)||Math.abs(input.latitude!)>90||Math.abs(input.longitude!)>180||input.accuracyMeters!<0||input.accuracyMeters!>10000))throw new Error('GPS tidak lengkap atau tidak valid');
+    if(!gps&&!input.photoJpeg)throw new Error('Minimal GPS atau foto');
+    if(input.photoJpeg){const bytes=Buffer.from(input.photoJpeg,'base64');if(bytes.length<4||bytes.length>30000||bytes[0]!==255||bytes[1]!==216||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217||bytes.toString('base64')!==input.photoJpeg)throw new Error('Foto JPEG tidak valid');}
+    if(this.getPickupEvidence(pickupId).length>=3)throw new Error('Maksimal tiga bukti per pickup');
+    const e:import('../types/index.ts').PickupEvidence={...input,id:'evidence_'+randomUUID(),pickupId,householdId:p.householdId,actorId,actorName,receivedAt:new Date(now).toISOString()};
+    this.pickupEvidence.set(e.id,e);this.recordAudit(actorName,role,'PICKUP_EVIDENCE','PickupEvidence',e.id+' / '+pickupId);return e;
   }
   public getSafetyChecks(){return Array.from(this.safetyChecks.values());}
   public recordSafetyCheck(input:{collectorId:string;gloves:boolean;mask:boolean;boots:boolean;vest:boolean;tools:boolean;notes:string},actor:string,role:UserRole){

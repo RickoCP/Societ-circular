@@ -41,3 +41,5 @@ Production gate: all applicable tests, migration restore rehearsal, and user acc
 
 ## Further consolidated implementation
 Implemented route ordering/schedule, price approval, vehicle maintenance, safety/PPE and their UI/API/DB wiring. Remaining gaps include actual runner validation, frozen lockfile, full relational migration and legacy UI parity, verified GPS/photo evidence, exact road routing/weight-based capacity planning, automated recurring schedule and notification delivery, opening balance reconciliation, full end-to-end/a11y test matrix. This is a single combined delivery branch, not a production-ready claim.
+
+GPS/photo evidence implemented with size caps, permission checks and explicit opt-in; not independently verified GPS. Evidence retention and browser permission testing remain open.

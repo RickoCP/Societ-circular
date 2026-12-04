@@ -9,9 +9,9 @@ export function canRead(u:Reader,path:string):boolean{
  if(citizen.includes(role)){
   if(!u.householdId)return false;
   const permitted=['/households','/pickups','/materials','/waste-bank/transactions','/finance/subscriptions','/complaints','/rewards/catalog','/rewards/redemptions','/rewards/points'];
-  return permitted.includes(path)||path==='/households/'+u.householdId;
+  return permitted.includes(path)||path==='/households/'+u.householdId||/^\/pickups\/[^/]+\/evidence$/.test(path);
  }
- if(role==='COLLECTOR')return !!u.collectorId&&['/pickups','/routes'].includes(path);
+ if(role==='COLLECTOR')return !!u.collectorId&&(['/pickups','/routes'].includes(path)||/^\/pickups\/[^/]+\/evidence$/.test(path));
  let allow:string[]=[];
  if(path.startsWith('/finance'))allow=finance;
  else if(path.startsWith('/audit-logs'))allow=finance;
