@@ -67,6 +67,9 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /pickups/:id/assign':[{collectorId:id,vehicleId:id},['collectorId','vehicleId']],
  'POST /pickups/:id/transition':[{status:one('ON_ROUTE','ARRIVED','DELIVERED_TO_TPS','WEIGHED','PROCESSED')},['status']],
  'POST /rewards/catalog':[{name:required,category:one('SEED','FERTILIZER','GARDEN_KIT','GROCERY'),pointsRequired:positiveInt,stock:integer,description:str,imageUrl:str},['name','category','pointsRequired','stock','description','imageUrl']],
+ 'POST /rewards/catalog/:id/restock':[{quantity:positiveInt,reason:required},['quantity','reason']],
+ 'POST /rewards/redemptions/:id/cancel':[{reason:required},['reason']],
+ 'POST /finance/cashflow/:id/reverse':[{reason:required},['reason']],
  'POST /rewards/redemptions':[{householdId:id,rewardId:id},['householdId','rewardId']],
  'POST /rewards/redemptions/:id/transition':[{status:one('READY_FOR_PICKUP','COLLECTED')},['status']],
  'POST /pickups/:id/evidence':[{capturedAt:v=>typeof v==='string'&&v.length<=40&&Number.isFinite(Date.parse(v)),latitude:v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,longitude:v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180,accuracyMeters:v=>num(v)&&Number(v)<=10000,photoJpeg:v=>typeof v==='string'&&v.length<=40000&&/^[A-Za-z0-9+/]+={0,2}$/.test(v),notes:str},['capturedAt','notes']],
@@ -94,7 +97,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
 };
 function pattern(path:string){
  return path.replace(/^\/(price-changes|maintenance)\/[^/]+(?=\/|$)/,'/$1/:id').replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
-  .replace(/^\/(offtakers|rewards\/redemptions|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
+  .replace(/^\/(offtakers|rewards\/catalog|rewards\/redemptions|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
 }
 export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){
   if(!['POST','PATCH'].includes(req.method)){next();return;}

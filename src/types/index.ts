@@ -256,8 +256,10 @@ export interface RewardRedemption {
   rewardId: string;
   rewardName: string;
   pointsSpent: number;
-  status: 'PENDING' | 'READY_FOR_PICKUP' | 'COLLECTED';
+  status: 'PENDING' | 'READY_FOR_PICKUP' | 'COLLECTED' | 'CANCELLED';
   timestamp: string;
+  cancelledAt?:string;
+  cancellationReason?:string;
 }
 
 export interface Offtaker {
@@ -350,6 +352,8 @@ export interface ComplaintTicket {
 
 export interface CashflowEntry {
   id: string;
+  reversalOf?:string;
+  reversalReason?:string;
   type: 'INCOME' | 'EXPENSE';
   category:
     | 'BANK_WITHDRAWAL'
@@ -422,3 +426,5 @@ export interface PickupEvidence {
  capturedAt:string;receivedAt:string;latitude?:number;longitude?:number;accuracyMeters?:number;
  photoJpeg?:string;notes:string;
 }
+
+export interface RewardStockMovement {id:string;rewardId:string;rewardName:string;delta:number;stockAfter:number;kind:'OPENING'|'RESTOCK'|'REDEEM'|'REFUND';redemptionId?:string;reason:string;actorName:string;timestamp:string}

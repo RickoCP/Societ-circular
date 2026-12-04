@@ -110,7 +110,17 @@ async function main(){
    await post('/finance/subscriptions/generate',{period:invoice.period},a,200);
    await post('/finance/subscriptions',{householdId:hh,period:invoice.period},a,201);
    const reward=(await post('/rewards/catalog',{name:'Bibit',category:'SEED',pointsRequired:10,stock:2,description:'Test',imageUrl:''})).reward;
-   await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken);
+   const redeemed=(await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken)).redemption;
+   await post('/rewards/catalog/'+reward.id+'/restock',{quantity:2,reason:'Synthetic restock'});
+   await post('/rewards/redemptions/'+redeemed.id+'/cancel',{reason:'Synthetic cancellation'},a,200);
+   assert.equal((await call('/rewards/redemptions/'+redeemed.id+'/cancel','POST',{reason:'Duplicate'},a,randomUUID())).status,409);
+   assert.equal((await call('/rewards/catalog','GET',undefined,a)).body.catalog.find((x:any)=>x.id===reward.id).stock,4);
+   assert.deepEqual((await call('/rewards/stock-movements','GET',undefined,a)).body.movements.filter((x:any)=>x.rewardId===reward.id).map((x:any)=>x.delta),[2,-1,2,1]);
+   assert.equal((await call('/rewards/stock-movements','GET',undefined,citizenToken)).status,403);
+   const manual=(await post('/finance/cashflow',{type:'EXPENSE',category:'SALARY',title:'Synthetic correction',amountRp:100000,date:'2026-12-04'})).entry;
+   const reversal=(await post('/finance/cashflow/'+manual.id+'/reverse',{reason:'Synthetic reversal'})).entry;
+   assert.equal(reversal.type,'INCOME');assert.equal(reversal.amountRp,100000);assert.equal(reversal.reversalOf,manual.id);
+   assert.equal((await call('/finance/cashflow/'+manual.id+'/reverse','POST',{reason:'Duplicate'},a,randomUUID())).status,409);
    const material=(await post('/materials',{code:'TEST',name:'PET',category:'PLASTIC',purchasePricePerKg:1000,sellingPricePerKg:2000})).material;
    const publicMaterial=(await call('/materials','GET',undefined,citizenToken)).body.materials.find((x:any)=>x.id===material.id);
    assert.equal(publicMaterial.purchasePricePerKg,1000);assert.equal(publicMaterial.stockKg,undefined);assert.equal(publicMaterial.sellingPricePerKg,undefined);

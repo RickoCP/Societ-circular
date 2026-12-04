@@ -8,6 +8,7 @@ import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts
 import {planStops} from '../domain/routePlanning.ts';
 import {jakartaDate,eligibleForRoutine} from '../domain/serviceRoutine.ts';
 import {completedPickupCounts} from '../domain/operationalProjection.ts';
+import {cashReversal,rewardStockAfter,rewardRefund} from '../domain/ledgerCorrections.ts';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -120,6 +121,7 @@ export class Tps3rDatabaseRepository {
   private maintenanceRecords=new Map<string,import('../types/index.ts').MaintenanceRecord>();
   private safetyChecks=new Map<string,import('../types/index.ts').SafetyCheck>();
   private pickupEvidence=new Map<string,import('../types/index.ts').PickupEvidence>();
+  private rewardMovements=new Map<string,import('../types/index.ts').RewardStockMovement>();
 
   constructor(private seedDemo = true) {
     if (seedDemo) this.seed();
@@ -127,7 +129,7 @@ export class Tps3rDatabaseRepository {
 
   // Transitional persistence adapter: each tenant owns an independently locked snapshot.
   // Only explicitly declared collections are serialized; no user-provided property names.
-  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence'] as const;
+  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements'] as const;
   private static readonly arrayKeys = ['materialSales','residueTransfers','auditLogs','bankTransactions','pointTransactions'] as const;
   public exportState(): Record<string, unknown> {
     const state: Record<string, unknown> = {};
@@ -139,7 +141,7 @@ export class Tps3rDatabaseRepository {
   public static fromState(state: Record<string, any>): Tps3rDatabaseRepository {
     const repo = new Tps3rDatabaseRepository(false);
     for (const key of this.mapKeys) {
-      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence'].includes(key)&&state[key]===undefined)continue;
+      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements'].includes(key)&&state[key]===undefined)continue;
       if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
       (repo as any)[key] = new Map(state[key]);
     }
@@ -619,15 +621,41 @@ export class Tps3rDatabaseRepository {
   public getRewardCatalog(){return Array.from(this.catalog.values());}
   public getRedemptions(){return Array.from(this.redemptions.values());}
   public createReward(input:Omit<RewardCatalogItem,'id'>,actor:string,role:UserRole){
+    if(!Number.isSafeInteger(input.pointsRequired)||input.pointsRequired<=0||!Number.isSafeInteger(input.stock)||input.stock<0||!input.name.trim())throw new Error('Reward tidak valid');
     const item={...input,id:'reward_'+randomUUID()};
-    this.catalog.set(item.id,item);this.recordAudit(actor,role,'CREATE_REWARD','RewardCatalogItem',item.id);return item;
+    this.catalog.set(item.id,item);
+    if(!this.seedDemo)this.recordRewardMovement(item,item.stock,'OPENING','Stok awal katalog',actor);
+    this.recordAudit(actor,role,'CREATE_REWARD','RewardCatalogItem',item.id);return item;
+  }
+  public getRewardMovements(){return Array.from(this.rewardMovements.values());}
+  private recordRewardMovement(item:RewardCatalogItem,delta:number,kind:import('../types/index.ts').RewardStockMovement['kind'],reason:string,actorName:string,redemptionId?:string){
+    const movement:import('../types/index.ts').RewardStockMovement={id:'rewardstock_'+randomUUID(),rewardId:item.id,rewardName:item.name,delta,stockAfter:item.stock,kind,redemptionId,reason,actorName,timestamp:new Date().toISOString()};
+    this.rewardMovements.set(movement.id,movement);return movement;
+  }
+  public restockReward(id:string,quantity:number,reason:string,actor:string,role:UserRole){
+    const item=this.catalog.get(id);
+    if(!item||!Number.isSafeInteger(quantity)||quantity<=0||!reason.trim())throw new Error('Penambahan stok tidak valid');
+    item.stock=rewardStockAfter(item.stock,quantity);
+    const movement=this.recordRewardMovement(item,quantity,'RESTOCK',reason.trim(),actor);
+    this.recordAudit(actor,role,'REWARD_RESTOCK','RewardCatalogItem',movement.id);return movement;
+  }
+  public cancelRedemption(id:string,reason:string,actor:string,role:UserRole){
+    const x=this.redemptions.get(id),h=x?this.households.get(x.householdId):undefined,item=x?this.catalog.get(x.rewardId):undefined;
+    if(!x||!h||!item||!reason.trim())throw new Error('Penukaran tidak valid');
+    const refunded=rewardRefund(item.stock,h.greenPoints,x.pointsSpent,x.status);
+    item.stock=refunded.stock;h.greenPoints=refunded.balance;x.status='CANCELLED';x.cancelledAt=new Date().toISOString();x.cancellationReason=reason.trim();
+    this.pointTransactions.unshift({id:'gpt_'+randomUUID(),householdId:h.id,householdCode:h.code,householdName:h.headName,pointsChange:x.pointsSpent,balanceAfter:h.greenPoints,reason:'Pengembalian penukaran '+x.id,timestamp:x.cancelledAt});
+    this.recordRewardMovement(item,1,'REFUND',reason.trim(),actor,x.id);
+    this.recordAudit(actor,role,'CANCEL_REDEMPTION','RewardRedemption',x.id);return x;
   }
   public redeemReward(householdId:string,rewardId:string,actor:string,role:UserRole){
     const h=this.households.get(householdId),reward=this.catalog.get(rewardId);
     if(!h?.active||!reward||reward.stock<1||h.greenPoints<reward.pointsRequired)throw new Error('Poin atau stok tidak cukup');
-    h.greenPoints-=reward.pointsRequired;reward.stock--;
+    const remaining=rewardStockAfter(reward.stock,-1);
+    h.greenPoints-=reward.pointsRequired;reward.stock=remaining;
     const redemption:RewardRedemption={id:'redemption_'+randomUUID(),householdId:h.id,householdName:h.headName,rewardId:reward.id,rewardName:reward.name,pointsSpent:reward.pointsRequired,status:'PENDING',timestamp:new Date().toISOString()};
     this.redemptions.set(redemption.id,redemption);
+    if(!this.seedDemo)this.recordRewardMovement(reward,-1,'REDEEM','Penukaran Green Point',actor,redemption.id);
     this.pointTransactions.unshift({id:'gpt_'+randomUUID(),householdId:h.id,householdCode:h.code,householdName:h.headName,pointsChange:-reward.pointsRequired,balanceAfter:h.greenPoints,reason:'Penukaran reward '+reward.name,timestamp:redemption.timestamp});
     this.recordAudit(actor,role,'REDEEM_REWARD','RewardRedemption',redemption.id);return redemption;
   }
@@ -1422,6 +1450,13 @@ export class Tps3rDatabaseRepository {
       `Menambah mutasi kas ${entry.type}: ${entry.title} sebesar Rp ${entry.amountRp.toLocaleString('id-ID')}`
     );
     return entry;
+  }
+
+  public reverseCashflowEntry(id:string,reason:string,actor:string,role:UserRole){
+    const original=this.cashflow.get(id);if(!original)throw new Error('Mutasi kas tidak ditemukan');
+    const reversal=cashReversal(original,Array.from(this.cashflow.values()),reason);
+    const entry=this.addCashflowEntry({...reversal,category:original.category,title:'Koreksi: '+original.title,date:jakartaDate(),referenceNo:original.id},actor,role);
+    this.recordAudit(actor,role,'REVERSE_CASHFLOW','CashflowEntry',id+' -> '+entry.id);return entry;
   }
 
   public updateCashflowEntry(

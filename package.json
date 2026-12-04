@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/runTests.ts && tsx tests/pickup-projection.ts && tsx tests/stock-allocation.ts && tsx tests/workspace-policy.ts && tsx tests/route-planning.ts && tsx tests/operational-alerts.ts && tsx tests/service-routine.ts && tsx tests/operational-projection.ts",
+    "test": "tsx tests/runTests.ts && tsx tests/pickup-projection.ts && tsx tests/stock-allocation.ts && tsx tests/workspace-policy.ts && tsx tests/route-planning.ts && tsx tests/operational-alerts.ts && tsx tests/service-routine.ts && tsx tests/operational-projection.ts && tsx tests/ledger-corrections.ts",
     "test:p0": "tsx tests/p0-api.ts",
     "test:e2e": "playwright test",
     "routine:run": "node scripts/run-service-routine.mjs",

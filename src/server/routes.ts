@@ -702,6 +702,16 @@ apiRouter.post('/pickups/:id/transition',authorizeRoles('COLLECTOR','TPS_MANAGER
 apiRouter.post('/rewards/catalog',authorizeRoles('TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
  try{res.status(201).json({reward:req.repository!.createReward(req.body,req.user!.name,req.user!.role)});}catch{res.status(400).json({error:'Reward tidak valid'});}
 });
+apiRouter.get('/rewards/stock-movements',authorizeRoles('TPS_MANAGER','WASTE_BANK_OPERATOR','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({movements:req.repository!.getRewardMovements()}));
+apiRouter.post('/rewards/catalog/:id/restock',authorizeRoles('TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({movement:req.repository!.restockReward(req.params.id,req.body.quantity,req.body.reason,req.user!.name,req.user!.role)});}catch{res.status(400).json({error:'Penambahan stok reward tidak valid'});}
+});
+apiRouter.post('/rewards/redemptions/:id/cancel',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({redemption:req.repository!.cancelRedemption(req.params.id,req.body.reason,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Penukaran tidak dapat dibatalkan'});}
+});
+apiRouter.post('/finance/cashflow/:id/reverse',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({entry:req.repository!.reverseCashflowEntry(req.params.id,req.body.reason,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Mutasi otomatis, mutasi pembalik atau transaksi yang sudah dikoreksi tidak dapat dibalik'});}
+});
 apiRouter.post('/rewards/redemptions',authorizeRoles('CITIZEN','BUSINESS_PARTNER','TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
  try{res.status(201).json({redemption:req.repository!.redeemReward(req.body.householdId,req.body.rewardId,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Poin atau stok reward tidak cukup'});}
 });

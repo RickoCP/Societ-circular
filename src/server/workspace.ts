@@ -23,6 +23,7 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Kas','/finance/cashflow',()=>repo.getCashflow());
  include('Audit','/audit-logs',()=>repo.getAuditLogs());
  include('Reward','/rewards/catalog',()=>repo.getRewardCatalog());
+ include('Mutasi reward','/rewards/stock-movements',()=>repo.getRewardMovements());
  include('Penukaran','/rewards/redemptions',()=>repo.getRedemptions().filter(t=>own(t.householdId)));
  include('Green Point','/rewards/points',()=>repo.getPointTransactions().filter(t=>own(t.householdId)));
  include('Gudang','/inventory',()=>repo.getInventory());

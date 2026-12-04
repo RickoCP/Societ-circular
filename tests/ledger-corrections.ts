@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {cashReversal,rewardStockAfter,rewardRefund} from '../src/domain/ledgerCorrections.ts';
+const entry={id:'c1',type:'EXPENSE' as const,category:'SALARY',amountRp:100000};
+assert.deepEqual(cashReversal(entry,[entry],' Salah input '),{type:'INCOME',amountRp:100000,reversalOf:'c1',reversalReason:'Salah input'});
+assert.throws(()=>cashReversal({...entry,category:'BANK_WITHDRAWAL'},[],'reason'));
+assert.throws(()=>cashReversal(entry,[{...entry,id:'c2',reversalOf:'c1'}],'reason'));
+assert.throws(()=>cashReversal({...entry,reversalOf:'other'},[],'reason'));
+assert.throws(()=>cashReversal(entry,[],' '));
+assert.equal(rewardStockAfter(3,-1),2);
+assert.throws(()=>rewardStockAfter(0,-1));
+assert.throws(()=>rewardStockAfter(Number.MAX_SAFE_INTEGER,1));
+assert.deepEqual(rewardRefund(0,10,25,'READY_FOR_PICKUP'),{stock:1,balance:35});
+assert.throws(()=>rewardRefund(0,10,25,'COLLECTED'));
+assert.throws(()=>rewardRefund(0,10,25,'CANCELLED'));
+console.log('Ledger correction assertions passed');

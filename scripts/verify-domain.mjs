@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-const suites=['pickup-projection','stock-allocation','workspace-policy','route-planning','operational-alerts','service-routine','operational-projection','runTests'];
+const suites=['pickup-projection','stock-allocation','workspace-policy','route-planning','operational-alerts','service-routine','operational-projection','ledger-corrections','runTests'];
 let failed=0;
 for(const suite of suites){
  const result=spawnSync(process.execPath,['--experimental-transform-types','tests/'+suite+'.ts'],{stdio:'inherit'});
