@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {allocateStock,grams} from '../src/domain/stockAllocation.ts';
+assert.deepEqual(allocateStock([{id:'a',capacityKg:2,usedKg:1,costRp:2000},{id:'b',capacityKg:2,usedKg:0,costRp:4000}],2),[{sourceId:'a',weightKg:1,costRp:1000},{sourceId:'b',weightKg:1,costRp:2000}]);
+assert.equal(allocateStock([{id:'x',capacityKg:3,usedKg:0,costRp:100}],1)[0].costRp,33);
+assert.equal(allocateStock([{id:'x',capacityKg:3,usedKg:1,costRp:100}],1)[0].costRp,34);
+assert.equal(allocateStock([{id:'x',capacityKg:3,usedKg:2,costRp:100}],1)[0].costRp,33);
+assert.throws(()=>allocateStock([{id:'a',capacityKg:1,usedKg:1}],0.001));
+assert.throws(()=>allocateStock([{id:'a',capacityKg:1,usedKg:2}],1));
+assert.throws(()=>grams(0.0001));
+assert.equal(grams(0.1+0.2),300);
+assert.throws(()=>allocateStock([{id:'a',capacityKg:2,usedKg:0},{id:'a',capacityKg:2,usedKg:0}],1));
+console.log('Stock allocation assertions passed');

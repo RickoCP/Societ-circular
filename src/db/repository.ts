@@ -4,6 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -847,16 +848,16 @@ export class Tps3rDatabaseRepository {
     if (!hh || !hh.active || !mat) throw new Error('Data Warga atau Material tidak ditemukan atau tidak aktif');
     if (!Number.isFinite(params.grossWeightKg) || !Number.isFinite(params.deductionKg) || params.grossWeightKg <= params.deductionKg || params.deductionKg < 0) throw new Error('Berat tidak boleh bernilai negatif');
 
-    const netWeightKg = Math.max(0, params.grossWeightKg - params.deductionKg);
+    const netWeightKg = this.seedDemo?Math.max(0,params.grossWeightKg-params.deductionKg):(grams(params.grossWeightKg)-grams(params.deductionKg))/1000;
     const amountRp = Math.round(netWeightKg * mat.purchasePricePerKg);
     if (!Number.isSafeInteger(amountRp) || !Number.isSafeInteger(hh.bankBalance + amountRp)) throw new Error('Nominal melebihi batas');
 
     hh.bankBalance += amountRp;
-    mat.stockKg += netWeightKg;
+    mat.stockKg = this.seedDemo?mat.stockKg+netWeightKg:(grams(mat.stockKg)+grams(netWeightKg))/1000;
 
     for (const inv of this.inventory.values()) {
       if (inv.materialCode === mat.code) {
-        inv.currentStockKg += netWeightKg;
+        inv.currentStockKg = this.seedDemo?inv.currentStockKg+netWeightKg:(grams(inv.currentStockKg)+grams(netWeightKg))/1000;
       }
     }
 
@@ -900,6 +901,7 @@ export class Tps3rDatabaseRepository {
     if (tx.voided) throw new Error('Transaksi sudah di-void sebelumnya');
 
     if (tx.type === 'DEPOSIT') {
+      if(!this.seedDemo&&this.materialSales.some(s=>s.materialId===tx.materialId&&(!s.allocations||s.allocations.some(a=>a.sourceId===tx.id))))throw new Error('Setoran telah digunakan atau histori penjualan belum direkonsiliasi');
       const account = this.households.get(tx.householdId);
       const material = this.materials.get(tx.materialId);
       const bins = Array.from(this.inventory.values()).filter(v => v.materialCode === material?.code);
@@ -922,10 +924,10 @@ export class Tps3rDatabaseRepository {
     if (tx.type === 'DEPOSIT' && tx.netWeightKg > 0) {
       const mat = this.materials.get(tx.materialId);
       if (mat) {
-        mat.stockKg = mat.stockKg - tx.netWeightKg;
+        mat.stockKg = this.seedDemo?mat.stockKg-tx.netWeightKg:(grams(mat.stockKg)-grams(tx.netWeightKg))/1000;
         for (const inv of this.inventory.values()) {
           if (inv.materialCode === mat.code) {
-            inv.currentStockKg = inv.currentStockKg - tx.netWeightKg;
+            inv.currentStockKg = this.seedDemo?inv.currentStockKg-tx.netWeightKg:(grams(inv.currentStockKg)-grams(tx.netWeightKg))/1000;
           }
         }
       }
@@ -994,21 +996,35 @@ export class Tps3rDatabaseRepository {
     if (mat.stockKg < params.weightKg) throw new Error('Stok gudang tidak mencukupi');
     if (!Number.isFinite(params.weightKg) || !Number.isSafeInteger(params.salePricePerKg) || params.weightKg <= 0 || params.salePricePerKg <= 0) throw new Error('Kuantitas atau harga tidak valid');
 
-    const { totalSale, totalCogs, margin } = computeOfftakerSaleMargin(
+    let { totalSale, totalCogs, margin } = computeOfftakerSaleMargin(
       params.weightKg,
       params.salePricePerKg,
       mat.purchasePricePerKg
     );
 
+    let allocations:MaterialSale['allocations'];
+    if(!this.seedDemo){
+      const previous=this.materialSales.filter(s=>s.materialId===mat.id);
+      if(previous.some(s=>!s.allocations))throw new Error('Histori penjualan lama perlu rekonsiliasi sumber');
+      const deposits=this.bankTransactions.filter(t=>t.type==='DEPOSIT'&&!t.voided&&t.materialId===mat.id).sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.id.localeCompare(b.id));
+      const sources:StockSource[]=deposits.map(t=>({id:t.id,capacityKg:t.netWeightKg,usedKg:previous.flatMap(s=>s.allocations||[]).filter(a=>a.sourceId===t.id).reduce((sum,a)=>sum+grams(a.weightKg),0)/1000,costRp:t.amountRp}));
+      const remaining=sources.reduce((sum,s)=>sum+grams(s.capacityKg)-grams(s.usedKg),0);
+      if(remaining!==grams(mat.stockKg))throw new Error('Stok buku tidak sesuai lot setoran');
+      allocations=allocateStock(sources,params.weightKg);
+      totalSale=Math.round(params.weightKg*params.salePricePerKg);
+      totalCogs=allocations.reduce((sum,a)=>sum+(a.costRp||0),0);margin=totalSale-totalCogs;
+      if(totalSale<=0)throw new Error('Nilai penjualan wajib positif');
+    }
     if (![totalSale,totalCogs,margin].every(Number.isFinite) || Math.abs(totalSale)>Number.MAX_SAFE_INTEGER || Math.abs(totalCogs)>Number.MAX_SAFE_INTEGER) throw new Error('Nominal melebihi batas');
-    mat.stockKg -= params.weightKg;
+    mat.stockKg=this.seedDemo?mat.stockKg-params.weightKg:(grams(mat.stockKg)-grams(params.weightKg))/1000;
     for (const inv of this.inventory.values()) {
       if (inv.materialCode === mat.code) {
-        inv.currentStockKg = Math.max(0, inv.currentStockKg - params.weightKg);
+        inv.currentStockKg=this.seedDemo?Math.max(0,inv.currentStockKg-params.weightKg):(grams(inv.currentStockKg)-grams(params.weightKg))/1000;
       }
     }
 
     const sale: MaterialSale = {
+      allocations,
       id: `sls_${randomUUID()}`,
       offtakerId: off.id,
       offtakerName: off.companyName,
@@ -1066,7 +1082,7 @@ export class Tps3rDatabaseRepository {
     if (!Number.isFinite(params.grossKg) || !Number.isFinite(params.tareKg) || params.tareKg < 0 || params.grossKg < params.tareKg) {
       throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
     }
-    const netKg = computeNetWeight(params.grossKg, params.tareKg);
+    const netKg = this.seedDemo?computeNetWeight(params.grossKg,params.tareKg):(grams(params.grossKg)-grams(params.tareKg))/1000;
 
     const route=params.routeId?this.routes.get(params.routeId):undefined;
     if(!this.seedDemo){
@@ -1110,11 +1126,11 @@ export class Tps3rDatabaseRepository {
   ): WeighingRecord {
     const existing = this.weighings.get(id);
     if (!existing) throw new Error('Data timbangan tidak ditemukan');
-    if(!this.seedDemo&&(existing.routeId||Array.from(this.batches.values()).some(b=>b.sourceWeighingId===id)))throw new Error('Penimbangan terhubung tidak dapat diubah tanpa prosedur koreksi');
+    if(!this.seedDemo&&(existing.routeId||Array.from(this.batches.values()).some(b=>b.sourceWeighingId===id)||this.residueTransfers.some(t=>t.allocations?.some(a=>a.sourceId==='weighing:'+id))))throw new Error('Penimbangan terhubung tidak dapat diubah tanpa prosedur koreksi');
     const grossKg = patch.grossKg ?? existing.grossKg;
     const tareKg = patch.tareKg ?? existing.tareKg;
     if (!Number.isFinite(grossKg) || !Number.isFinite(tareKg) || tareKg < 0 || grossKg < tareKg) throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
-    const netKg = computeNetWeight(grossKg, tareKg);
+    const netKg = this.seedDemo?computeNetWeight(grossKg,tareKg):(grams(grossKg)-grams(tareKg))/1000;
     const updated: WeighingRecord = { ...existing, ...patch, grossKg, tareKg, netKg };
     this.weighings.set(id, updated);
     this.recordAudit(operatorName, 'TPS_OPERATOR', 'UPDATE_WEIGHING', 'WeighingRecord', `Mengedit timbangan ${updated.vehiclePlate} (Netto: ${netKg}kg)`);
@@ -1149,7 +1165,8 @@ export class Tps3rDatabaseRepository {
       if(source.wasteType!==kind||!Number.isFinite(params.inputKg)||params.inputKg<=0)throw new Error('Jenis atau berat batch tidak valid');
       const allocated=Array.from(this.batches.values()).filter(b=>b.sourceWeighingId===source.id).reduce((sum,b)=>sum+b.inputKg,0);
       if(allocated+params.inputKg>source.netKg+1e-8)throw new Error('Berat batch melebihi stok penimbangan');
-      if(kind==='RESIDUE'){const raw=Array.from(this.weighings.values()).filter(w=>w.wasteType==='RESIDUE').reduce((s,w)=>s+w.netKg,0);const used=Array.from(this.batches.values()).filter(b=>b.method==='RESIDUE_BALING').reduce((s,b)=>s+b.inputKg,0);const sent=this.residueTransfers.reduce((s,t)=>s+t.weightKg,0);if(params.inputKg>raw-used-sent+1e-8)throw new Error('Stok residu mentah tidak cukup; transfer terdahulu perlu rekonsiliasi');}
+      grams(params.inputKg);
+      if(kind==='RESIDUE'){const raw=this.residueSources().find(s=>s.id==='weighing:'+source.id);if(!raw||grams(params.inputKg)>grams(raw.capacityKg)-grams(raw.usedKg))throw new Error('Sumber residu mentah tidak cukup');}
     }
     const code = `BATCH-${params.method.replace('_', '-')}-${randomUUID().slice(0,12)}`;
     const newBatch: ProcessingBatch = {
@@ -1189,6 +1206,7 @@ export class Tps3rDatabaseRepository {
     const existing = this.batches.get(batchId);
     if (!existing) throw new Error('Batch tidak ditemukan');
     if (existing.status === 'HARVESTED' || !Number.isFinite(outputKg) || !Number.isFinite(residueKg) || outputKg < 0 || residueKg < 0 || outputKg + residueKg > existing.inputKg) throw new Error('Hasil panen atau status batch tidak valid');
+    if(!this.seedDemo){grams(outputKg);grams(residueKg);}
     const updated: ProcessingBatch = { ...existing, outputKg, residueKg, status: 'HARVESTED' };
     this.batches.set(batchId, updated);
     if(existing.sourceWeighingId){
@@ -1214,13 +1232,28 @@ export class Tps3rDatabaseRepository {
     return this.residueTransfers;
   }
 
+  private residueSources():StockSource[]{
+    if(this.residueTransfers.some(t=>!t.allocations))throw new Error('Transfer residu lama perlu rekonsiliasi sumber');
+    const transferred=this.residueTransfers.flatMap(t=>t.allocations||[]);
+    const used=(id:string)=>transferred.filter(a=>a.sourceId===id).reduce((s,a)=>s+grams(a.weightKg),0);
+    const raw=Array.from(this.weighings.values()).filter(w=>w.wasteType==='RESIDUE').sort((a,b)=>a.weighedAt.localeCompare(b.weighedAt)||a.id.localeCompare(b.id)).map(w=>({id:'weighing:'+w.id,capacityKg:w.netKg,usedKg:(used('weighing:'+w.id)+Array.from(this.batches.values()).filter(b=>b.sourceWeighingId===w.id).reduce((s,b)=>s+grams(b.inputKg),0))/1000}));
+    const processed=Array.from(this.batches.values()).filter(b=>b.status==='HARVESTED').sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.id.localeCompare(b.id)).map(b=>({id:'batch:'+b.id,capacityKg:(grams(b.residueKg)+(b.method==='RESIDUE_BALING'?grams(b.outputKg):0))/1000,usedKg:used('batch:'+b.id)/1000}));
+    return [...raw,...processed];
+  }
+
+  public getResidueStock(){
+    const sources=this.residueSources().map(s=>({...s,availableKg:(grams(s.capacityKg)-grams(s.usedKg))/1000}));
+    return {sources,availableKg:sources.reduce((s,x)=>s+grams(x.availableKg),0)/1000};
+  }
+
   public transferResidueToTpa(
     params: { weightKg: number; vehiclePlate: string; destinationTpa?: string; notes?: string },
     operatorName = 'Operator TPS'
   ): ResidueTransfer {
     if (!Number.isFinite(params.weightKg)||params.weightKg <= 0) throw new Error('Berat transfer residu harus lebih dari 0 kg');
-    if(!this.seedDemo){const raw=Array.from(this.weighings.values()).filter(w=>w.wasteType==='RESIDUE').reduce((s,w)=>s+w.netKg,0);const allocated=Array.from(this.batches.values()).filter(b=>b.method==='RESIDUE_BALING').reduce((s,b)=>s+b.inputKg,0);const harvested=Array.from(this.batches.values()).filter(b=>b.status==='HARVESTED').reduce((s,b)=>s+b.residueKg+(b.method==='RESIDUE_BALING'?b.outputKg:0),0);const sent=this.residueTransfers.reduce((s,t)=>s+t.weightKg,0);if(params.weightKg>raw-allocated+harvested-sent+1e-8)throw new Error('Stok residu tidak cukup');}
+    const allocations=this.seedDemo?undefined:allocateStock(this.residueSources(),params.weightKg);
     const transfer: ResidueTransfer = {
+      allocations,
       id: `res_${randomUUID()}`,
       weightKg: params.weightKg,
       vehiclePlate: params.vehiclePlate,

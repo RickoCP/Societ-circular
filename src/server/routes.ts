@@ -320,7 +320,8 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { householdId, materialId, grossWeightKg, deductionKg, notes } = req.body;
-      const idempotencyKey = req.get('Idempotency-Key');
+      const key = req.get('Idempotency-Key');
+      const idempotencyKey=key?req.user!.id+':'+key:undefined;
       const tx = req.repository!.recordWasteBankDeposit(
         { householdId, materialId, grossWeightKg, deductionKg, notes, idempotencyKey },
         req.user?.name
@@ -533,6 +534,7 @@ apiRouter.delete(
   }
 );
 
+apiRouter.get('/tps/residue-stock', (req:AuthenticatedRequest,res:Response)=>{try{res.json(req.repository!.getResidueStock());}catch{res.status(409).json({error:'Stok residu lama perlu rekonsiliasi'});}});
 apiRouter.get('/tps/residue-transfer', (req: AuthenticatedRequest, res: Response) => {
   res.json({ transfers: req.repository!.getResidueTransfers() });
 });

@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/runTests.ts && tsx tests/pickup-projection.ts",
+    "test": "tsx tests/runTests.ts && tsx tests/pickup-projection.ts && tsx tests/stock-allocation.ts",
     "test:p0": "tsx tests/p0-api.ts"
   },
   "dependencies": {

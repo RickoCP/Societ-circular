@@ -270,6 +270,7 @@ export interface Offtaker {
 }
 
 export interface MaterialSale {
+  allocations?: {sourceId:string;weightKg:number;costRp?:number}[];
   id: string;
   offtakerId: string;
   offtakerName: string;
@@ -388,6 +389,7 @@ export interface SubscriptionInvoice {
 }
 
 export interface ResidueTransfer {
+  allocations?: {sourceId:string;weightKg:number;costRp?:number}[];
   id: string;
   weightKg: number;
   vehiclePlate: string;
