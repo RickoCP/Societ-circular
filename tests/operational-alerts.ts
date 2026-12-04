@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {buildAlerts} from '../src/domain/operationalAlerts.ts';
+const now=Date.parse('2026-12-04T00:00:00Z');
+const data={Penjemputan:[{id:'p1',status:'REPORTED',headName:'A',slaDeadline:'2026-12-03T00:00:00Z'},{id:'p2',status:'COLLECTED',slaDeadline:'2026-12-03T00:00:00Z'},{id:'p3',status:'REPORTED',scheduledDate:'2026-12-04'}],Iuran:[{id:'i1',status:'UNPAID',period:'2026-12',amountRp:25000}],Maintenance:[{id:'m1',status:'PLANNED',scheduledDate:'2026-12-05'}]};
+const result=buildAlerts(data,now);
+assert.deepEqual(result.map(x=>x.id),['Penjemputan:p1','Iuran:i1','Penjemputan:p3']);
+assert.equal(result[0].severity,'urgent');
+assert.equal(buildAlerts({},now).length,0);
+assert.equal(buildAlerts({Penjemputan:[{id:'b3',status:'REPORTED',wasteType:'B3_SPECIAL'}]},now)[0].title,'Perlu penanganan khusus');
+console.log('Operational alert assertions passed');

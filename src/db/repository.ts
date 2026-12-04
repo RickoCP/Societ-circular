@@ -994,6 +994,12 @@ export class Tps3rDatabaseRepository {
       if (!account || !material || account.bankBalance < tx.amountRp || material.stockKg < tx.netWeightKg ||
           bins.some(b => b.currentStockKg < tx.netWeightKg)) throw new Error('Void ditolak: saldo atau stok tidak mencukupi');
     }
+    if(!this.seedDemo&&tx.type==='WITHDRAWAL'){
+      const cash=Array.from(this.cashflow.values()).filter(c=>c.category==='BANK_WITHDRAWAL'&&c.referenceNo===tx.id&&c.type==='EXPENSE');
+      if(cash.length!==1||cash[0].amountRp!==Math.abs(tx.amountRp))throw new Error('Penarikan lama perlu rekonsiliasi kas sebelum koreksi');
+      if(!this.households.has(tx.householdId)||!Number.isSafeInteger(this.households.get(tx.householdId)!.bankBalance+Math.abs(tx.amountRp)))throw new Error('Saldo hasil koreksi tidak valid');
+      this.addCashflowEntry({type:'INCOME',category:'BANK_WITHDRAWAL_REVERSAL',title:'Koreksi penarikan '+tx.householdCode,amountRp:Math.abs(tx.amountRp),date:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),referenceNo:tx.id},actorName,actorRole);
+    }
     tx.voided = true;
     tx.voidedAt = new Date().toISOString();
     tx.voidedBy = actorName;
@@ -1053,6 +1059,7 @@ export class Tps3rDatabaseRepository {
       operatorName,
     };
     this.bankTransactions.unshift(tx);
+    if(!this.seedDemo)this.addCashflowEntry({type:'EXPENSE',category:'BANK_WITHDRAWAL',title:'Penarikan tabungan '+hh.code,amountRp,date:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),referenceNo:tx.id},operatorName,'TREASURER');
 
     this.recordAudit(
       operatorName,
@@ -1227,11 +1234,12 @@ export class Tps3rDatabaseRepository {
   ): WeighingRecord {
     const existing = this.weighings.get(id);
     if (!existing) throw new Error('Data timbangan tidak ditemukan');
-    if(!this.seedDemo&&(existing.routeId||Array.from(this.batches.values()).some(b=>b.sourceWeighingId===id)||this.residueTransfers.some(t=>t.allocations?.some(a=>a.sourceId==='weighing:'+id))))throw new Error('Penimbangan terhubung tidak dapat diubah tanpa prosedur koreksi');
+    if(!this.seedDemo&&(existing.routeId||Array.from(this.batches.values()).some(b=>b.sourceWeighingId===id)||this.residueTransfers.some(t=>t.allocations?.some(a=>a.sourceId==='weighing:'+id)||!t.allocations)))throw new Error('Penimbangan terhubung tidak dapat diubah tanpa prosedur koreksi');
     const grossKg = patch.grossKg ?? existing.grossKg;
     const tareKg = patch.tareKg ?? existing.tareKg;
     if (!Number.isFinite(grossKg) || !Number.isFinite(tareKg) || tareKg < 0 || grossKg < tareKg) throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
     const netKg = this.seedDemo?computeNetWeight(grossKg,tareKg):(grams(grossKg)-grams(tareKg))/1000;
+    if(!this.seedDemo&&(netKg<=0||patch.wasteType==='B3_SPECIAL'))throw new Error('Netto wajib positif dan jenis sampah harus sesuai layanan reguler');
     const updated: WeighingRecord = { ...existing, ...patch, grossKg, tareKg, netKg };
     this.weighings.set(id, updated);
     this.recordAudit(operatorName, 'TPS_OPERATOR', 'UPDATE_WEIGHING', 'WeighingRecord', `Mengedit timbangan ${updated.vehiclePlate} (Netto: ${netKg}kg)`);
@@ -1620,8 +1628,16 @@ export class Tps3rDatabaseRepository {
     const expectedSale=(x:MaterialSale)=>x.paymentStatus==='UNPAID'?0:x.totalSaleRp;
     const sales=this.materialSales.filter(x=>referenceAmount(x.id,'RECYCLABLE_SALE')!==expectedSale(x)).map(x=>({saleId:x.id,difference:expectedSale(x)-referenceAmount(x.id,'RECYCLABLE_SALE')}));
     const outstandingReceivables=this.materialSales.filter(x=>x.paymentStatus==='UNPAID').reduce((s,x)=>s+x.totalSaleRp,0);
-    const orphanedCash=cash.filter(c=>c.category==='SUBSCRIPTION_IURAN'&&!Array.from(this.subscriptionInvoices.values()).some(i=>i.status==='PAID'&&i.invoiceNo===c.referenceNo)||c.category==='RECYCLABLE_SALE'&&!this.materialSales.some(s=>s.id===c.referenceNo)).map(c=>c.id);
-    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length),households:h,materials:m,invoices,sales,orphanedCash,outstandingReceivables,scope:'all recorded transactions; opening balances require separate review'};
+    const withdrawals=this.bankTransactions.filter(t=>t.type==='WITHDRAWAL').flatMap(t=>{
+      const expense=cash.filter(c=>c.referenceNo===t.id&&c.category==='BANK_WITHDRAWAL'&&c.type==='EXPENSE').reduce((s,c)=>s+c.amountRp,0);
+      const reversal=referenceAmount(t.id,'BANK_WITHDRAWAL_REVERSAL');
+      const expected=Math.abs(t.amountRp);
+      return expense!==expected||reversal!==(t.voided?expected:0)?[{transactionId:t.id,expenseDifference:expected-expense,reversalDifference:(t.voided?expected:0)-reversal}]:[];
+    });
+    const bankLiabilities=Array.from(this.households.values()).reduce((s,h)=>s+h.bankBalance,0);
+    const cashBalance=cash.reduce((s,c)=>s+(c.type==='INCOME'?c.amountRp:-c.amountRp),0);
+    const orphanedCash=cash.filter(c=>['BANK_WITHDRAWAL','BANK_WITHDRAWAL_REVERSAL'].includes(c.category)&&!this.bankTransactions.some(t=>t.type==='WITHDRAWAL'&&t.id===c.referenceNo)||c.category==='SUBSCRIPTION_IURAN'&&!Array.from(this.subscriptionInvoices.values()).some(i=>i.status==='PAID'&&i.invoiceNo===c.referenceNo)||c.category==='RECYCLABLE_SALE'&&!this.materialSales.some(s=>s.id===c.referenceNo)).map(c=>c.id);
+    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length||(!this.seedDemo&&withdrawals.length)),households:h,materials:m,invoices,sales,orphanedCash,withdrawals,bankLiabilities,cashBalance,outstandingReceivables,scope:'all recorded transactions; opening balances require separate review'};
   }
 
   public getDiversionMetrics() {

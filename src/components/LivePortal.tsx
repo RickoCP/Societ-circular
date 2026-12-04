@@ -28,7 +28,7 @@ export function LivePortal(){
  const sessionRef=useRef('');
  const syncLock=useRef(false);
  const owner=user?user.tenantId+'|'+user.id:'';
- const [requestKey,setRequestKey]=useState<{signature:string;key:string}|null>(null);
+ const [requestKey,setRequestKey]=useState<{signature:string;key:string;path:string;method:string;body:unknown}|null>(null);
  const request=async(path:string,method='GET',body?:unknown,key?:string)=>{
    const r=await fetch('/api'+path,{method,cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
    const value=await r.json();
@@ -120,7 +120,7 @@ export function LivePortal(){
    const signature=account?'':method+path+JSON.stringify(body);
    if(!account&&requestKey&&requestKey.signature!==signature){setBusy(false);setMessage('Masih ada transaksi dengan hasil belum pasti. Ulangi input sebelumnya sebelum memulai transaksi lain.');return false;}
    const key=requestKey?.signature===signature?requestKey.key:crypto.randomUUID();
-   if(!account)setRequestKey({signature,key});
+   if(!account)setRequestKey({signature,key,path,method,body});
    try{await request(path,method,method==='DELETE'?undefined:body,account?undefined:key);if(sessionRef.current!==token)return false;setRequestKey(null);setMessage('Data tersimpan di server.');await refresh();return true;}
    catch(e){if(sessionRef.current===token){if(e instanceof HttpError&&[400,403,404,409,422].includes(e.status))setRequestKey(null);setMessage((e as Error).message+(account?'':' — jika mengulang, gunakan input yang sama.'));}return false;}
    finally{setBusy(false);}
@@ -129,6 +129,7 @@ export function LivePortal(){
    if(offline&&method==='POST'&&offlineConsent)return submitPickup(body,path);
    return mutate(path,body,method);
  }
+ async function retryUnknown(){if(!requestKey||busy||syncLock.current||!online)return;await mutate(requestKey.path,requestKey.body,requestKey.method);}
  const displayData=user?.role==='COLLECTOR'?{...data,Penjemputan:projectPickups(data.Penjemputan||[],pending)}:data;
  const clearSession=()=>{sessionRef.current='';refreshVersion.current++;setToken('');setUser(null);setData({});setMetrics(null);setReconciliation(null);setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');setLastRefresh('');setRefreshErrors([]);setTab('overview');};
  const inputClass='border rounded-lg p-3 w-full bg-white text-slate-900';
@@ -136,6 +137,7 @@ export function LivePortal(){
  return <main className="min-h-screen bg-slate-100 text-slate-900 p-4 md:p-8"><div className="max-w-4xl mx-auto space-y-4">
  <header><h1 className="text-2xl font-bold">SocieT Circular</h1><p className="text-sm">Portal operasional • data server</p>{!online&&<p role="status" className="text-amber-800">Offline — hanya laporan pickup dengan izin antrean lokal yang dapat disimpan.</p>}</header>
  {message&&<p role="status" className="bg-white rounded-lg border p-3">{message}</p>}
+ {user&&requestKey&&!busy&&<section className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2"><p className="text-sm">Hasil transaksi sebelumnya belum pasti. Kirim ulang dengan kunci transaksi yang sama sebelum tindakan lain.</p><button disabled={!online||syncing} className="border rounded-lg p-3" onClick={()=>void retryUnknown()}>Konfirmasi ulang transaksi</button></section>}
  {!user?<form onSubmit={signIn} className="bg-white p-5 rounded-xl space-y-3 max-w-md">
  <h2 className="font-bold">Masuk</h2><label className="block">Email<input className={inputClass} type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username"/></label>
  <label className="block">Kata sandi<input className={inputClass} type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label>

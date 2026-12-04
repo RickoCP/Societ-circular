@@ -58,3 +58,6 @@ Added route scheduling/rescheduling, urgency-first nearest-neighbour ordering wi
 
 ## Pickup evidence
 Added an opt-in online GPS/photo evidence form and scoped API. JPEG is downsampled in browser, limited to 30 KB binary and stored as a separate tenant entity; list is fetched only on demand. GPS is client-reported and is not independent proof of presence. Records are append-only through API (maximum three per pickup), with server receipt timestamp and actor, and role/ownership checks. Consent, retention and production security review remain required; photos are deliberately excluded from offline outbox and workspace export. No full runtime test claimed.
+
+## Financial cash movements and in-app alerts
+Operational bank withdrawals now create an expense reference and authorized void creates a compensating income entry rather than deleting history. Reconciliation includes withdrawal discrepancies, total bank liabilities, cash balance and receivables; legacy missing cash entries require review. Added generic in-memory retry for ambiguous server response and stable evidence timestamp. Workspace attention center derives SLA, failed pickup, B3, invoice, maintenance, priority complaint, reward and price approval notices only from authorized data; no push delivery or background scheduler. API scenarios and pure alert tests added. No claim of full CI execution.

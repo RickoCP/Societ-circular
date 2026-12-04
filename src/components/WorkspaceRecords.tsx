@@ -1,5 +1,6 @@
 import {useMemo,useState} from 'react';
 import {rowsToCsv} from '../domain/csv';
+import {buildAlerts} from '../domain/operationalAlerts';
 type Row=Record<string,unknown>;
 type Data=Record<string,Row[]>;
 const format=(value:unknown,key='')=>typeof value==='number'&&/Rp$|bankBalance|purchasePricePerKg|sellingPricePerKg/i.test(key)?'Rp '+value.toLocaleString('id-ID'):typeof value==='number'?value.toLocaleString('id-ID'):typeof value==='boolean'?(value?'Ya':'Tidak'):String(value??'—');
@@ -19,7 +20,8 @@ export function WorkspaceSummary({data,metrics,role,onActions,onRecords}:{data:D
   if(data.Penjualan)cards.push({label:'Piutang pengepul',value:format(data.Penjualan.filter(x=>x.paymentStatus==='UNPAID').reduce((s,x)=>s+Number(x.totalSaleRp||0),0),'amountRp')});
   if(metrics)cards.push({label:'Berat masuk tercatat (kg)',value:format(metrics.totalReceivedKg)});
  }
- return <section className="space-y-3"><div className="grid grid-cols-2 md:grid-cols-3 gap-3">{cards.map(c=><div className="bg-white rounded-xl border border-slate-200 p-3 min-w-0" key={c.label}><p className="text-xs text-slate-600">{c.label}</p><p className="text-xl font-bold text-emerald-800 break-words">{c.value}</p></div>)}</div><div className="grid grid-cols-2 gap-3"><button onClick={onActions} className="bg-emerald-700 text-white rounded-xl p-3 font-semibold">Buka tindakan</button><button onClick={onRecords} className="bg-white border rounded-xl p-3 font-semibold">Lihat data</button></div></section>;
+ const alerts=buildAlerts(data);
+ return <section className="space-y-3"><div className="grid grid-cols-2 md:grid-cols-3 gap-3">{cards.map(c=><div className="bg-white rounded-xl border border-slate-200 p-3 min-w-0" key={c.label}><p className="text-xs text-slate-600">{c.label}</p><p className="text-xl font-bold text-emerald-800 break-words">{c.value}</p></div>)}</div><div className="grid grid-cols-2 gap-3"><button onClick={onActions} className="bg-emerald-700 text-white rounded-xl p-3 font-semibold">Buka tindakan</button><button onClick={onRecords} className="bg-white border rounded-xl p-3 font-semibold">Lihat data</button></div><details className="bg-white border rounded-xl p-4" open={alerts.some(a=>a.severity==='urgent')||undefined}><summary className="font-semibold cursor-pointer">Pusat perhatian ({alerts.length})</summary><p className="text-xs text-slate-600 mt-2">Dihitung dari data server terakhir; bukan notifikasi push.</p>{alerts.length===0?<p className="text-sm mt-2">Tidak ada perhatian dari data yang dimuat.</p>:<div className="max-h-72 overflow-y-auto space-y-2 mt-3">{alerts.map(a=><article key={a.id} className="border rounded-lg p-3 text-sm"><p className={a.severity==='urgent'?'text-red-800 font-semibold':'font-semibold'}>{a.title}</p><p className="break-words">{a.description}</p><p className="text-xs text-slate-600">{a.module}</p></article>)}</div>}</details></section>;
 }
 export function WorkspaceRecords({data,role}:{data:Data;role:string}){
  const keys=Object.keys(data),[section,setSection]=useState(''),[query,setQuery]=useState(''),[status,setStatus]=useState('ALL'),[page,setPage]=useState(1);

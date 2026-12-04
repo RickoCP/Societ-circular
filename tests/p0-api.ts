@@ -71,6 +71,11 @@ async function main(){
    assert.equal((await call('/pickups','POST',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken,randomUUID())).status,400);
    await post('/pickups/'+pick.id+'/transition',{status:'ON_ROUTE'},a,200);
    await post('/pickups/'+pick.id+'/transition',{status:'ARRIVED'},a,200);
+   const ev=(await post('/pickups/'+pick.id+'/evidence',{capturedAt:new Date().toISOString(),latitude:-6.1,longitude:107.1,accuracyMeters:20,notes:'Synthetic GPS'})).evidence;
+   assert.equal(ev.pickupId,pick.id);
+   assert.equal((await call('/pickups/'+pick.id+'/evidence','GET',undefined,citizenToken)).body.evidence.length,1);
+   assert.equal((await call('/pickups/'+pick.id+'/evidence','GET',undefined,b)).status,404);
+   assert.equal((await call('/pickups/'+pick.id+'/evidence','POST',{capturedAt:new Date().toISOString(),latitude:999,longitude:107.1,accuracyMeters:20,notes:'invalid'},a,randomUUID())).status,400);
    await post('/pickups/'+pick.id+'/verify',{rating:'EXCELLENT'},a,200);
    const routeAfter=(await call('/routes','GET',undefined,a)).body.routes.find((x:any)=>x.id===route.id);
    assert.equal(routeAfter.status,'IN_PROGRESS');assert.equal(routeAfter.completedStops,1);
@@ -112,6 +117,12 @@ async function main(){
    assert.equal((await call('/offtakers/sales/'+sale.id+'/settle','POST',{reference:'DUPLICATE'},a,randomUUID())).status,409);
    assert.equal((await call('/waste-bank/transactions/'+deposit.id+'/void','POST',{},a,randomUUID())).status,400);
    await post('/waste-bank/withdraw',{householdId:hh,amountRp:2000},a,200);
+   const withdrawal=(await call('/waste-bank/transactions','GET',undefined,a)).body.transactions.find((x:any)=>x.type==='WITHDRAWAL');
+   const cashAfterWithdrawal=(await call('/finance/cashflow','GET',undefined,a)).body.cashflow;
+   assert.equal(cashAfterWithdrawal.filter((x:any)=>x.referenceNo===withdrawal.id&&x.category==='BANK_WITHDRAWAL')[0].amountRp,2000);
+   await post('/waste-bank/transactions/'+withdrawal.id+'/void',{},a,200);
+   const cashAfterVoid=(await call('/finance/cashflow','GET',undefined,a)).body.cashflow;
+   assert.equal(cashAfterVoid.filter((x:any)=>x.referenceNo===withdrawal.id&&x.category==='BANK_WITHDRAWAL_REVERSAL')[0].amountRp,2000);
    const ledger=await call('/finance/reconciliation','GET',undefined,a);
    assert.equal(ledger.status,200);assert.equal(ledger.body.reconciliation.balanced,true,JSON.stringify(ledger.body));
    assert.equal((await call('/accounts/'+account.id,'PATCH',{active:false},a)).status,200);

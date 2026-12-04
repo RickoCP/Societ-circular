@@ -15,14 +15,16 @@ async function compressJpeg(file:File):Promise<string>{
  }finally{bitmap.close();}
 }
 export function PickupEvidencePanel({pickups,role,online,busy,submit,load}:{pickups:Row[];role:string;online:boolean;busy:boolean;submit:(path:string,body:unknown)=>Promise<boolean>;load:(path:string)=>Promise<{evidence:Evidence[]}>}){
+ const [capturedAt,setCapturedAt]=useState('');
  const [id,setId]=useState(''),[gps,setGps]=useState<Gps|null>(null),[photo,setPhoto]=useState(''),[notes,setNotes]=useState(''),[message,setMessage]=useState(''),[consent,setConsent]=useState(false),[loading,setLoading]=useState(false),[items,setItems]=useState<Evidence[]>([]);
  const writable=['COLLECTOR','TPS_MANAGER','FIELD_COORDINATOR','SUPER_ADMIN'].includes(role);
  const rows=pickups.filter(p=>['ARRIVED','COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','FAILED_PICKUP'].includes(String(p.status)));
  if(!rows.length)return null;
- const reset=()=>{setGps(null);setPhoto('');setNotes('');setConsent(false);setItems([]);setMessage('');};
+ const reset=()=>{setCapturedAt('');setGps(null);setPhoto('');setNotes('');setConsent(false);setItems([]);setMessage('');};
  const locate=()=>{if(!navigator.geolocation){setMessage('GPS tidak tersedia');return;}setLoading(true);navigator.geolocation.getCurrentPosition(pos=>{setGps({latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracyMeters:pos.coords.accuracy});setLoading(false);setMessage('Koordinat perangkat dicatat. Ini bukan verifikasi lokasi independen.');},()=>{setMessage('Izin lokasi ditolak atau GPS tidak tersedia.');setLoading(false);},{enableHighAccuracy:true,timeout:10000,maximumAge:0});};
  async function send(e:FormEvent){e.preventDefault();if(!id||!consent||(!gps&&!photo))return;
- const ok=await submit('/pickups/'+encodeURIComponent(id)+'/evidence',{capturedAt:new Date().toISOString(),notes,...gps,...(photo?{photoJpeg:photo}:{})});
+ const stamp=capturedAt||new Date().toISOString();setCapturedAt(stamp);
+ const ok=await submit('/pickups/'+encodeURIComponent(id)+'/evidence',{capturedAt:stamp,notes,...gps,...(photo?{photoJpeg:photo}:{})});
  if(ok){reset();setMessage('Bukti telah dikonfirmasi server');}
  }
  return <section className="bg-white rounded-xl border p-4 space-y-3"><h2 className="font-bold">Bukti lapangan</h2><label className="block text-sm">Pilih pickup<select className="w-full border p-3 rounded-lg" value={id} disabled={loading||busy} onChange={e=>{setId(e.target.value);reset();}}><option value="">Pilih</option>{rows.map(p=><option key={String(p.id)} value={String(p.id)}>{String(p.headName||p.householdCode)} · {String(p.status)}</option>)}</select></label>

@@ -352,6 +352,8 @@ export interface CashflowEntry {
   id: string;
   type: 'INCOME' | 'EXPENSE';
   category:
+    | 'BANK_WITHDRAWAL'
+    | 'BANK_WITHDRAWAL_REVERSAL'
     | 'SUBSCRIPTION_IURAN'
     | 'RECYCLABLE_SALE'
     | 'COMPOST_SALE'
