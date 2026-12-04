@@ -22,6 +22,7 @@ import { AuditLogView } from './components/AuditLogView';
 import { DocumentationView } from './components/DocumentationView';
 import { isRoleAllowedMenu, getDefaultTabForRole } from './utils/rolePermissions';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import { LivePortal } from './components/LivePortal';
 import { WifiOff } from 'lucide-react';
 
 function MainLayout() {
@@ -46,10 +47,11 @@ function MainLayout() {
       {!isOnline && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg">
           <WifiOff className="w-4 h-4 animate-bounce" />
-          <span>Mode Offline PWA Aktif: Data lokal tersimpan & akan disinkronkan saat terhubung kembali.</span>
+          <span>Mode demo offline: perubahan tersimpan hanya pada browser ini, tidak disinkronkan.</span>
         </div>
       )}
 
+      <div className="fixed top-0 right-0 z-50 bg-amber-100 text-amber-900 px-3 py-1 text-xs font-bold rounded-bl">DEMO • Data simulasi</div>
       {/* Desktop & Tablet Sidebar */}
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 
@@ -124,9 +126,18 @@ function MainLayout() {
 }
 
 export default function App() {
-  return (
-    <AppProvider>
-      <MainLayout />
-    </AppProvider>
-  );
+  const [mode,setMode]=useState<'loading'|'demo'|'live'|'error'>('loading');
+  useEffect(()=>{
+    const abort=new AbortController();
+    fetch('/api/config',{cache:'no-store',signal:abort.signal}).then(async r=>{
+      if(!r.ok)throw new Error('config');
+      const data=await r.json();
+      if(typeof data.demoMode!=='boolean')throw new Error('config');
+      setMode(data.demoMode?'demo':'live');
+    }).catch(()=>{if(!abort.signal.aborted)setMode('error');});
+    return ()=>abort.abort();
+  },[]);
+  if(mode==='demo')return <AppProvider><MainLayout /></AppProvider>;
+  if(mode==='live')return <LivePortal />;
+  return <main className="min-h-screen bg-slate-100 text-slate-800 grid place-items-center p-6"><div role="status">{mode==='loading'?'Memuat konfigurasi SocieT Circular…':'Server tidak tersedia. Muat ulang saat tersambung.'}</div></main>;
 }

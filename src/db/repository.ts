@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -100,8 +101,34 @@ export class Tps3rDatabaseRepository {
   private pointTransactions: GreenPointTransaction[] = [];
   private processedIdempotencyKeys: Set<string> = new Set();
 
-  constructor() {
-    this.seed();
+  constructor(seedDemo = true) {
+    if (seedDemo) this.seed();
+  }
+
+  // Transitional persistence adapter: each tenant owns an independently locked snapshot.
+  // Only explicitly declared collections are serialized; no user-provided property names.
+  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices'] as const;
+  private static readonly arrayKeys = ['materialSales','residueTransfers','auditLogs','bankTransactions','pointTransactions'] as const;
+  public exportState(): Record<string, unknown> {
+    const state: Record<string, unknown> = {};
+    for (const key of Tps3rDatabaseRepository.mapKeys) state[key] = Array.from((this[key] as Map<string, unknown>).entries());
+    for (const key of Tps3rDatabaseRepository.arrayKeys) state[key] = this[key];
+    state.processedIdempotencyKeys = Array.from(this.processedIdempotencyKeys);
+    return structuredClone(state);
+  }
+  public static fromState(state: Record<string, any>): Tps3rDatabaseRepository {
+    const repo = new Tps3rDatabaseRepository(false);
+    for (const key of this.mapKeys) {
+      if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
+      (repo as any)[key] = new Map(state[key]);
+    }
+    for (const key of this.arrayKeys) {
+      if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
+      (repo as any)[key] = state[key];
+    }
+    if (!Array.isArray(state.processedIdempotencyKeys)) throw new Error('Invalid idempotency snapshot');
+    repo.processedIdempotencyKeys = new Set(state.processedIdempotencyKeys);
+    return repo;
   }
 
   private seed() {
@@ -148,7 +175,7 @@ export class Tps3rDatabaseRepository {
 
   public recordAudit(actorName: string, actorRole: UserRole, action: string, targetEntity: string, details: string) {
     const log: AuditLog = {
-      id: `aud_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      id: `aud_${randomUUID()}`,
       actorName,
       actorRole,
       action,
@@ -195,7 +222,7 @@ export class Tps3rDatabaseRepository {
     const rwFmt = params.rw.startsWith('RW') ? params.rw : `RW ${params.rw.padStart(2, '0')}`;
     const type = params.type || 'HOUSEHOLD';
     const plan = params.subscriptionPlan || (type === 'BUSINESS' ? 'BUSINESS_SMALL' : 'RESIDENTIAL');
-    const id = `${type === 'BUSINESS' ? 'biz' : 'hh'}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const id = `${type === 'BUSINESS' ? 'biz' : 'hh'}_${randomUUID()}`;
     const prefix = type === 'BUSINESS' ? 'BM' : 'BS';
     const code = `${prefix}-${rtFmt.replace(/\s+/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -259,7 +286,7 @@ export class Tps3rDatabaseRepository {
           inv.headName = updated.headName;
           inv.rt = updated.rt;
           inv.rw = updated.rw;
-          if (patch.subscriptionPlan) {
+          if (patch.subscriptionPlan && inv.status !== 'PAID') {
             inv.plan = patch.subscriptionPlan;
             inv.amountRp = getSubscriptionFee(patch.subscriptionPlan);
           }
@@ -302,7 +329,7 @@ export class Tps3rDatabaseRepository {
     if (!hh) throw new Error('Household tidak ditemukan');
     if (params.bagCount <= 0) throw new Error('Jumlah kantong minimal 1');
 
-    const newReqId = `req_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const newReqId = `req_${randomUUID()}`;
     const nowIso = new Date().toISOString();
     const scheduled = nowIso.split('T')[0];
     const slaDeadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
@@ -370,7 +397,8 @@ export class Tps3rDatabaseRepository {
     if (existing.status !== 'REPORTED' && existing.status !== 'SCHEDULED') {
       throw new Error('Hanya permintaan berstatus REPORTED atau SCHEDULED yang dapat dibatalkan');
     }
-    this.pickupRequests.delete(requestId);
+    existing.status = 'CANCELLED';
+    existing.slaStatus = 'NO_REQUEST';
     const hh = this.households.get(existing.householdId);
     if (hh && hh.currentPickupRequestId === requestId) {
       hh.currentPickupRequestId = undefined;
@@ -388,7 +416,7 @@ export class Tps3rDatabaseRepository {
   ): { request: PickupRequest; greenPointsEarned: number; newBalance: number } {
     const req = this.pickupRequests.get(requestId);
     if (!req) throw new Error('Request tidak ditemukan');
-    if (req.status === 'COLLECTED') throw new Error('Request sudah diselesaikan sebelumnya (Idempotent)');
+    if (['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED'].includes(req.status)) throw new Error('Request sudah diselesaikan sebelumnya (Idempotent)');
 
     const hh = this.households.get(req.householdId);
     const nowIso = new Date().toISOString();
@@ -408,7 +436,7 @@ export class Tps3rDatabaseRepository {
           hh.wasteScore >= 95 ? 'CHAMPION' : hh.wasteScore >= 85 ? 'GOLD' : hh.wasteScore >= 70 ? 'SILVER' : 'BRONZE';
 
         const pointTx: GreenPointTransaction = {
-          id: `gpt_${Date.now()}`,
+          id: `gpt_${randomUUID()}`,
           householdId: hh.id,
           householdCode: hh.code,
           householdName: hh.headName,
@@ -443,6 +471,7 @@ export class Tps3rDatabaseRepository {
     const req = this.pickupRequests.get(requestId);
     if (!req) throw new Error('Request tidak ditemukan');
 
+    if (['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED','FAILED_PICKUP'].includes(req.status)) throw new Error('Status pickup tidak dapat digagalkan');
     req.status = 'FAILED_PICKUP';
     req.slaStatus = 'FAILED';
     req.failedReason = reason;
@@ -452,7 +481,7 @@ export class Tps3rDatabaseRepository {
       1000 + Math.random() * 9000
     )}`;
     const newTicket: ComplaintTicket = {
-      id: `comp_${Date.now()}`,
+      id: `comp_${randomUUID()}`,
       ticketNo,
       householdId: req.householdId,
       householdName: req.headName,
@@ -488,7 +517,7 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'FIELD_COORDINATOR'
   ): Vehicle {
     const vehicle: Vehicle = {
-      id: `veh_${Date.now()}`,
+      id: `veh_${randomUUID()}`,
       tpsId: 'tps_001',
       plateNumber: params.plateNumber,
       name: params.name,
@@ -540,7 +569,7 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'FIELD_COORDINATOR'
   ): Collector {
     const collector: Collector = {
-      id: `col_${Date.now()}`,
+      id: `col_${randomUUID()}`,
       name: params.name,
       phone: params.phone,
       tpsId: 'tps_001',
@@ -588,7 +617,7 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'WASTE_BANK_OPERATOR'
   ): WasteMaterial {
     const mat: WasteMaterial = {
-      id: `mat_${Date.now()}`,
+      id: `mat_${randomUUID()}`,
       code: params.code,
       name: params.name,
       category: params.category,
@@ -641,7 +670,7 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'TPS_MANAGER'
   ): Offtaker {
     const off: Offtaker = {
-      id: `off_${Date.now()}`,
+      id: `off_${randomUUID()}`,
       ...params,
     };
     this.offtakers.set(off.id, off);
@@ -698,7 +727,7 @@ export class Tps3rDatabaseRepository {
     const hh = this.households.get(params.householdId);
     const mat = this.materials.get(params.materialId);
     if (!hh || !mat) throw new Error('Data Warga atau Material tidak ditemukan');
-    if (params.grossWeightKg < 0 || params.deductionKg < 0) throw new Error('Berat tidak boleh bernilai negatif');
+    if (!Number.isFinite(params.grossWeightKg) || !Number.isFinite(params.deductionKg) || params.grossWeightKg <= params.deductionKg || params.deductionKg < 0) throw new Error('Berat tidak boleh bernilai negatif');
 
     const netWeightKg = Math.max(0, params.grossWeightKg - params.deductionKg);
     const amountRp = Math.round(netWeightKg * mat.purchasePricePerKg);
@@ -713,7 +742,7 @@ export class Tps3rDatabaseRepository {
     }
 
     const tx: WasteBankTransaction = {
-      id: `wbtx_${Date.now()}`,
+      id: `wbtx_${randomUUID()}`,
       householdId: hh.id,
       householdCode: hh.code,
       householdName: hh.headName,
@@ -751,6 +780,13 @@ export class Tps3rDatabaseRepository {
     if (!tx) throw new Error('Transaksi Bank Sampah tidak ditemukan');
     if (tx.voided) throw new Error('Transaksi sudah di-void sebelumnya');
 
+    if (tx.type === 'DEPOSIT') {
+      const account = this.households.get(tx.householdId);
+      const material = this.materials.get(tx.materialId);
+      const bins = Array.from(this.inventory.values()).filter(v => v.materialCode === material?.code);
+      if (!account || !material || account.bankBalance < tx.amountRp || material.stockKg < tx.netWeightKg ||
+          bins.some(b => b.currentStockKg < tx.netWeightKg)) throw new Error('Void ditolak: saldo atau stok tidak mencukupi');
+    }
     tx.voided = true;
     tx.voidedAt = new Date().toISOString();
     tx.voidedBy = actorName;
@@ -758,7 +794,7 @@ export class Tps3rDatabaseRepository {
     const hh = this.households.get(tx.householdId);
     if (hh) {
       if (tx.type === 'DEPOSIT') {
-        hh.bankBalance = Math.max(0, hh.bankBalance - tx.amountRp);
+        hh.bankBalance = hh.bankBalance - tx.amountRp;
       } else {
         hh.bankBalance += Math.abs(tx.amountRp);
       }
@@ -767,10 +803,10 @@ export class Tps3rDatabaseRepository {
     if (tx.type === 'DEPOSIT' && tx.netWeightKg > 0) {
       const mat = this.materials.get(tx.materialId);
       if (mat) {
-        mat.stockKg = Math.max(0, mat.stockKg - tx.netWeightKg);
+        mat.stockKg = mat.stockKg - tx.netWeightKg;
         for (const inv of this.inventory.values()) {
           if (inv.materialCode === mat.code) {
-            inv.currentStockKg = Math.max(0, inv.currentStockKg - tx.netWeightKg);
+            inv.currentStockKg = inv.currentStockKg - tx.netWeightKg;
           }
         }
       }
@@ -789,12 +825,12 @@ export class Tps3rDatabaseRepository {
 
   public withdrawBankBalance(householdId: string, amountRp: number, operatorName = 'Bendahara'): boolean {
     const hh = this.households.get(householdId);
-    if (!hh || hh.bankBalance < amountRp || amountRp <= 0) return false;
+    if (!hh || !Number.isSafeInteger(amountRp) || hh.bankBalance < amountRp || amountRp <= 0) return false;
 
     hh.bankBalance -= amountRp;
 
     const tx: WasteBankTransaction = {
-      id: `wbtx_w_${Date.now()}`,
+      id: `wbtx_w_${randomUUID()}`,
       householdId: hh.id,
       householdCode: hh.code,
       householdName: hh.headName,
@@ -836,7 +872,7 @@ export class Tps3rDatabaseRepository {
     const mat = this.materials.get(params.materialId);
     if (!off || !mat) throw new Error('Offtaker atau Material tidak valid');
     if (mat.stockKg < params.weightKg) throw new Error('Stok gudang tidak mencukupi');
-    if (params.weightKg <= 0 || params.salePricePerKg <= 0) throw new Error('Kuantitas atau harga tidak valid');
+    if (!Number.isFinite(params.weightKg) || !Number.isSafeInteger(params.salePricePerKg) || params.weightKg <= 0 || params.salePricePerKg <= 0) throw new Error('Kuantitas atau harga tidak valid');
 
     const { totalSale, totalCogs, margin } = computeOfftakerSaleMargin(
       params.weightKg,
@@ -852,7 +888,7 @@ export class Tps3rDatabaseRepository {
     }
 
     const sale: MaterialSale = {
-      id: `sls_${Date.now()}`,
+      id: `sls_${randomUUID()}`,
       offtakerId: off.id,
       offtakerName: off.companyName,
       materialId: mat.id,
@@ -868,7 +904,7 @@ export class Tps3rDatabaseRepository {
     this.materialSales.unshift(sale);
 
     const cf: CashflowEntry = {
-      id: `cf_${Date.now()}`,
+      id: `cf_${randomUUID()}`,
       type: 'INCOME',
       category: 'RECYCLABLE_SALE',
       title: `Penjualan ${params.weightKg}kg ${mat.name} ke ${off.companyName}`,
@@ -905,13 +941,13 @@ export class Tps3rDatabaseRepository {
     },
     operatorName = 'Operator Timbang TPS'
   ): WeighingRecord {
-    if (params.grossKg < params.tareKg) {
+    if (!Number.isFinite(params.grossKg) || !Number.isFinite(params.tareKg) || params.tareKg < 0 || params.grossKg < params.tareKg) {
       throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
     }
     const netKg = computeNetWeight(params.grossKg, params.tareKg);
 
     const record: WeighingRecord = {
-      id: `wgh_${Date.now()}`,
+      id: `wgh_${randomUUID()}`,
       tpsId: 'tps_001',
       vehiclePlate: params.vehiclePlate,
       collectorName: params.collectorName,
@@ -945,7 +981,7 @@ export class Tps3rDatabaseRepository {
     if (!existing) throw new Error('Data timbangan tidak ditemukan');
     const grossKg = patch.grossKg ?? existing.grossKg;
     const tareKg = patch.tareKg ?? existing.tareKg;
-    if (grossKg < tareKg) throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
+    if (!Number.isFinite(grossKg) || !Number.isFinite(tareKg) || tareKg < 0 || grossKg < tareKg) throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
     const netKg = computeNetWeight(grossKg, tareKg);
     const updated: WeighingRecord = { ...existing, ...patch, grossKg, tareKg, netKg };
     this.weighings.set(id, updated);
@@ -975,7 +1011,7 @@ export class Tps3rDatabaseRepository {
   ): ProcessingBatch {
     const code = `BATCH-${params.method.replace('_', '-')}-${Date.now().toString().slice(-4)}`;
     const newBatch: ProcessingBatch = {
-      id: `batch_${Date.now()}`,
+      id: `batch_${randomUUID()}`,
       code,
       method: params.method,
       inputKg: params.inputKg,
@@ -1007,6 +1043,7 @@ export class Tps3rDatabaseRepository {
   public harvestProcessingBatch(batchId: string, outputKg: number, residueKg: number, operatorName = 'Operator TPS'): ProcessingBatch {
     const existing = this.batches.get(batchId);
     if (!existing) throw new Error('Batch tidak ditemukan');
+    if (existing.status === 'HARVESTED' || !Number.isFinite(outputKg) || !Number.isFinite(residueKg) || outputKg < 0 || residueKg < 0 || outputKg + residueKg > existing.inputKg) throw new Error('Hasil panen atau status batch tidak valid');
     const updated: ProcessingBatch = { ...existing, outputKg, residueKg, status: 'HARVESTED' };
     this.batches.set(batchId, updated);
     this.recordAudit(operatorName, 'TPS_OPERATOR', 'HARVEST_BATCH', 'ProcessingBatch', `Panen batch ${updated.code}: Output ${outputKg}kg, Residu ${residueKg}kg`);
@@ -1031,7 +1068,7 @@ export class Tps3rDatabaseRepository {
   ): ResidueTransfer {
     if (params.weightKg <= 0) throw new Error('Berat transfer residu harus lebih dari 0 kg');
     const transfer: ResidueTransfer = {
-      id: `res_${Date.now()}`,
+      id: `res_${randomUUID()}`,
       weightKg: params.weightKg,
       vehiclePlate: params.vehiclePlate,
       destinationTpa: params.destinationTpa || 'TPA Sarimukti',
@@ -1061,7 +1098,7 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'TREASURER'
   ): CashflowEntry {
     const entry: CashflowEntry = {
-      id: `cf_${Date.now()}`,
+      id: `cf_${randomUUID()}`,
       ...params,
     };
     this.cashflow.set(entry.id, entry);
@@ -1180,9 +1217,10 @@ export class Tps3rDatabaseRepository {
     actorName = 'Warga'
   ): ComplaintTicket {
     const hh = this.households.get(params.householdId);
-    const ticketNo = `WASTE-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!hh) throw new Error('Household tidak ditemukan');
+    const ticketNo = `WASTE-${randomUUID()}`;
     const ticket: ComplaintTicket = {
-      id: `comp_${Date.now()}`,
+      id: `comp_${randomUUID()}`,
       ticketNo,
       householdId: params.householdId,
       householdName: hh?.headName || actorName,

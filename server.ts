@@ -1,3 +1,4 @@
+import 'dotenv/config';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -10,26 +11,35 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { apiRouter } from './src/server/routes.ts';
+import { isDemoMode, validateAuthConfig } from './src/server/authMiddleware.ts';
+import { initPersistence, checkPersistence } from './src/server/persistence.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
+  validateAuthConfig();
+  await initPersistence();
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Referrer-Policy','no-referrer');next();});
   const PORT = Number(process.env.PORT) || 3000;
 
   // JSON Body Parser
-  app.use(express.json());
+  app.use(express.json({limit:'64kb'}));
+  app.get('/api/config', (_req,res)=>{res.set('Cache-Control','no-store').json({demoMode:isDemoMode()});});
 
   // Health check endpoint for Cloud Run and container rollout (Essential for deployment rollout probe)
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', async (req, res) => {
+    try { const database = await checkPersistence();
     res.status(200).json({
+      database,
       status: 'ok',
       system: 'SocieT Circular - TPS 3R Operating System',
       version: '2.4.0',
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
-    });
+    }); } catch {res.status(503).json({status:'unavailable'});}
   });
 
   // System info endpoint
@@ -43,6 +53,7 @@ async function startServer() {
 
   // Mount REST API Router before Vite/static middleware
   app.use('/api', apiRouter);
+  app.use('/api', (err:unknown, _req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(400).json({error:'Permintaan tidak valid'});});
 
   // Mount Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {

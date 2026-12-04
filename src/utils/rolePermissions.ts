@@ -98,7 +98,7 @@ export const ROLE_ALLOWED_MENUS: Record<UserRole, string[]> = {
 
 export function isRoleAllowedMenu(role: UserRole, menuId: string): boolean {
   const allowed = ROLE_ALLOWED_MENUS[role];
-  if (!allowed) return true;
+  if (!allowed) return false;
   return allowed.includes(menuId);
 }
 

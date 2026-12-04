@@ -1,0 +1,10 @@
+# P0 implementation — security and persistence foundation
+- Operational server fails startup unless DATABASE_URL and configured account hashes exist; demo requires SOCIET_DEMO_MODE=true. No X-Role or implicit manager API sessions.
+- Opaque in-memory bearer sessions, scrypt password validation, bounded login attempts, tenant-bound principals, household/collector ownership checks, role-specific GET access and JSON field allowlists.
+- PostgreSQL transactional tenant snapshots with row locks, persisted idempotency responses, rollback and no cross-tenant repository sharing. This is a transitional JSONB adapter, not the normalized schema migration. Empty operational tenants do not receive demo fixtures.
+- Production portal reads authenticated API sections and submits citizen pickup and complaint mutations; legacy UI remains demo only. Other production mutation UI and offline queue are not yet migrated.
+- Financial validation/reversal checks, terminal pickup guards, safe UUIDs, cancellation history, immutable paid invoice amounts on plan changes.
+## Operational setup
+Use Node 22.13+; install dependencies (bun.lock must be regenerated for new pg dependencies before frozen install). Set SOCIET_DEMO_MODE=false, DATABASE_URL and SOCIET_ACCOUNTS_JSON. Provision account identifiers server-side; no public registration. Generate a password hash locally via Node crypto randomBytes(16), scryptSync(password,salt,64); encode salt and digest in hex separated by colon. Never put credentials into git. Start via npm run dev or npm run build then NODE_ENV=production npm start. Demo preview requires SOCIET_DEMO_MODE=true and restart. Sessions are memory-only; restart signs users out. Use HTTPS and a trusted reverse proxy with rate limiting.
+## Remaining P0
+Normalized relational migrations and DB constraints, provision users/tenant/household links through admin workflows, distributed sessions and rate limiting, full UI mutation migration, offline IndexedDB outbox/conflict handling, complete transaction invariants and ledger reconciliation, live PostgreSQL/API integration tests and visual verification. No production readiness claim.

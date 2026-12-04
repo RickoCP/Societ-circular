@@ -1,0 +1,121 @@
+import type { Response, NextFunction } from 'express';
+import { isDemoMode, type AuthenticatedRequest } from './authMiddleware.ts';
+
+const finance=['TREASURER','TPS_MANAGER','VILLAGE_ADMIN','SUPER_ADMIN'];
+const operations=['TPS_MANAGER','VILLAGE_ADMIN','FIELD_COORDINATOR','SUPER_ADMIN'];
+const bank=['TPS_MANAGER','TREASURER','WASTE_BANK_OPERATOR','SUPER_ADMIN'];
+const tps=['TPS_MANAGER','TPS_OPERATOR','SUPER_ADMIN'];
+const citizen=['CITIZEN','BUSINESS_PARTNER'];
+export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunction) {
+  const u=req.user!, repo=req.repository!;
+  const path=req.path;
+  const deny=()=>res.status(403).json({error:'Akses ditolak'});
+  const role=u.role;
+  const read=req.method==='GET';
+  if(citizen.includes(role)){
+    if(!u.householdId) {deny();return;}
+    if(read){
+      const permitted=['/households','/pickups','/materials','/waste-bank/transactions','/finance/subscriptions','/complaints'];
+      if(path.startsWith('/households/') && path!='/households/'+u.householdId){deny();return;}
+      if(!permitted.includes(path) && path!='/households/'+u.householdId){deny();return;}
+    }else{
+      if(!/^\/pickups(?:\/[^/]+)?$/.test(path) && path!='/complaints'){deny();return;}
+      if(req.method==='POST' && req.body?.householdId!==u.householdId){deny();return;}
+      if(path.startsWith('/pickups/') && !repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.householdId===u.householdId)){deny();return;}
+    }
+  }else if(role==='COLLECTOR'){
+    if(read && path!='/pickups'){deny();return;}
+    if(!read && (!/^\/pickups\/[^/]+\/(verify|fail)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
+  }else if(read){
+    let allow:string[]=[];
+    if(path.startsWith('/finance'))allow=finance;
+    else if(path.startsWith('/audit-logs'))allow=finance;
+    else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=bank;
+    else if(path.startsWith('/materials'))allow=[...bank,...tps];
+    else if(path.startsWith('/tps'))allow=tps;
+    else if(path.startsWith('/households'))allow=[...operations,...bank];
+    else if(path.startsWith('/pickups')||path.startsWith('/complaints'))allow=operations;
+    else if(path.startsWith('/vehicles')||path.startsWith('/collectors'))allow=[...operations,...tps];
+    else if(path.startsWith('/analytics'))allow=[...operations,...bank,...tps];
+    if(!allow.includes(role)){deny();return;}
+  }
+  // Preserve historical references and generated financial entries until dedicated
+  // archival/reversal endpoints and normalized foreign keys are implemented.
+  if(!isDemoMode() && ((req.method==='DELETE' && !path.startsWith('/pickups/')) ||
+     (req.method==='PATCH' && path.startsWith('/finance/cashflow/')))){
+    res.status(409).json({error:'Gunakan prosedur arsip atau koreksi terotorisasi; perubahan destruktif dinonaktifkan'});return;
+  }
+  next();
+}
+type Rule=(v:unknown)=>boolean;
+const str:Rule=v=>typeof v==='string'&&v.length<=2000;
+const required:Rule=v=>str(v)&&String(v).trim().length>0;
+const id:Rule=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
+const num:Rule=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12;
+const positive:Rule=v=>num(v)&&Number(v)>0;
+const integer:Rule=v=>num(v)&&Number.isSafeInteger(v);
+const positiveInt:Rule=v=>integer(v)&&Number(v)>0;
+const bool:Rule=v=>typeof v==='boolean';
+const one=(...values:string[]):Rule=>v=>typeof v==='string'&&values.includes(v);
+const date:Rule=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v));
+const list=(rule:Rule):Rule=>v=>Array.isArray(v)&&v.length<=100&&v.every(rule);
+const waste=one('ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL');
+const subscription=one('RESIDENTIAL','BUSINESS_SMALL','BUSINESS_MEDIUM','BUSINESS_LARGE');
+const batch=one('COMPOST_AEROBIC','MAGGOT_BSF','SHREDDING','RESIDUE_BALING');
+const category=one('PLASTIC','PAPER','METAL','GLASS','ORGANIC_PROCESSED','OTHER');
+const complaint=one('MISSED_PICKUP','LATE_PICKUP','SPILLAGE','STAFF_CONDUCT','ODOR','SYSTEM_AUTO_SLA');
+const priority=one('LOW','MEDIUM','HIGH','EMERGENCY');
+const household={headName:required,phone:str,address:required,rt:required,rw:required,type:one('HOUSEHOLD','BUSINESS'),subscriptionPlan:subscription,membersCount:positiveInt,businessName:str,active:bool};
+const pickup={wasteType:waste,bagCount:positiveInt,estVolumeLiters:positive,notes:str};
+const vehicle={plateNumber:required,name:required,type:one('Motor Roda Tiga','Pick-up','Dump Truck'),capacityKg:positive,currentLoadKg:num,status:one('AVAILABLE','ASSIGNED','ON_ROUTE','FULL','MAINTENANCE','BROKEN'),driverName:str,fuelPercent:(v:unknown)=>integer(v)&&Number(v)<=100,odometerKm:integer,lat:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,lng:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180};
+const collector={name:required,phone:str,vehicleId:id,rating:(v:unknown)=>num(v)&&Number(v)<=5,active:bool,attendanceStatus:one('PRESENT','ON_DUTY','LEAVE','OFF'),completedTodayCount:integer};
+const material={code:required,name:required,category,unit:required,grade:required,purchasePricePerKg:integer,sellingPricePerKg:integer,effectiveDate:date,stockKg:num};
+const off={name:required,companyName:required,phone:str,materialsAccepted:list(required),paymentTerm:required,contractStatus:one('ACTIVE','EXPIRED','TRIAL')};
+const weighing={vehiclePlate:required,collectorName:required,routeZone:required,wasteType:waste,grossKg:positive,tareKg:num};
+const cash={type:one('INCOME','EXPENSE'),category:one('SUBSCRIPTION_IURAN','RECYCLABLE_SALE','COMPOST_SALE','MAGGOT_SALE','SALARY','FUEL_MAINTENANCE','ELECTRICITY_UTILITY','OPERATIONAL_OTHER'),title:required,amountRp:positiveInt,date,referenceNo:str};
+const schemas:Record<string,[Record<string,Rule>,string[]]>={
+ 'POST /households':[household,['headName','address','rt','rw']], 'PATCH /households/:id':[household,[]],
+ 'POST /pickups':[{...pickup,householdId:id},['householdId','wasteType','bagCount','estVolumeLiters']], 'PATCH /pickups/:id':[pickup,[]],
+ 'POST /pickups/:id/verify':[{rating:one('EXCELLENT','GOOD','CONTAMINATED','UNSORTED'),contaminations:list(one('PLASTIC','DIAPERS','GLASS','METAL','HAZARDOUS','OTHER')),notes:str},['rating']],
+ 'POST /pickups/:id/fail':[{reason:one('NOT_FOUND','NOT_PUT_OUT','UNSORTED','ACCESS_BLOCKED','VEHICLE_FULL','VEHICLE_BROKEN','ROAD_IMPASSABLE','HAZARDOUS_CONDITION','OTHER'),notes:str},['reason','notes']],
+ 'POST /vehicles':[vehicle,['plateNumber','name','type','capacityKg']], 'PATCH /vehicles/:id':[vehicle,[]],
+ 'POST /collectors':[collector,['name','phone']], 'PATCH /collectors/:id':[collector,[]],
+ 'POST /materials':[material,['code','name','category','purchasePricePerKg','sellingPricePerKg']], 'PATCH /materials/:id':[material,[]],
+ 'POST /waste-bank/transactions':[{householdId:id,materialId:id,grossWeightKg:positive,deductionKg:num,notes:str},['householdId','materialId','grossWeightKg','deductionKg']],
+ 'POST /waste-bank/transactions/:id/void':[{},[]],
+ 'POST /waste-bank/withdraw':[{householdId:id,amountRp:positiveInt},['householdId','amountRp']],
+ 'POST /offtakers':[off,['name','companyName','phone','materialsAccepted','paymentTerm','contractStatus']], 'PATCH /offtakers/:id':[off,[]],
+ 'POST /offtakers/sales':[{offtakerId:id,materialId:id,weightKg:positive,salePricePerKg:positiveInt},['offtakerId','materialId','weightKg','salePricePerKg']],
+ 'POST /tps/weighing':[weighing,Object.keys(weighing)], 'PATCH /tps/weighing/:id':[weighing,[]],
+ 'POST /tps/batches':[{method:batch,inputKg:positive,notes:str},['method','inputKg','notes']],
+ 'PATCH /tps/batches/:id':[{method:batch,inputKg:positive,estimatedFinishDate:date,notes:str},[]],
+ 'POST /tps/batches/:id/harvest':[{outputKg:num,residueKg:num},['outputKg','residueKg']],
+ 'POST /tps/residue-transfer':[{weightKg:positive,vehiclePlate:required,destinationTpa:required,notes:str},['weightKg','vehiclePlate','destinationTpa']],
+ 'POST /finance/cashflow':[cash,['type','category','title','amountRp','date']], 'PATCH /finance/cashflow/:id':[cash,[]],
+ 'POST /finance/subscriptions':[{householdId:id,period:required},['householdId','period']],
+ 'POST /complaints':[{householdId:id,category:complaint,description:required,priority},['householdId','category','description']],
+ 'PATCH /complaints/:id':[{status:one('OPEN','ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED'),assignedStaff:required,resolutionNotes:str},[]],
+ 'PATCH /complaints/:id/resolve':[{resolutionNotes:required,assignedStaff:str},['resolutionNotes']]
+};
+function pattern(path:string){
+ return path.replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
+  .replace(/^\/(offtakers|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
+}
+export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){
+  if(!['POST','PATCH'].includes(req.method)){next();return;}
+  const route=pattern(req.path);
+  const schema=schemas[req.method+' '+route];
+  const body=req.body??{};
+  if(!schema||typeof body!=='object'||Array.isArray(body)||body===null){
+    res.status(400).json({error:'Permintaan tidak valid'});return;
+  }
+  const [rules,needed]=schema;
+  const bad=Object.keys(body).find(k=>!Object.prototype.hasOwnProperty.call(rules,k)||!rules[k](body[k]));
+  if(bad||needed.some(k=>!Object.prototype.hasOwnProperty.call(body,k))||(req.method==='PATCH'&&!Object.keys(body).length)){
+    res.status(400).json({error:'Field tidak valid atau tidak diizinkan'});return;
+  }
+  if(!isDemoMode() && (('stockKg' in body && req.method==='PATCH') || ('currentLoadKg' in body && req.method==='PATCH'))){
+    res.status(400).json({error:'Gunakan transaksi pergerakan stok atau muatan'});return;
+  }
+  next();
+}

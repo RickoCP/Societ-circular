@@ -1,59 +1,89 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import type { Request, Response, NextFunction } from 'express';
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import type { UserRole } from '../types/index.ts';
+import type { Tps3rDatabaseRepository } from '../db/repository.ts';
 import { CURRENT_USER_SESSIONS } from '../mock/seedData.ts';
 
-export interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    name: string;
-    role: UserRole;
-    tenantId: string;
-  };
+export const isDemoMode = () => process.env.SOCIET_DEMO_MODE === 'true';
+const roles = new Set(Object.keys(CURRENT_USER_SESSIONS));
+export interface Principal { id: string; name: string; role: UserRole; tenantId: string; householdId?: string; collectorId?: string }
+interface Account extends Principal { email: string; passwordHash: string }
+export interface AuthenticatedRequest extends Request { user?: Principal; repository?: Tps3rDatabaseRepository; sessionHash?: string }
+const sessions = new Map<string, {user: Principal; expires: number}>();
+const attempts = new Map<string,{count:number; until:number}>();
+const hash = (token:string) => createHash('sha256').update(token).digest('hex');
+const validId = (v:unknown) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v);
+function accounts(): Account[] {
+  const raw: unknown = JSON.parse(process.env.SOCIET_ACCOUNTS_JSON || '[]');
+  if (!Array.isArray(raw)) throw new Error('Invalid account configuration');
+  const seen = new Set<string>();
+  return raw.map(a => {
+    if (!a || !validId(a.id) || !validId(a.tenantId) || typeof a.name !== 'string' || typeof a.email !== 'string' ||
+      !roles.has(a.role) || typeof a.passwordHash !== 'string' || !/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(a.passwordHash) ||
+      (['CITIZEN','BUSINESS_PARTNER'].includes(a.role) && !validId(a.householdId)) ||
+      (a.role === 'COLLECTOR' && !validId(a.collectorId))) throw new Error('Invalid account configuration');
+    const email = a.email.trim().toLowerCase();
+    if (seen.has(email)) throw new Error('Duplicate account email');
+    seen.add(email);
+    return {...a,email};
+  });
 }
-
-export function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  // In dev / preview environment, extract role from Authorization header or X-Role header
-  const authHeader = req.headers['authorization'];
-  const roleHeader = (req.headers['x-role'] as UserRole) || 'TPS_MANAGER';
-
-  const userSession = CURRENT_USER_SESSIONS[roleHeader] || CURRENT_USER_SESSIONS.TPS_MANAGER;
-
-  req.user = {
-    id: userSession.id,
-    name: userSession.name,
-    role: userSession.role,
-    tenantId: 'tenant_001',
-  };
-
-  next();
+export function validateAuthConfig() {
+  if (!isDemoMode() && !accounts().length) throw new Error('SOCIET_ACCOUNTS_JSON required in operational mode');
 }
-
-export function authorizeRoles(...allowedRoles: UserRole[]) {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      res.status(401).json({ error: 'Unauthorized: Autentikasi diperlukan.' });
-      return;
-    }
-
-    // SUPER_ADMIN has god-mode across all modules
-    if (req.user.role === 'SUPER_ADMIN') {
-      next();
-      return;
-    }
-
-    if (!allowedRoles.includes(req.user.role)) {
-      res.status(403).json({
-        error: `Forbidden: Peran ${req.user.role} tidak memiliki izin mengakses endpoint ini.`,
-        requiredRoles: allowedRoles,
-      });
-      return;
-    }
-
-    next();
+export function verifyPassword(password: string, encoded: string): boolean {
+  const [salt, digest] = encoded.split(':');
+  if (!/^[a-f0-9]{32}$/.test(salt || '') || !/^[a-f0-9]{128}$/.test(digest || '')) return false;
+  return timingSafeEqual(scryptSync(password, Buffer.from(salt,'hex'), 64), Buffer.from(digest,'hex'));
+}
+export function login(req: Request, res: Response) {
+  const {email,password} = req.body || {};
+  if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 || password.length > 256 || !password) {
+    res.status(400).json({error:'Email dan kata sandi wajib diisi'}); return;
+  }
+  const now = Date.now();
+  for (const [key,value] of attempts) if (value.until <= now) attempts.delete(key);
+  for (const [key,value] of sessions) if (value.expires <= now) sessions.delete(key);
+  const key = req.ip || 'unknown';
+  const attempt = attempts.get(key) || {count:0,until:now+600000};
+  if (attempt.count >= 10) {res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}
+  attempt.count++; attempts.set(key,attempt);
+  let user: Principal | undefined;
+  if (isDemoMode()) {
+    const a = Object.values(CURRENT_USER_SESSIONS).find(a => a.email.toLowerCase() === email.trim().toLowerCase());
+    if (a && password === 'password123') user = {id:a.id,name:a.name,role:a.role,tenantId:'tenant_001',householdId:a.householdId,collectorId:a.role==='COLLECTOR'?a.id:undefined};
+  } else {
+    const a = accounts().find(a => a.email === email.trim().toLowerCase());
+    const ok = verifyPassword(password, a?.passwordHash || '0'.repeat(32)+':'+'0'.repeat(128));
+    if (a && ok) user = {id:a.id,name:a.name,role:a.role,tenantId:a.tenantId,householdId:a.householdId,collectorId:a.collectorId};
+  }
+  if (!user) {res.status(401).json({error:'Email atau kata sandi tidak sesuai'});return;}
+  if (sessions.size >= 10000) {res.status(503).json({error:'Kapasitas sesi penuh'});return;}
+  attempts.delete(key);
+  const token=randomBytes(32).toString('base64url');
+  sessions.set(hash(token),{user,expires:now+8*3600000});
+  res.set('Cache-Control','no-store').json({token,user,expiresIn:28800});
+}
+export function authenticateToken(req: AuthenticatedRequest,res:Response,next:NextFunction) {
+  const value=req.get('authorization') || '';
+  const match=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(value);
+  const key=match?hash(match[1]):'';
+  const session=sessions.get(key);
+  if (!session || session.expires <= Date.now()) {
+    if(key) sessions.delete(key);
+    res.status(401).json({error:'Autentikasi diperlukan'});return;
+  }
+  req.user=session.user;req.sessionHash=key;next();
+}
+export function logout(req:AuthenticatedRequest,res:Response) {
+  if(req.sessionHash) sessions.delete(req.sessionHash);
+  res.json({success:true});
+}
+export function authorizeRoles(...allowed:UserRole[]) {
+  return (req:AuthenticatedRequest,res:Response,next:NextFunction)=>{
+    if (!req.user) {res.status(401).json({error:'Autentikasi diperlukan'});return;}
+    // SUPER_ADMIN remains scoped to its assigned tenant; no cross-tenant override.
+    if(req.user.role==='SUPER_ADMIN'||allowed.includes(req.user.role)) {next();return;}
+    res.status(403).json({error:'Akses ditolak'});
   };
 }

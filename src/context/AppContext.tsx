@@ -464,7 +464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    if (password && user.password && user.password !== password) {
+    if (!password || user.password !== password) {
       return {
         success: false,
         error: 'Kata sandi tidak sesuai. (Kata sandi akun demo default: password123)',

@@ -5,8 +5,9 @@
 
 import { Router } from 'express';
 import type { Response } from 'express';
-import { dbRepository } from '../db/repository.ts';
-import { authenticateToken, authorizeRoles } from './authMiddleware.ts';
+import { tenantRepository } from './persistence.ts';
+import { enforceScope, validateMutation } from './requestPolicy.ts';
+import { authenticateToken, authorizeRoles, login, logout } from './authMiddleware.ts';
 import type { AuthenticatedRequest } from './authMiddleware.ts';
 
 export const apiRouter = Router();
@@ -18,26 +19,29 @@ apiRouter.get('/health', (_req, res) => {
     system: 'TPS3R Operating System API',
     version: '2.4.0',
     timestamp: new Date().toISOString(),
-    database: 'Ready (Multi-Tenant Scoped)',
+    database: 'See /api/health for connectivity',
   });
 });
 
 // Apply auth middleware to all subsequent endpoints
+apiRouter.post('/auth/login', login);
 apiRouter.use(authenticateToken);
+apiRouter.post('/auth/logout', logout);
+apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => res.json({ user: req.user }));
+apiRouter.use(tenantRepository);
+apiRouter.use(enforceScope);
+apiRouter.use(validateMutation);
 
-// 2. Auth Session
-apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => {
-  res.json({ user: req.user });
-});
+
 
 // 3. Households CRUD
 apiRouter.get('/households', (req: AuthenticatedRequest, res: Response) => {
-  const households = dbRepository.getHouseholds(req.user?.tenantId);
-  res.json({ households });
+  const households = req.repository!.getHouseholds(req.user?.tenantId);
+  res.json({ households: req.user?.householdId ? households.filter(h => h.id === req.user!.householdId) : households });
 });
 
 apiRouter.get('/households/:id', (req: AuthenticatedRequest, res: Response) => {
-  const household = dbRepository.getHouseholdById(req.params.id, req.user?.tenantId);
+  const household = req.repository!.getHouseholdById(req.params.id, req.user?.tenantId);
   if (!household) {
     res.status(404).json({ error: 'Household tidak ditemukan' });
     return;
@@ -50,10 +54,10 @@ apiRouter.post(
   authorizeRoles('TPS_MANAGER', 'VILLAGE_ADMIN', 'FIELD_COORDINATOR'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const household = dbRepository.createHousehold(req.body, req.user?.name, req.user?.role);
+      const household = req.repository!.createHousehold(req.body, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, household });
     } catch (err: any) {
-      res.status(400).json({ error: err.message || 'Gagal menambah warga/mitra' });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -63,10 +67,10 @@ apiRouter.patch(
   authorizeRoles('TPS_MANAGER', 'VILLAGE_ADMIN', 'FIELD_COORDINATOR', 'TREASURER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const household = dbRepository.updateHousehold(req.params.id, req.body, req.user?.name, req.user?.role);
+      const household = req.repository!.updateHousehold(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, household });
     } catch (err: any) {
-      res.status(400).json({ error: err.message || 'Gagal memperbarui data warga/mitra' });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -75,7 +79,7 @@ apiRouter.delete(
   '/households/:id',
   authorizeRoles('TPS_MANAGER', 'VILLAGE_ADMIN', 'FIELD_COORDINATOR'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteHousehold(req.params.id, req.user?.name, req.user?.role);
+    const deleted = req.repository!.deleteHousehold(req.params.id, req.user?.name, req.user?.role);
     if (!deleted) {
       res.status(404).json({ error: 'Household tidak ditemukan' });
       return;
@@ -86,8 +90,8 @@ apiRouter.delete(
 
 // 4. Pickup Requests CRUD
 apiRouter.get('/pickups', (req: AuthenticatedRequest, res: Response) => {
-  const requests = dbRepository.getPickupRequests(req.user?.tenantId);
-  res.json({ requests });
+  const requests = req.repository!.getPickupRequests(req.user?.tenantId);
+  res.json({ requests: requests.filter(p => (!req.user?.householdId || p.householdId === req.user.householdId) && (req.user?.role !== 'COLLECTOR' || p.assignedCollectorId === req.user.collectorId)) });
 });
 
 apiRouter.post(
@@ -96,14 +100,14 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { householdId, wasteType, bagCount, estVolumeLiters, notes } = req.body;
-      const request = dbRepository.createPickupRequest(
+      const request = req.repository!.createPickupRequest(
         { householdId, wasteType, bagCount, estVolumeLiters, notes },
         req.user?.tenantId,
         req.user?.name
       );
       res.status(201).json({ success: true, request });
     } catch (err: any) {
-      res.status(400).json({ error: err.message || 'Gagal membuat pickup request' });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -113,10 +117,10 @@ apiRouter.patch(
   authorizeRoles('CITIZEN', 'BUSINESS_PARTNER', 'TPS_MANAGER', 'FIELD_COORDINATOR'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const request = dbRepository.updatePickupRequest(req.params.id, req.body, req.user?.name, req.user?.role);
+      const request = req.repository!.updatePickupRequest(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, request });
     } catch (err: any) {
-      res.status(400).json({ error: err.message || 'Gagal memperbarui pickup request' });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -126,14 +130,14 @@ apiRouter.delete(
   authorizeRoles('CITIZEN', 'BUSINESS_PARTNER', 'TPS_MANAGER', 'FIELD_COORDINATOR'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const cancelled = dbRepository.cancelPickupRequest(req.params.id, req.user?.name, req.user?.role);
+      const cancelled = req.repository!.cancelPickupRequest(req.params.id, req.user?.name, req.user?.role);
       if (!cancelled) {
         res.status(404).json({ error: 'Request penjemputan tidak ditemukan' });
         return;
       }
       res.json({ success: true });
     } catch (err: any) {
-      res.status(400).json({ error: err.message || 'Gagal membatalkan pickup request' });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -144,7 +148,7 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { rating, contaminations, notes } = req.body;
-      const result = dbRepository.verifyAndCompletePickup(
+      const result = req.repository!.verifyAndCompletePickup(
         req.params.id,
         rating,
         contaminations,
@@ -153,7 +157,7 @@ apiRouter.post(
       );
       res.json({ success: true, ...result });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -164,17 +168,17 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { reason, notes } = req.body;
-      const result = dbRepository.failPickup(req.params.id, reason, notes, req.user?.name);
+      const result = req.repository!.failPickup(req.params.id, reason, notes, req.user?.name);
       res.json({ success: true, ...result });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 // 5. Vehicles & Collectors CRUD
-apiRouter.get('/vehicles', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ vehicles: dbRepository.getVehicles() });
+apiRouter.get('/vehicles', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ vehicles: req.repository!.getVehicles() });
 });
 
 apiRouter.post(
@@ -182,10 +186,10 @@ apiRouter.post(
   authorizeRoles('FIELD_COORDINATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const vehicle = dbRepository.createVehicle(req.body, req.user?.name, req.user?.role);
+      const vehicle = req.repository!.createVehicle(req.body, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, vehicle });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -195,10 +199,10 @@ apiRouter.patch(
   authorizeRoles('FIELD_COORDINATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const vehicle = dbRepository.updateVehicle(req.params.id, req.body, req.user?.name, req.user?.role);
+      const vehicle = req.repository!.updateVehicle(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, vehicle });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -207,7 +211,7 @@ apiRouter.delete(
   '/vehicles/:id',
   authorizeRoles('FIELD_COORDINATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteVehicle(req.params.id, req.user?.name, req.user?.role);
+    const deleted = req.repository!.deleteVehicle(req.params.id, req.user?.name, req.user?.role);
     if (!deleted) {
       res.status(404).json({ error: 'Armada tidak ditemukan' });
       return;
@@ -216,8 +220,8 @@ apiRouter.delete(
   }
 );
 
-apiRouter.get('/collectors', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ collectors: dbRepository.getCollectors() });
+apiRouter.get('/collectors', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ collectors: req.repository!.getCollectors() });
 });
 
 apiRouter.post(
@@ -225,10 +229,10 @@ apiRouter.post(
   authorizeRoles('FIELD_COORDINATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const collector = dbRepository.createCollector(req.body, req.user?.name, req.user?.role);
+      const collector = req.repository!.createCollector(req.body, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, collector });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -238,10 +242,10 @@ apiRouter.patch(
   authorizeRoles('FIELD_COORDINATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const collector = dbRepository.updateCollector(req.params.id, req.body, req.user?.name, req.user?.role);
+      const collector = req.repository!.updateCollector(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, collector });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -250,7 +254,7 @@ apiRouter.delete(
   '/collectors/:id',
   authorizeRoles('FIELD_COORDINATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteCollector(req.params.id, req.user?.name, req.user?.role);
+    const deleted = req.repository!.deleteCollector(req.params.id, req.user?.name, req.user?.role);
     if (!deleted) {
       res.status(404).json({ error: 'Petugas tidak ditemukan' });
       return;
@@ -260,8 +264,8 @@ apiRouter.delete(
 );
 
 // 6. Bank Sampah: Materials, Transactions & Wallet
-apiRouter.get('/materials', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ materials: dbRepository.getMaterials() });
+apiRouter.get('/materials', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ materials: req.repository!.getMaterials() });
 });
 
 apiRouter.post(
@@ -269,10 +273,10 @@ apiRouter.post(
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const material = dbRepository.createMaterial(req.body, req.user?.name, req.user?.role);
+      const material = req.repository!.createMaterial(req.body, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, material });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -282,10 +286,10 @@ apiRouter.patch(
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const material = dbRepository.updateMaterial(req.params.id, req.body, req.user?.name, req.user?.role);
+      const material = req.repository!.updateMaterial(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, material });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -294,7 +298,7 @@ apiRouter.delete(
   '/materials/:id',
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteMaterial(req.params.id, req.user?.name, req.user?.role);
+    const deleted = req.repository!.deleteMaterial(req.params.id, req.user?.name, req.user?.role);
     if (!deleted) {
       res.status(404).json({ error: 'Material tidak ditemukan' });
       return;
@@ -303,8 +307,8 @@ apiRouter.delete(
   }
 );
 
-apiRouter.get('/waste-bank/transactions', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ transactions: dbRepository.getWasteBankTransactions() });
+apiRouter.get('/waste-bank/transactions', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ transactions: req.repository!.getWasteBankTransactions().filter(t => !req.user?.householdId || t.householdId === req.user.householdId) });
 });
 
 apiRouter.post(
@@ -312,14 +316,15 @@ apiRouter.post(
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER', 'TREASURER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { householdId, materialId, grossWeightKg, deductionKg, notes, idempotencyKey } = req.body;
-      const tx = dbRepository.recordWasteBankDeposit(
+      const { householdId, materialId, grossWeightKg, deductionKg, notes } = req.body;
+      const idempotencyKey = req.get('Idempotency-Key');
+      const tx = req.repository!.recordWasteBankDeposit(
         { householdId, materialId, grossWeightKg, deductionKg, notes, idempotencyKey },
         req.user?.name
       );
       res.status(201).json({ success: true, transaction: tx });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -329,35 +334,35 @@ apiRouter.post(
   authorizeRoles('TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const tx = dbRepository.voidWasteBankTransaction(req.params.id, req.user?.name, req.user?.role);
+      const tx = req.repository!.voidWasteBankTransaction(req.params.id, req.user?.name, req.user?.role);
       res.json({ success: true, transaction: tx });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 apiRouter.post(
   '/waste-bank/withdraw',
-  authorizeRoles('TREASURER', 'TPS_MANAGER', 'CITIZEN'),
+  authorizeRoles('TREASURER', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { householdId, amountRp } = req.body;
-      const success = dbRepository.withdrawBankBalance(householdId, amountRp, req.user?.name);
+      const success = req.repository!.withdrawBankBalance(householdId, amountRp, req.user?.name);
       if (!success) {
         res.status(400).json({ error: 'Saldo tidak mencukupi atau nominal tidak valid.' });
         return;
       }
       res.json({ success: true, message: 'Penarikan saldo berhasil.' });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 // 7. Off-taker Partners & Recycler Sales
-apiRouter.get('/offtakers', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ offtakers: dbRepository.getOfftakers() });
+apiRouter.get('/offtakers', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ offtakers: req.repository!.getOfftakers() });
 });
 
 apiRouter.post(
@@ -365,10 +370,10 @@ apiRouter.post(
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER', 'TREASURER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const offtaker = dbRepository.createOfftaker(req.body, req.user?.name, req.user?.role);
+      const offtaker = req.repository!.createOfftaker(req.body, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, offtaker });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -378,10 +383,10 @@ apiRouter.patch(
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER', 'TREASURER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const offtaker = dbRepository.updateOfftaker(req.params.id, req.body, req.user?.name, req.user?.role);
+      const offtaker = req.repository!.updateOfftaker(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, offtaker });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -390,7 +395,7 @@ apiRouter.delete(
   '/offtakers/:id',
   authorizeRoles('WASTE_BANK_OPERATOR', 'TPS_MANAGER', 'TREASURER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteOfftaker(req.params.id, req.user?.name, req.user?.role);
+    const deleted = req.repository!.deleteOfftaker(req.params.id, req.user?.name, req.user?.role);
     if (!deleted) {
       res.status(404).json({ error: 'Offtaker tidak ditemukan' });
       return;
@@ -399,8 +404,8 @@ apiRouter.delete(
   }
 );
 
-apiRouter.get('/offtakers/sales', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ sales: dbRepository.getMaterialSales() });
+apiRouter.get('/offtakers/sales', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ sales: req.repository!.getMaterialSales() });
 });
 
 apiRouter.post(
@@ -409,20 +414,20 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { offtakerId, materialId, weightKg, salePricePerKg } = req.body;
-      const sale = dbRepository.sellMaterialToOfftaker(
+      const sale = req.repository!.sellMaterialToOfftaker(
         { offtakerId, materialId, weightKg, salePricePerKg },
         req.user?.name
       );
       res.status(201).json({ success: true, sale });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 // 8. TPS Weighing Scale, Processing Batches & Residue Transfers
-apiRouter.get('/tps/weighing', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ weighings: dbRepository.getWeighings() });
+apiRouter.get('/tps/weighing', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ weighings: req.repository!.getWeighings() });
 });
 
 apiRouter.post(
@@ -431,13 +436,13 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg } = req.body;
-      const record = dbRepository.recordTruckWeighing(
+      const record = req.repository!.recordTruckWeighing(
         { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg },
         req.user?.name
       );
       res.status(201).json({ success: true, record });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -447,10 +452,10 @@ apiRouter.patch(
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const record = dbRepository.updateTruckWeighing(req.params.id, req.body, req.user?.name);
+      const record = req.repository!.updateTruckWeighing(req.params.id, req.body, req.user?.name);
       res.json({ success: true, record });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -459,7 +464,7 @@ apiRouter.delete(
   '/tps/weighing/:id',
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteTruckWeighing(req.params.id, req.user?.name);
+    const deleted = req.repository!.deleteTruckWeighing(req.params.id, req.user?.name);
     if (!deleted) {
       res.status(404).json({ error: 'Catatan timbangan tidak ditemukan' });
       return;
@@ -468,8 +473,8 @@ apiRouter.delete(
   }
 );
 
-apiRouter.get('/tps/batches', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ batches: dbRepository.getBatches() });
+apiRouter.get('/tps/batches', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ batches: req.repository!.getBatches() });
 });
 
 apiRouter.post(
@@ -477,10 +482,10 @@ apiRouter.post(
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const batch = dbRepository.startProcessingBatch(req.body, req.user?.name);
+      const batch = req.repository!.startProcessingBatch(req.body, req.user?.name);
       res.status(201).json({ success: true, batch });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -490,10 +495,10 @@ apiRouter.patch(
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const batch = dbRepository.updateProcessingBatch(req.params.id, req.body, req.user?.name);
+      const batch = req.repository!.updateProcessingBatch(req.params.id, req.body, req.user?.name);
       res.json({ success: true, batch });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -504,10 +509,10 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { outputKg, residueKg } = req.body;
-      const batch = dbRepository.harvestProcessingBatch(req.params.id, outputKg, residueKg, req.user?.name);
+      const batch = req.repository!.harvestProcessingBatch(req.params.id, outputKg, residueKg, req.user?.name);
       res.json({ success: true, batch });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -516,7 +521,7 @@ apiRouter.delete(
   '/tps/batches/:id',
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteProcessingBatch(req.params.id, req.user?.name);
+    const deleted = req.repository!.deleteProcessingBatch(req.params.id, req.user?.name);
     if (!deleted) {
       res.status(404).json({ error: 'Batch tidak ditemukan' });
       return;
@@ -525,8 +530,8 @@ apiRouter.delete(
   }
 );
 
-apiRouter.get('/tps/residue-transfer', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ transfers: dbRepository.getResidueTransfers() });
+apiRouter.get('/tps/residue-transfer', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ transfers: req.repository!.getResidueTransfers() });
 });
 
 apiRouter.post(
@@ -534,17 +539,17 @@ apiRouter.post(
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const transfer = dbRepository.transferResidueToTpa(req.body, req.user?.name);
+      const transfer = req.repository!.transferResidueToTpa(req.body, req.user?.name);
       res.status(201).json({ success: true, transfer });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 // 9. Finance: Cashflow & Subscriptions
-apiRouter.get('/finance/cashflow', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ cashflow: dbRepository.getCashflow() });
+apiRouter.get('/finance/cashflow', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ cashflow: req.repository!.getCashflow() });
 });
 
 apiRouter.post(
@@ -552,10 +557,10 @@ apiRouter.post(
   authorizeRoles('TREASURER', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const entry = dbRepository.addCashflowEntry(req.body, req.user?.name, req.user?.role);
+      const entry = req.repository!.addCashflowEntry(req.body, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, entry });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -565,10 +570,10 @@ apiRouter.patch(
   authorizeRoles('TREASURER', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const entry = dbRepository.updateCashflowEntry(req.params.id, req.body, req.user?.name, req.user?.role);
+      const entry = req.repository!.updateCashflowEntry(req.params.id, req.body, req.user?.name, req.user?.role);
       res.json({ success: true, entry });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -577,7 +582,7 @@ apiRouter.delete(
   '/finance/cashflow/:id',
   authorizeRoles('TREASURER', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
-    const deleted = dbRepository.deleteCashflowEntry(req.params.id, req.user?.name, req.user?.role);
+    const deleted = req.repository!.deleteCashflowEntry(req.params.id, req.user?.name, req.user?.role);
     if (!deleted) {
       res.status(404).json({ error: 'Data kas tidak ditemukan' });
       return;
@@ -586,8 +591,8 @@ apiRouter.delete(
   }
 );
 
-apiRouter.get('/finance/subscriptions', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ invoices: dbRepository.getSubscriptionInvoices() });
+apiRouter.get('/finance/subscriptions', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ invoices: req.repository!.getSubscriptionInvoices().filter(t => !req.user?.householdId || t.householdId === req.user.householdId) });
 });
 
 apiRouter.post(
@@ -596,18 +601,18 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { householdId, period } = req.body;
-      const result = dbRepository.recordSubscriptionPayment(householdId, period, req.user?.name, req.user?.role);
+      const result = req.repository!.recordSubscriptionPayment(householdId, period, req.user?.name, req.user?.role);
       res.status(201).json({ success: true, ...result });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 // 10. Complaints
-apiRouter.get('/complaints', (_req: AuthenticatedRequest, res: Response) => {
-  const complaints = dbRepository.getComplaints();
-  res.json({ complaints });
+apiRouter.get('/complaints', (req: AuthenticatedRequest, res: Response) => {
+  const complaints = req.repository!.getComplaints();
+  res.json({ complaints: complaints.filter(t => !req.user?.householdId || t.householdId === req.user.householdId) });
 });
 
 apiRouter.post(
@@ -615,10 +620,10 @@ apiRouter.post(
   authorizeRoles('CITIZEN', 'BUSINESS_PARTNER', 'FIELD_COORDINATOR', 'TPS_MANAGER', 'VILLAGE_ADMIN'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const ticket = dbRepository.createComplaint(req.body, req.user?.name);
+      const ticket = req.repository!.createComplaint(req.body, req.user?.name);
       res.status(201).json({ success: true, ticket });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -630,11 +635,11 @@ apiRouter.patch(
     try {
       const { status, assignedStaff, resolutionNotes } = req.body;
       const ticket = status
-        ? dbRepository.updateComplaintStatus(req.params.id, status, assignedStaff, resolutionNotes, req.user?.name, req.user?.role)
-        : dbRepository.assignComplaint(req.params.id, assignedStaff, req.user?.name, req.user?.role);
+        ? req.repository!.updateComplaintStatus(req.params.id, status, assignedStaff, resolutionNotes, req.user?.name, req.user?.role)
+        : req.repository!.assignComplaint(req.params.id, assignedStaff, req.user?.name, req.user?.role);
       res.json({ success: true, ticket });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
@@ -645,20 +650,22 @@ apiRouter.patch(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { resolutionNotes, assignedStaff } = req.body;
-      const ticket = dbRepository.resolveComplaint(req.params.id, resolutionNotes, req.user?.name, assignedStaff);
+      const ticket = req.repository!.resolveComplaint(req.params.id, resolutionNotes, req.user?.name, assignedStaff);
       res.json({ success: true, ticket });
     } catch (err: any) {
-      res.status(400).json({ error: err.message });
+      res.status(400).json({ error: 'Permintaan tidak valid atau melanggar aturan bisnis' });
     }
   }
 );
 
 // 11. Audit Logs & North Star Diversion Metrics
-apiRouter.get('/audit-logs', (_req: AuthenticatedRequest, res: Response) => {
-  res.json({ auditLogs: dbRepository.getAuditLogs() });
+apiRouter.get('/audit-logs', (req: AuthenticatedRequest, res: Response) => {
+  res.json({ auditLogs: req.repository!.getAuditLogs() });
 });
 
-apiRouter.get('/analytics/metrics', (_req: AuthenticatedRequest, res: Response) => {
-  const metrics = dbRepository.getDiversionMetrics();
+apiRouter.get('/analytics/metrics', (req: AuthenticatedRequest, res: Response) => {
+  const metrics = req.repository!.getDiversionMetrics();
   res.json({ metrics });
 });
+
+apiRouter.use((_req, res) => { res.status(404).json({error:'Endpoint tidak ditemukan'}); });
