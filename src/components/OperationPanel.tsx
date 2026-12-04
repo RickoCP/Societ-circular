@@ -58,6 +58,8 @@ const actions:Action[]=[
  {label:'Bayar iuran',path:'/finance/subscriptions',roles:money,fields:[select('householdId','Warga','Warga',active),text('period','Periode YYYY-MM')]},
  {label:'Tangani pengaduan',path:'/complaints/:id',method:'PATCH',roles:people,fields:[id('Pengaduan',r=>r.status!=='CLOSED'),choice('status','Status',['ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED']),text('assignedStaff','Petugas',true),text('resolutionNotes','Catatan',true)]},
  {label:'Tambah reward',path:'/rewards/catalog',roles:bank,fields:[text('name','Nama reward'),choice('category','Kategori',['SEED','FERTILIZER','GARDEN_KIT','GROCERY']),n('pointsRequired','Poin dibutuhkan',1,'1'),n('stock','Stok',0,'1'),text('description','Deskripsi'),{key:'imageUrl',label:'URL gambar',optional:true,initial:''}]},
+ {label:'Ajukan stok awal historis reward',path:'/rewards/opening-reviews',roles:bank,fields:[select('rewardId','Reward','Kandidat stok awal reward',status('REVIEW_REQUIRED')),n('openingStock','Stok awal historis (selisih ledger, bukan stok saat ini)',0,'1'),text('reference','Referensi dokumen historis'),text('reason','Alasan pengakuan stok awal')]},
+ {label:'Putuskan stok awal historis reward',path:'/rewards/opening-reviews/:id/decide',roles:root,fields:[id('Stok awal reward',status('PENDING')),choice('decision','Keputusan',['APPROVED','REJECTED']),text('reason','Catatan verifikasi (pemeriksa berbeda)')]},
  {label:'Tambah stok reward',path:'/rewards/catalog/:id/restock',roles:bank,fields:[id('Reward'),n('quantity','Jumlah unit',1,'1'),text('reason','Alasan penambahan stok')]},
  {label:'Batalkan penukaran dan kembalikan poin',path:'/rewards/redemptions/:id/cancel',roles:root,fields:[id('Penukaran',status('PENDING','READY_FOR_PICKUP')),text('reason','Alasan pembatalan')]},
  {label:'Ajukan saldo awal historis warga',path:'/finance/opening-reviews',roles:money,fields:[select('householdId','Warga','Warga'),n('bankRp','Selisih saldo awal Rp (bukan saldo total)',0,'1'),n('points','Selisih Green Point',0,'1'),text('reference','Referensi dokumen historis'),text('reason','Alasan pengakuan saldo awal')]},
@@ -70,7 +72,7 @@ const actions:Action[]=[
 ];
 const accountRoles=['FIELD_COORDINATOR','COLLECTOR','TPS_OPERATOR','WASTE_BANK_OPERATOR','TREASURER','CITIZEN','BUSINESS_PARTNER'];
 const input='w-full border rounded-lg bg-white p-3';
-function rowLabel(r:Row){return String(r.headName||r.householdName||r.name||r.companyName||r.ticketNo||r.code||r.plateNumber||r.materialName||r.id)+' · '+String(r.status||r.role||r.wasteType||'');}
+function rowLabel(r:Row){return String(r.headName||r.householdName||r.rewardName||r.name||r.companyName||r.ticketNo||r.code||r.plateNumber||r.materialName||r.id)+' · '+String(r.status||r.role||r.wasteType||'');}
 function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data:Record<string,Row[]>;busy:boolean;online:boolean;consent:boolean;submit:(path:string,body:Record<string,unknown>,method:string,offline:boolean)=>Promise<boolean>}){
  const [message,setMessage]=useState('');
  const [role,setRole]=useState('FIELD_COORDINATOR');

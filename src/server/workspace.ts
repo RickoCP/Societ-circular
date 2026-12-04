@@ -25,6 +25,26 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Audit','/audit-logs',()=>repo.getAuditLogs());
  include('Reward','/rewards/catalog',()=>repo.getRewardCatalog());
  include('Mutasi reward','/rewards/stock-movements',()=>repo.getRewardMovements());
+ include('Stok awal reward','/rewards/opening-reviews',()=>repo.getRewardOpeningReviews());
+ include('Kandidat stok awal reward','/rewards/opening-reviews',()=>repo.getRewardOpeningCandidates());
+ if(canRead(u,'/finance/reconciliation')){
+  const r=repo.reconcileLedgers();
+  const findings:Record<string,unknown>[]=[];
+  const add=(category:string,key:string,subject:string|undefined,fields:Record<string,unknown>={})=>findings.push({id:category+':'+key,category,reference:key,name:subject||key,status:'REVIEW_REQUIRED',...fields});
+  for(const x of r.households)add('Saldo warga',x.householdId,repo.getHouseholdById(x.householdId)?.headName,{bankDifferenceRp:x.bankDifference,pointDifference:x.pointDifference});
+  for(const x of r.materials)add('Stok material',x.materialId,repo.getMaterials().find(m=>m.id===x.materialId)?.name,{ledgerDifferenceKg:x.ledgerDifference,inventoryDifferenceKg:x.inventoryDifference});
+  for(const x of r.invoices)add('Kas iuran',x.invoiceId,repo.getSubscriptionInvoices().find(i=>i.id===x.invoiceId)?.invoiceNo,{differenceRp:x.difference});
+  for(const x of r.sales)add('Kas penjualan',x.saleId,undefined,{differenceRp:x.difference});
+  for(const x of r.withdrawals)add('Kas penarikan',x.transactionId,undefined,{expenseDifferenceRp:x.expenseDifference,reversalDifferenceRp:x.reversalDifference});
+  for(const x of r.rewardStock)add('Stok reward',x.rewardId,repo.getRewardCatalog().find(i=>i.id===x.rewardId)?.name,{differenceUnits:x.difference});
+  for(const x of r.rewardOpeningFindings)add('Stok awal reward',x.rewardId,repo.getRewardCatalog().find(i=>i.id===x.rewardId)?.name,{openingStock:x.openingStock});
+  for(const x of r.cashReversals)add('Koreksi kas',x.cashflowId,undefined,{originalId:x.originalId});
+  for(const id of r.orphanedCash)add('Kas tanpa referensi sah',id,undefined);
+  for(const id of r.cashAnomalies)add('Arah atau duplikasi kas',id,undefined);
+  for(const id of r.unallocatedSales)add('Penjualan tanpa alokasi lot',id,undefined);
+  data['Ringkasan rekonsiliasi']=[{id:'ledger-summary',name:'Rekonsiliasi transaksi tercatat',status:r.balanced?'BALANCED':'REVIEW_REQUIRED',findingsCount:findings.length,cashBalanceRp:r.cashBalance,bankLiabilitiesRp:r.bankLiabilities,outstandingReceivablesRp:r.outstandingReceivables,approvedOpeningBalances:r.approvedOpeningBalances,approvedRewardOpeningBalances:r.approvedRewardOpeningBalances,scope:'Bukan hasil audit kas fisik atau stok fisik; perlu verifikasi dokumen.'}];
+  data['Temuan rekonsiliasi']=findings;
+ }
  include('Penukaran','/rewards/redemptions',()=>repo.getRedemptions().filter(t=>own(t.householdId)));
  include('Green Point','/rewards/points',()=>repo.getPointTransactions().filter(t=>own(t.householdId)));
  include('Gudang','/inventory',()=>repo.getInventory());

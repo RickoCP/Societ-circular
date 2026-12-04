@@ -155,7 +155,7 @@ async function main(){
    assert.equal(cashAfterVoid.filter((x:any)=>x.referenceNo===withdrawal.id&&x.category==='BANK_WITHDRAWAL_REVERSAL')[0].amountRp,2000);
    // Confirm canonical relational representation, and preserve its order during V4 -> V5 migration.
    const pg=databasePool();
-   const saved=await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1]);assert.equal(saved.rows[0].entity_version,5);
+   const saved=await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1]);assert.equal(saved.rows[0].entity_version,6);
    const salePayload=(await pg.query("SELECT payload FROM societ_v2_sales WHERE tenant_id=$1 AND id=$2",[tenant1,sale.id])).rows[0].payload;
    assert.equal(salePayload.allocations,undefined);assert.equal(salePayload.allocationRecorded,true);
    const allocations=(await pg.query("SELECT deposit_id,weight_grams,cost_rp FROM societ_sale_allocations WHERE tenant_id=$1 AND sale_id=$2 ORDER BY allocation_order",[tenant1,sale.id])).rows;
@@ -170,7 +170,7 @@ async function main(){
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
    const migrated=(await call('/offtakers/sales','GET',undefined,a)).body.sales.find((x:any)=>x.id===sale.id);
    assert.deepEqual(migrated.allocations,sale.allocations);
-   assert.equal((await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1])).rows[0].entity_version,5);
+   assert.equal((await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1])).rows[0].entity_version,6);
    assert.deepEqual((await call('/tps/residue-transfer','GET',undefined,a)).body.transfers.find((x:any)=>x.id===transfer.id).allocations,transfer.allocations);
    // Replaying an old success must be denied after a collector loses the assignment.
    const collectorEmail='collector'+suffix+'@example.invalid';
@@ -198,6 +198,21 @@ async function main(){
    await post('/finance/opening-reviews/'+opening.id+'/decide',{decision:'APPROVED',reason:'Synthetic review'},a,200);
    const historicalWallet=(await call('/households/'+historical.id,'GET',undefined,a)).body.household;
    assert.equal(historicalWallet.bankBalance,5000);assert.equal(historicalWallet.greenPoints,10);
+   // Legacy reward stock is recognized without modifying the available stock.
+   const legacyReward=(await post('/rewards/catalog',{name:'Synthetic legacy reward',category:'SEED',pointsRequired:5,stock:4,description:'Test',imageUrl:''})).reward;
+   await pg.query("DELETE FROM societ_v2_reward_movements WHERE tenant_id=$1 AND reward_id=$2",[tenant1,legacyReward.id]);
+   const operatorEmail='operator'+suffix+'@example.invalid';
+   await post('/accounts',{name:'Waste Bank Operator',email:operatorEmail,role:'WASTE_BANK_OPERATOR',password});
+   const operator=await login(operatorEmail,password);
+   const rewardOpening={rewardId:legacyReward.id,openingStock:4,reference:'Synthetic inventory sheet',reason:'Historical opening'};
+   assert.equal((await call('/rewards/opening-reviews','POST',{...rewardOpening,openingStock:5},operator,randomUUID())).status,409);
+   const rewardReview=(await post('/rewards/opening-reviews',rewardOpening,operator)).review;
+   assert.equal((await call('/rewards/opening-reviews','GET',undefined,citizenToken)).status,403);
+   assert.equal((await call('/rewards/opening-reviews/'+rewardReview.id+'/decide','POST',{decision:'APPROVED',reason:'Not allowed'},operator,randomUUID())).status,403);
+   await post('/rewards/catalog/'+legacyReward.id+'/restock',{quantity:2,reason:'New stock'});
+   await post('/rewards/opening-reviews/'+rewardReview.id+'/decide',{decision:'APPROVED',reason:'Synthetic verification'},a,200);
+   assert.equal((await call('/rewards/catalog','GET',undefined,a)).body.catalog.find((x:any)=>x.id===legacyReward.id).stock,6);
+   assert.equal((await pg.query("SELECT count(*)::int AS n FROM societ_v2_reward_opening_reviews WHERE tenant_id=$1 AND reward_id=$2",[tenant1,legacyReward.id])).rows[0].n,1);
    const ledger=await call('/finance/reconciliation','GET',undefined,a);
    assert.equal(ledger.status,200);assert.equal(ledger.body.reconciliation.balanced,true,JSON.stringify(ledger.body));
    assert.equal((await call('/accounts/'+account.id,'PATCH',{active:false},a)).status,200);

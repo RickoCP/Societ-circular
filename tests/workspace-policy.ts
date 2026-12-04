@@ -11,6 +11,8 @@ assert.equal(canRead({role:'COLLECTOR',collectorId:'c1'},'/routes'),true);
 assert.equal(canRead({role:'COLLECTOR',collectorId:'c1'},'/households'),false);
 assert.equal(canRead({role:'TREASURER'},'/finance/reconciliation'),true);
 assert.equal(canRead({role:'TPS_OPERATOR'},'/routes'),true);
+assert.equal(canRead({role:'VILLAGE_ADMIN'},'/finance/reconciliation'),false);
+assert.equal(canRead(citizen,'/rewards/opening-reviews'),false);
 assert.equal(canRead({role:'UNKNOWN'},'/households'),false);
 assert.equal(csvCell('=1+1'),'"\'=1+1"');
 assert.equal(csvCell(' +1'),'"\' +1"');

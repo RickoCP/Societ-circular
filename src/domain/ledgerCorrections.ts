@@ -16,3 +16,9 @@ export function rewardRefund(stock:number,balance:number,points:number,status:st
 export function validateOpeningDifference(bankDifference:number,pointDifference:number,claimedBank:number,claimedPoints:number){
  if(![bankDifference,pointDifference,claimedBank,claimedPoints].every(v=>Number.isSafeInteger(v)&&v>=0)||claimedBank!==bankDifference||claimedPoints!==pointDifference||!(claimedBank||claimedPoints))throw new Error('Saldo awal tidak sesuai selisih ledger; diperlukan investigasi');
 }
+
+export function validateRewardOpening(stock:number,deltas:number[],claimed:number){
+ const difference=stock-deltas.reduce((sum,delta)=>sum+delta,0);
+ if(![stock,claimed,difference].every(v=>Number.isSafeInteger(v)&&v>=0)||!deltas.every(Number.isSafeInteger)||difference!==claimed)throw new Error('Stok awal tidak sesuai selisih ledger; diperlukan investigasi');
+ return difference;
+}

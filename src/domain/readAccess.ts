@@ -13,7 +13,8 @@ export function canRead(u:Reader,path:string):boolean{
  }
  if(role==='COLLECTOR')return !!u.collectorId&&(['/pickups','/routes'].includes(path)||/^\/pickups\/[^/]+\/evidence$/.test(path));
  let allow:string[]=[];
- if(path.startsWith('/finance'))allow=finance;
+ if(['/finance/reconciliation','/finance/opening-reviews'].includes(path))allow=['TPS_MANAGER','TREASURER','SUPER_ADMIN'];
+ else if(path.startsWith('/finance'))allow=finance;
  else if(path.startsWith('/audit-logs'))allow=finance;
  else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=bank;
  else if(path.startsWith('/rewards')||path.startsWith('/price-changes'))allow=bank;

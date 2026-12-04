@@ -19,6 +19,10 @@ export function buildAlerts(data:Record<string,AlertRow[]>,now=Date.now()):Opera
  for(const c of data.Pengaduan||[])if(!['RESOLVED','CLOSED'].includes(String(c.status))&&['EMERGENCY','HIGH'].includes(String(c.priority)))add('Pengaduan',c,'Pengaduan prioritas',String(c.ticketNo||'Tiket')+' · '+String(c.priority),'urgent');
  for(const r of data.Penukaran||[])if(r.status==='READY_FOR_PICKUP')add('Penukaran',r,'Reward siap diambil',String(r.rewardName||'Reward'),'info');
  for(const p of data['Riwayat harga']||[])if(p.status==='PENDING')add('Riwayat harga',p,'Pengajuan harga menunggu keputusan',String(p.materialName||'Material'),'attention');
+ for(const p of data['Saldo awal']||[])if(p.status==='PENDING')add('Saldo awal',p,'Saldo awal menunggu keputusan',String(p.householdName||'Warga'),'attention');
+ for(const p of data['Stok awal reward']||[])if(p.status==='PENDING')add('Stok awal reward',p,'Stok awal reward menunggu keputusan',String(p.rewardName||'Reward'),'attention');
+ const recon=data['Ringkasan rekonsiliasi']?.[0];
+ if(recon?.status==='REVIEW_REQUIRED')add('Rekonsiliasi',recon,'Rekonsiliasi perlu diperiksa',String(recon.findingsCount||0)+' temuan tercatat','attention');
  const rank={urgent:0,attention:1,info:2};
  return alerts.sort((a,b)=>rank[a.severity]-rank[b.severity]||a.id.localeCompare(b.id));
 }
