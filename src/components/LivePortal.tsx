@@ -1,6 +1,7 @@
 import {useEffect,useState,useRef} from 'react';
 import {listPending,putPending,removePending,type PendingPickup} from '../services/pickupOutbox';
 import type {FormEvent} from 'react';
+import {OperationPanel} from './OperationPanel';
 type User={id:string;name:string;role:string;tenantId:string;householdId?:string};
 type Row=Record<string,unknown>;
 class HttpError extends Error {constructor(message:string,public status:number){super(message);}}
@@ -9,7 +10,8 @@ const sections=[
  ['Bank sampah','/waste-bank/transactions','transactions'],['Iuran','/finance/subscriptions','invoices'],['Pengaduan','/complaints','complaints'],
  ['Armada','/vehicles','vehicles'],['Petugas','/collectors','collectors'],['Penimbangan','/tps/weighing','weighings'],
  ['Batch','/tps/batches','batches'],['Residu','/tps/residue-transfer','transfers'],['Pengepul','/offtakers','offtakers'],
- ['Penjualan','/offtakers/sales','sales'],['Kas','/finance/cashflow','cashflow'],['Audit','/audit-logs','auditLogs']
+ ['Penjualan','/offtakers/sales','sales'],['Kas','/finance/cashflow','cashflow'],['Audit','/audit-logs','auditLogs'],
+ ['Reward','/rewards/catalog','catalog'],['Penukaran','/rewards/redemptions','redemptions'],['Green Point','/rewards/points','points'],['Gudang','/inventory','inventory'],['Rute','/routes','routes'],['Akun','/accounts','accounts']
 ] as const;
 export function LivePortal(){
  const [token,setToken]=useState(''),[user,setUser]=useState<User|null>(null);
@@ -51,7 +53,9 @@ export function LivePortal(){
        if(sessionRef.current!==token||!navigator.onLine)break;
        if(row.error)continue;
        try{
-         await request('/pickups','POST',row.body,row.key);
+         const path=row.path||'/pickups';
+         if(path!=='/pickups'&&!/^\/pickups\/[A-Za-z0-9_-]+\/(verify|fail|transition)$/.test(path)){await putPending({...row,error:'Jenis antrean tidak diizinkan'});continue;}
+         await request(path,'POST',row.body,row.key);
          await removePending(owner,row.key);
        }catch(e){
          if(e instanceof HttpError&&[400,403,404,409,422].includes(e.status)){
@@ -68,33 +72,42 @@ export function LivePortal(){
    void listPending(owner).then(rows=>{if(sessionRef.current===token)setPending(rows);}).catch(()=>{});
    if(online)void syncPending();
  },[token,owner,online]);
- async function submitPickup(body:PendingPickup['body']){
-   if(!offlineConsent){await mutate('/pickups',body);return;}
+ async function submitPickup(body:PendingPickup['body'],path='/pickups'):Promise<boolean>{
+   if(!offlineConsent)return mutate(path,body);
    setBusy(true);setMessage('');
    try{
      const rows=await listPending(owner);
      if(rows.length>=100)throw new Error('Antrean penuh. Sinkronkan atau hapus laporan yang ditolak.');
      const signature=JSON.stringify(body);
-     const duplicate=rows.find(r=>!r.error&&JSON.stringify(r.body)===signature);
-     if(!duplicate)await putPending({key:crypto.randomUUID(),owner,createdAt:Date.now(),body});
-     if(sessionRef.current!==token)return;
+     const duplicate=rows.find(r=>!r.error&&(r.path||'/pickups')===path&&JSON.stringify(r.body)===signature);
+     if(!duplicate)await putPending({key:crypto.randomUUID(),owner,createdAt:Date.now(),body,path});
+     if(sessionRef.current!==token)return false;
      setPending(await listPending(owner));
      setMessage('Laporan masuk antrean lokal. Belum dikonfirmasi server.');
      if(navigator.onLine)await syncPending();
-   }catch(e){setMessage((e as Error).message+' — laporan belum dikonfirmasi.');}
+     return true;
+   }catch(e){setMessage((e as Error).message+' — laporan belum dikonfirmasi.');return false;}
    finally{setBusy(false);}
  }
  async function signIn(e:FormEvent){e.preventDefault();setBusy(true);setMessage('');try{
    const r=await request('/auth/login','POST',{email,password});sessionRef.current=r.token;setToken(r.token);setUser(r.user);
  }catch(e){setMessage((e as Error).message);}finally{setPassword('');setBusy(false);}}
- async function mutate(path:string,body:unknown){
+ async function mutate(path:string,body:unknown,method='POST'):Promise<boolean>{
+   if(!navigator.onLine){setMessage('Koneksi dibutuhkan untuk tindakan ini.');return false;}
+   if(busy||sessionRef.current!==token||!token)return false;
    setBusy(true);setMessage('');
-   const signature=path+JSON.stringify(body);
+   const account=path==='/accounts'||path.startsWith('/accounts/');
+   // Do not persist a password or its fingerprint in UI retry state.
+   const signature=account?'':method+path+JSON.stringify(body);
    const key=requestKey?.signature===signature?requestKey.key:crypto.randomUUID();
-   setRequestKey({signature,key});
-   try{await request(path,'POST',body,key);setRequestKey(null);setMessage('Data tersimpan di server.');await refresh();}
-   catch(e){setMessage((e as Error).message+' — jika mengulang, gunakan input yang sama.');}
+   if(!account)setRequestKey({signature,key});
+   try{await request(path,method,method==='DELETE'?undefined:body,account?undefined:key);if(sessionRef.current!==token)return false;setRequestKey(null);setMessage('Data tersimpan di server.');await refresh();return true;}
+   catch(e){if(sessionRef.current===token)setMessage((e as Error).message+(account?'':' — jika mengulang, gunakan input yang sama.'));return false;}
    finally{setBusy(false);}
+ }
+ async function actionSubmit(path:string,body:Record<string,unknown>,method:string,offline:boolean){
+   if(offline&&method==='POST'&&offlineConsent)return submitPickup(body,path);
+   return mutate(path,body,method);
  }
  const inputClass='border rounded-lg p-3 w-full bg-white text-slate-900';
  const buttonClass='bg-emerald-700 text-white rounded-lg p-3 font-semibold disabled:opacity-50';
@@ -113,14 +126,17 @@ export function LivePortal(){
  <h2 className="font-bold">Laporkan sampah siap diambil</h2><label className="block">Jenis sampah<select className={inputClass} value={waste} onChange={e=>setWaste(e.target.value)}>{['ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL'].map(v=><option key={v}>{v}</option>)}</select></label>
  <label className="block">Jumlah kantong<input className={inputClass} type="number" min={1} max={100} required value={bags} onChange={e=>setBags(Number(e.target.value))}/></label>
  <label className="block">Catatan<textarea className={inputClass} value={notes} onChange={e=>setNotes(e.target.value)}/></label><label className="flex gap-2 text-sm items-start"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Izinkan antrean offline di perangkat pribadi. Isi laporan disimpan lokal hingga berhasil terkirim; jangan masukkan data sensitif.</label><button className={buttonClass} disabled={busy||(!online&&!offlineConsent)}>Kirim laporan</button></form>
- {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{row.body.wasteType} · {row.body.bagCount} kantong · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
+
  <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void mutate('/complaints',{householdId:user.householdId,category:'MISSED_PICKUP',description:complaint});}}>
  <h2 className="font-bold">Pengaduan pengangkutan</h2><label className="block">Keluhan<textarea className={inputClass} required value={complaint} onChange={e=>setComplaint(e.target.value)}/></label><button className={buttonClass} disabled={busy||!online}>Kirim pengaduan</button></form></>}
+ {user.role==='COLLECTOR'&&<label className="flex gap-2 bg-white p-4 rounded-xl text-sm"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Simpan tindakan pickup sementara pada perangkat pribadi ketika jaringan tidak tersedia.</label>}
+  {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{String(row.body.wasteType||row.body.status||row.body.rating||row.body.reason||'Pickup')} · {row.path&&row.path!=='/pickups'?'Tindakan petugas':String(row.body.bagCount||0)+' kantong'} · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
+ <OperationPanel role={user.role} data={data} busy={busy} online={online} consent={offlineConsent} submit={actionSubmit}/>
  {Object.entries(data).map(([label,rows])=><details key={label} className="bg-white rounded-xl p-4"><summary className="font-bold cursor-pointer">{label} ({rows.length})</summary>
- {!rows.length?<p className="text-sm mt-2">Belum ada data.</p>:<div className="space-y-2 mt-3">{rows.slice(0,100).map((r,i)=><article key={String(r.id??i)} className="border rounded-lg p-3 break-words">
+ {!rows.length?<p className="text-sm mt-2">Belum ada data.</p>:<div className="space-y-2 mt-3">{rows.map((r,i)=><article key={String(r.id??i)} className="border rounded-lg p-3 break-words">
  {Object.entries(r).filter(([k,v])=>!['id','householdId','lat','lng','phone'].includes(k)&&v!==null&&typeof v!=='object').map(([k,v])=><p key={k} className="text-sm"><span className="text-slate-500">{k}: </span>{String(v)}</p>)}</article>)}</div>}
  </details>)}
- <p className="text-sm text-slate-600">Portal operasional tahap awal. Modul mutasi lainnya masih memerlukan migrasi UI; mode demo tidak menyimpan data operasional.</p>
+ <p className="text-sm text-slate-600">Mode operasional: setiap perubahan harus dikonfirmasi oleh server. Antrean lokal bukan bukti transaksi selesai. Tampilan ini berbeda dari UI demo.</p>
  </>}
  </div></main>;
 }

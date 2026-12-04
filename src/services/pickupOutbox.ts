@@ -1,7 +1,8 @@
 // IndexedDB outbox contains only explicitly opted-in pickup submissions, never credentials.
 export interface PendingPickup {
  key:string; owner:string; createdAt:number;
- body:{householdId:string;wasteType:string;bagCount:number;estVolumeLiters:number;notes:string};
+ path?:string;
+ body:Record<string,unknown>;
  error?:string;
 }
 function openDatabase():Promise<IDBDatabase>{

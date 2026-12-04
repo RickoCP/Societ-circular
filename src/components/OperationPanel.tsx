@@ -1,0 +1,99 @@
+import {useState,type FormEvent} from 'react';
+type Row=Record<string,unknown>;
+type Field={key:string;label:string;type?:'number'|'password'|'date'|'email'|'list'|'bool';options?:string[];source?:string;optional?:boolean;min?:number;step?:string;filter?:(row:Row)=>boolean;initial?:string};
+type Action={label:string;path:string;roles:string[];method?:'POST'|'PATCH'|'DELETE';fields:Field[];offline?:boolean};
+const root=['SUPER_ADMIN','TPS_MANAGER'],ops=[...root,'FIELD_COORDINATOR'],bank=[...root,'WASTE_BANK_OPERATOR'],money=[...root,'TREASURER'],tps=[...root,'TPS_OPERATOR'],people=[...root,'FIELD_COORDINATOR','VILLAGE_ADMIN'],collector=[...ops,'COLLECTOR'];
+const citizen=['CITIZEN','BUSINESS_PARTNER'];
+const text=(key:string,label:string,optional=false):Field=>({key,label,optional});
+const n=(key:string,label:string,min=0,step='any'):Field=>({key,label,type:'number',min,step});
+const choice=(key:string,label:string,options:string[]):Field=>({key,label,options});
+const select=(key:string,label:string,source:string,filter?:(row:Row)=>boolean):Field=>({key,label,source,filter});
+const id= (source:string,filter?:(row:Row)=>boolean)=>select('_id','Pilih data',source,filter);
+const status=(...values:string[])=>(r:Row)=>values.includes(String(r.status));
+const active=(r:Row)=>r.active!==false;
+const waste=['ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL'];
+const plans=['RESIDENTIAL','BUSINESS_SMALL','BUSINESS_MEDIUM','BUSINESS_LARGE'];
+const materials=['PLASTIC','PAPER','METAL','GLASS','ORGANIC_PROCESSED','OTHER'];
+const batch=['COMPOST_AEROBIC','MAGGOT_BSF','SHREDDING','RESIDUE_BALING'];
+const actions:Action[]=[
+ {label:'Daftarkan warga / mitra',path:'/households',roles:people,fields:[text('headName','Nama'),text('phone','Telepon',true),text('address','Alamat'),text('rt','RT'),text('rw','RW'),choice('type','Jenis',['HOUSEHOLD','BUSINESS']),choice('subscriptionPlan','Paket',plans),n('membersCount','Jumlah anggota',1,'1'),{key:'lat',label:'Latitude terkonfirmasi',type:'number',step:'any'},{key:'lng',label:'Longitude terkonfirmasi',type:'number',step:'any'}]},
+ {label:'Ubah status pelanggan',path:'/households/:id',method:'PATCH',roles:people,fields:[id('Warga'),{key:'active',label:'Aktif',type:'bool'}]},
+ {label:'Tambah armada',path:'/vehicles',roles:ops,fields:[text('plateNumber','Nomor polisi'),text('name','Nama armada'),choice('type','Jenis',['Motor Roda Tiga','Pick-up','Dump Truck']),n('capacityKg','Kapasitas kg',1)]},
+ {label:'Tambah petugas',path:'/collectors',roles:ops,fields:[text('name','Nama'),text('phone','Telepon'),{...select('vehicleId','Armada','Armada'),optional:true}]},
+ {label:'Status armada',path:'/vehicles/:id',method:'PATCH',roles:ops,fields:[id('Armada'),choice('status','Status',['AVAILABLE','ASSIGNED','ON_ROUTE','FULL','MAINTENANCE','BROKEN'])]},
+ {label:'Absensi petugas',path:'/collectors/:id',method:'PATCH',roles:ops,fields:[id('Petugas'),choice('attendanceStatus','Kehadiran',['PRESENT','ON_DUTY','LEAVE','OFF'])]},
+ {label:'Tugaskan pickup',path:'/pickups/:id/assign',roles:ops,fields:[id('Penjemputan',r=>status('REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED')(r)&&r.wasteType!=='B3_SPECIAL'),select('collectorId','Petugas','Petugas',active),select('vehicleId','Kendaraan','Armada',r=>!['FULL','MAINTENANCE','BROKEN'].includes(String(r.status)))]},
+ {label:'Mulai perjalanan',path:'/pickups/:id/transition',roles:collector,offline:true,fields:[id('Penjemputan',status('ASSIGNED')),choice('status','Status',['ON_ROUTE'])]},
+ {label:'Tiba di rumah',path:'/pickups/:id/transition',roles:collector,offline:true,fields:[id('Penjemputan',status('ON_ROUTE')),choice('status','Status',['ARRIVED'])]},
+ {label:'Verifikasi pengambilan',path:'/pickups/:id/verify',roles:collector,offline:true,fields:[id('Penjemputan',status('ARRIVED')),choice('rating','Kualitas pemilahan',['EXCELLENT','GOOD','CONTAMINATED','UNSORTED']),text('notes','Catatan',true)]},
+ {label:'Pickup gagal',path:'/pickups/:id/fail',roles:collector,offline:true,fields:[id('Penjemputan',status('ASSIGNED','ON_ROUTE','ARRIVED')),choice('reason','Alasan',['NOT_FOUND','NOT_PUT_OUT','UNSORTED','ACCESS_BLOCKED','VEHICLE_FULL','VEHICLE_BROKEN','ROAD_IMPASSABLE','HAZARDOUS_CONDITION','OTHER']),text('notes','Catatan')]},
+ {label:'Serah terima ke TPS',path:'/pickups/:id/transition',roles:collector,offline:true,fields:[id('Penjemputan',status('COLLECTED')),choice('status','Status',['DELIVERED_TO_TPS'])]},
+ {label:'Status pengolahan pickup',path:'/pickups/:id/transition',roles:tps,fields:[id('Penjemputan',status('DELIVERED_TO_TPS','WEIGHED')),choice('status','Status',['WEIGHED','PROCESSED'])]},
+ {label:'Tambah material bank sampah',path:'/materials',roles:bank,fields:[text('code','Kode'),text('name','Material'),choice('category','Kategori',materials),text('unit','Satuan'),text('grade','Grade'),n('purchasePricePerKg','Harga beli Rp/kg',0,'1'),n('sellingPricePerKg','Harga jual Rp/kg',0,'1')]},
+ {label:'Perbarui harga material',path:'/materials/:id',method:'PATCH',roles:bank,fields:[id('Material'),n('purchasePricePerKg','Harga beli Rp/kg',0,'1'),n('sellingPricePerKg','Harga jual Rp/kg',0,'1')]},
+ {label:'Setoran bank sampah',path:'/waste-bank/transactions',roles:[...bank,'TREASURER'],fields:[select('householdId','Nasabah','Warga',active),select('materialId','Material','Material'),n('grossWeightKg','Bruto kg',0.01),n('deductionKg','Potongan kg'),text('notes','Catatan',true)]},
+ {label:'Penarikan tabungan',path:'/waste-bank/withdraw',roles:money,fields:[select('householdId','Nasabah','Warga',active),n('amountRp','Nominal Rp',1,'1')]},
+ {label:'Koreksi transaksi bank sampah (void)',path:'/waste-bank/transactions/:id/void',roles:root,fields:[id('Bank sampah',r=>!r.voided)]},
+ {label:'Tambah pengepul',path:'/offtakers',roles:[...bank,'TREASURER'],fields:[text('name','Nama kontak'),text('companyName','Perusahaan'),text('phone','Telepon'),{key:'materialsAccepted',label:'Material diterima (pisahkan koma)',type:'list'},text('paymentTerm','Termin pembayaran'),choice('contractStatus','Status kontrak',['ACTIVE','TRIAL','EXPIRED'])]},
+ {label:'Penjualan material',path:'/offtakers/sales',roles:[...bank,'TREASURER'],fields:[select('offtakerId','Pengepul','Pengepul',r=>r.contractStatus==='ACTIVE'),select('materialId','Material','Material'),n('weightKg','Berat kg',0.01),n('salePricePerKg','Harga Rp/kg',1,'1')]},
+ {label:'Penimbangan TPS',path:'/tps/weighing',roles:tps,fields:[text('vehiclePlate','Nomor polisi'),text('collectorName','Petugas'),text('routeZone','Zona'),choice('wasteType','Jenis sampah',waste),n('grossKg','Bruto kg',0.01),n('tareKg','Tara kg')]},
+ {label:'Mulai batch pengolahan',path:'/tps/batches',roles:tps,fields:[choice('method','Metode',batch),n('inputKg','Berat masuk kg',0.01),text('notes','Catatan')]},
+ {label:'Panen batch',path:'/tps/batches/:id/harvest',roles:tps,fields:[id('Batch',r=>r.status!=='HARVESTED'),n('outputKg','Hasil kg'),n('residueKg','Residu kg')]},
+ {label:'Pengiriman residu',path:'/tps/residue-transfer',roles:tps,fields:[n('weightKg','Berat kg',0.01),text('vehiclePlate','Nomor polisi'),text('destinationTpa','Tujuan TPA'),text('notes','Catatan',true)]},
+ {label:'Catat mutasi kas',path:'/finance/cashflow',roles:money,fields:[choice('type','Jenis',['INCOME','EXPENSE']),choice('category','Kategori',['COMPOST_SALE','MAGGOT_SALE','SALARY','FUEL_MAINTENANCE','ELECTRICITY_UTILITY','OPERATIONAL_OTHER']),text('title','Uraian'),n('amountRp','Nominal Rp',1,'1'),{key:'date',label:'Tanggal',type:'date'}]},
+ {label:'Bayar iuran',path:'/finance/subscriptions',roles:money,fields:[select('householdId','Warga','Warga',active),text('period','Periode YYYY-MM')]},
+ {label:'Tangani pengaduan',path:'/complaints/:id',method:'PATCH',roles:people,fields:[id('Pengaduan',r=>r.status!=='CLOSED'),choice('status','Status',['ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED']),text('assignedStaff','Petugas',true),text('resolutionNotes','Catatan',true)]},
+ {label:'Tambah reward',path:'/rewards/catalog',roles:bank,fields:[text('name','Nama reward'),choice('category','Kategori',['SEED','FERTILIZER','GARDEN_KIT','GROCERY']),n('pointsRequired','Poin dibutuhkan',1,'1'),n('stock','Stok',0,'1'),text('description','Deskripsi'),{key:'imageUrl',label:'URL gambar',optional:true,initial:''}]},
+ {label:'Tukar Green Point',path:'/rewards/redemptions',roles:[...bank,...citizen],fields:[select('householdId','Nasabah','Warga',active),select('rewardId','Reward','Reward',r=>Number(r.stock)>0)]},
+ {label:'Status penukaran reward',path:'/rewards/redemptions/:id/transition',roles:bank,fields:[id('Penukaran',status('PENDING','READY_FOR_PICKUP')),choice('status','Status',['READY_FOR_PICKUP','COLLECTED'])]},
+ {label:'Batalkan laporan warga',path:'/pickups/:id',method:'DELETE',roles:[...ops,...citizen],fields:[id('Penjemputan',status('REPORTED','SCHEDULED'))]}
+];
+const accountRoles=['FIELD_COORDINATOR','COLLECTOR','TPS_OPERATOR','WASTE_BANK_OPERATOR','TREASURER','CITIZEN','BUSINESS_PARTNER'];
+const input='w-full border rounded-lg bg-white p-3';
+function rowLabel(r:Row){return String(r.headName||r.householdName||r.name||r.companyName||r.ticketNo||r.code||r.plateNumber||r.materialName||r.id)+' · '+String(r.status||r.role||r.wasteType||'');}
+function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data:Record<string,Row[]>;busy:boolean;online:boolean;consent:boolean;submit:(path:string,body:Record<string,unknown>,method:string,offline:boolean)=>Promise<boolean>}){
+ const [message,setMessage]=useState('');
+ const [role,setRole]=useState('FIELD_COORDINATOR');
+ const fields=action.path==='/accounts'?action.fields.filter(f=>f.key!=='householdId'&&f.key!=='collectorId'||f.key==='householdId'&&citizen.includes(role)||f.key==='collectorId'&&role==='COLLECTOR'):action.fields;
+ async function send(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();setMessage('');
+  const form=e.currentTarget,raw=new FormData(form),body:Record<string,unknown>={};
+  let path=action.path;
+  for(const field of fields){
+   const value=String(raw.get(field.key)??'');
+   if(field.key==='_id'){path=path.replace(':id',encodeURIComponent(value));continue;}
+   if(field.optional&&!value){if(field.key==='imageUrl')body[field.key]='';continue;}
+   body[field.key]=field.type==='number'?Number(value):field.type==='bool'?value==='true':field.type==='list'?value.split(',').map(v=>v.trim()).filter(Boolean):value;
+  }
+  if(path.includes(':id')){setMessage('Pilih data terlebih dahulu');return;}
+  const ok=await submit(path,body,action.method||'POST',!!action.offline);
+  if(ok){form.reset();setRole('FIELD_COORDINATOR');}
+  else if(action.path==='/accounts'){const password=form.elements.namedItem('password') as HTMLInputElement|null;if(password)password.value='';}
+ }
+ return <form onSubmit={send} className="border rounded-xl p-4 space-y-3"><h3 className="font-semibold">{action.label}</h3>
+ {fields.map(f=><label className="block text-sm" key={f.key}>{f.label}
+ {f.options||f.source||f.type==='bool'?<select className={input} name={f.key} required={!f.optional} defaultValue={f.key==='role'?'FIELD_COORDINATOR':f.options?.length===1?f.options[0]:''} onChange={f.key==='role'?e=>setRole(e.target.value):undefined}>
+ {f.options?.length!==1&&<option value="">{f.optional?'Tidak dipilih':'Pilih'}</option>}
+ {f.source?(data[f.source]||[]).filter(f.filter||(()=>true)).map(r=><option key={String(r.id)} value={String(r.id)}>{rowLabel(r)}</option>):(f.options||['true','false']).map(v=><option key={v} value={v}>{v}</option>)}</select>:
+ <input className={input} name={f.key} type={f.type==='list'?'text':f.type||'text'} required={!f.optional} min={f.min} step={f.step} minLength={f.type==='password'?12:undefined} autoComplete={f.type==='password'?'new-password':undefined} defaultValue={f.initial}/>}
+ </label>)}
+ {message&&<p role="alert">{message}</p>}
+ <button disabled={busy||(!online&&!(action.offline&&consent))} className="rounded-lg bg-emerald-700 text-white p-3 font-semibold disabled:opacity-50">{!online?'Simpan antrean':'Simpan ke server'}</button>
+ </form>;
+}
+export function OperationPanel({role,data,busy,online,consent,submit}:{role:string;data:Record<string,Row[]>;busy:boolean;online:boolean;consent:boolean;submit:(path:string,body:Record<string,unknown>,method:string,offline:boolean)=>Promise<boolean>}){
+ const available=actions.filter(a=>a.roles.includes(role));
+ if(root.includes(role)){
+  const roles=role==='SUPER_ADMIN'?['VILLAGE_ADMIN','TPS_MANAGER',...accountRoles]:accountRoles;
+  available.push({label:'Buat akun operasional',path:'/accounts',roles:root,fields:[text('name','Nama'),{key:'email',label:'Email',type:'email'},choice('role','Role',roles),{key:'password',label:'Kata sandi awal',type:'password'},select('householdId','Warga / mitra','Warga',active),select('collectorId','Petugas','Petugas',active)]});
+  available.push({label:'Aktifkan / nonaktifkan akun',path:'/accounts/:id',method:'PATCH',roles:root,fields:[id('Akun'),{key:'active',label:'Aktif',type:'bool'}]});
+  available.push({label:'Reset kata sandi akun',path:'/accounts/:id',method:'PATCH',roles:root,fields:[id('Akun'),{key:'password',label:'Kata sandi baru',type:'password'}]});
+ }
+ const [selected,setSelected]=useState('');
+ const action=available.find(a=>a.label===selected);
+ if(!available.length)return null;
+ return <section className="bg-white rounded-xl p-4 space-y-3"><h2 className="font-bold text-lg">Tindakan operasional</h2>
+ <label className="block text-sm">Pilih pekerjaan<select className={input} value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy}><option value="">Pilih tindakan</option>{available.map(a=><option key={a.label}>{a.label}</option>)}</select></label>
+ {action&&<ActionForm key={action.label} action={action} data={data} busy={busy} online={online} consent={consent} submit={submit}/>}
+ </section>;
+}

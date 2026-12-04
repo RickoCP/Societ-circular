@@ -37,7 +37,8 @@ export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunc
     else if(path.startsWith('/materials'))allow=[...bank,...tps];
     else if(path.startsWith('/tps'))allow=tps;
     else if(path.startsWith('/households'))allow=[...operations,...bank];
-    else if(path.startsWith('/pickups')||path.startsWith('/complaints'))allow=operations;
+    else if(path.startsWith('/pickups'))allow=[...operations,...tps];
+    else if(path.startsWith('/complaints'))allow=operations;
     else if(path.startsWith('/vehicles')||path.startsWith('/collectors'))allow=[...operations,...tps];
     else if(path.startsWith('/analytics'))allow=[...operations,...bank,...tps];
     if(!allow.includes(role)){deny();return;}

@@ -691,6 +691,8 @@ export class Tps3rDatabaseRepository {
       stockKg: params.stockKg ?? 0,
     };
     this.materials.set(mat.id, mat);
+    const inv:InventoryItem={id:'inventory_'+randomUUID(),tpsId:'tps_001',materialCode:mat.code,category:mat.category,name:mat.name,currentStockKg:mat.stockKg,minThresholdKg:0,locationBin:'UNASSIGNED',avgPurchasePrice:mat.purchasePricePerKg,estSalesPrice:mat.sellingPricePerKg};
+    this.inventory.set(inv.id,inv);
     this.recordAudit(actorName, actorRole, 'CREATE_MATERIAL', 'WasteMaterial', `Menambah katalog material ${mat.code} - ${mat.name}`);
     return mat;
   }
@@ -710,6 +712,7 @@ export class Tps3rDatabaseRepository {
     };
     if (!Number.isSafeInteger(updated.purchasePricePerKg) || !Number.isSafeInteger(updated.sellingPricePerKg) || updated.purchasePricePerKg < 0 || updated.sellingPricePerKg < updated.purchasePricePerKg || Array.from(this.materials.values()).some(m=>m.id!==id&&m.code===updated.code)) throw new Error('Kode atau harga material tidak valid');
     this.materials.set(id, updated);
+    for(const inv of this.inventory.values())if(inv.materialCode===existing.code){inv.materialCode=updated.code;inv.name=updated.name;inv.category=updated.category;inv.avgPurchasePrice=updated.purchasePricePerKg;inv.estSalesPrice=updated.sellingPricePerKg;}
     this.recordAudit(actorName, actorRole, 'UPDATE_MATERIAL', 'WasteMaterial', `Memperbarui harga/data ${updated.name} (Beli Rp ${updated.purchasePricePerKg}, Jual Rp ${updated.sellingPricePerKg})`);
     return updated;
   }
@@ -718,6 +721,7 @@ export class Tps3rDatabaseRepository {
     const existing = this.materials.get(id);
     if (!existing) return false;
     this.materials.delete(id);
+    for(const [key,inv] of this.inventory)if(inv.materialCode===existing.code)this.inventory.delete(key);
     this.recordAudit(actorName, actorRole, 'DELETE_MATERIAL', 'WasteMaterial', `Menghapus material ${existing.name}`);
     return true;
   }
