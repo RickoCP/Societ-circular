@@ -6,9 +6,11 @@ import { apiRouter } from '../src/server/routes.ts';
 import { initPersistence } from '../src/server/persistence.ts';
 import { validateAuthConfig } from '../src/server/authMiddleware.ts';
 import { Tps3rDatabaseRepository } from '../src/db/repository.ts';
+import {databasePool} from '../src/db/pool.ts';
 
 async function main(){
  const operational=process.env.P0_TEST_POSTGRES==='true';
+ if(operational&&(!process.env.DATABASE_URL||!new URL(process.env.DATABASE_URL).pathname.endsWith('_test')))throw new Error('P0 test requires dedicated database ending in _test');
  process.env.SOCIET_DEMO_MODE=operational?'false':'true';
  const password='test-only-'+randomUUID();
  const salt=randomBytes(16);const passwordHash=salt.toString('hex')+':'+scryptSync(password,salt,64).toString('hex');
@@ -37,9 +39,14 @@ async function main(){
    assert.equal((await call('/households','POST',body,a)).status,400);
    const key=randomUUID();
    const first=await call('/households','POST',body,a,key);assert.equal(first.status,201);
+   const simultaneousKey=randomUUID();
+   const simultaneousBody={...body,headName:'Concurrent synthetic'};
+   const concurrent=await Promise.all([call('/households','POST',simultaneousBody,b,simultaneousKey),call('/households','POST',simultaneousBody,b,simultaneousKey)]);
+   assert.equal(concurrent[0].status,201);assert.equal(concurrent[1].status,201);assert.equal(concurrent[0].body.household.id,concurrent[1].body.household.id);
+   assert.equal((await call('/households','GET',undefined,b)).body.households.length,1);
    const replay=await call('/households','POST',body,a,key);assert.equal(replay.status,201);assert.equal(replay.body.household.id,first.body.household.id);
    assert.equal((await call('/households','POST',{...body,headName:'Changed'},a,key)).status,409);
-   assert.equal((await call('/households','GET',undefined,b)).body.households.length,0);
+   assert.equal((await call('/households','GET',undefined,b)).body.households.length,1);
    assert.equal((await call('/households/'+first.body.household.id,'GET',undefined,b)).status,404);
    assert.equal((await call('/households/'+first.body.household.id,'PATCH',{bankBalance:999999},a,randomUUID())).status,400);
    assert.equal((await call('/households/'+first.body.household.id,'DELETE',undefined,a,randomUUID())).status,409);
@@ -57,7 +64,7 @@ async function main(){
    const citizenWorkspace=(await call('/workspace','GET',undefined,citizenToken)).body;
    assert.equal(citizenWorkspace.data.Warga.length,1);assert.equal(citizenWorkspace.data.Kas,undefined);assert.equal(citizenWorkspace.data.Audit,undefined);assert.equal(citizenWorkspace.metrics,null);
    const otherWorkspace=(await call('/workspace','GET',undefined,b)).body;
-   assert.equal(otherWorkspace.data.Warga.length,0);
+   assert.equal(otherWorkspace.data.Warga.length,1);assert.equal(otherWorkspace.data.Warga.some((x:any)=>x.id===hh),false);
    const vehicle=(await post('/vehicles',{plateNumber:'TEST-'+suffix,name:'Armada',type:'Pick-up',capacityKg:250})).vehicle;
    assert.equal((await call('/vehicles','POST',{plateNumber:'TEST-LOADED',name:'Invalid',type:'Pick-up',capacityKg:250,currentLoadKg:50},a,randomUUID())).status,400);
    assert.equal((await call('/collectors','POST',{name:'Invalid',phone:'-',vehicleId:'missing'},a,randomUUID())).status,400);
@@ -128,6 +135,38 @@ async function main(){
    await post('/waste-bank/transactions/'+withdrawal.id+'/void',{},a,200);
    const cashAfterVoid=(await call('/finance/cashflow','GET',undefined,a)).body.cashflow;
    assert.equal(cashAfterVoid.filter((x:any)=>x.referenceNo===withdrawal.id&&x.category==='BANK_WITHDRAWAL_REVERSAL')[0].amountRp,2000);
+   // Confirm canonical relational representation, and preserve its order during V4 -> V5 migration.
+   const pg=databasePool();
+   const saved=await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1]);assert.equal(saved.rows[0].entity_version,5);
+   const salePayload=(await pg.query("SELECT payload FROM societ_v2_sales WHERE tenant_id=$1 AND id=$2",[tenant1,sale.id])).rows[0].payload;
+   assert.equal(salePayload.allocations,undefined);assert.equal(salePayload.allocationRecorded,true);
+   const allocations=(await pg.query("SELECT deposit_id,weight_grams,cost_rp FROM societ_sale_allocations WHERE tenant_id=$1 AND sale_id=$2 ORDER BY allocation_order",[tenant1,sale.id])).rows;
+   assert.equal(allocations.length,1);assert.equal(allocations[0].deposit_id,deposit.id);assert.equal(Number(allocations[0].weight_grams),2000);
+   const client=await pg.connect();
+   try{
+    await client.query('BEGIN');
+    await client.query('UPDATE societ_tenant_state SET entity_version=4 WHERE tenant_id=$1',[tenant1]);
+    await client.query("UPDATE societ_v2_sales SET payload=(payload-'allocationRecorded')||jsonb_build_object('allocations',$3::jsonb) WHERE tenant_id=$1 AND id=$2",[tenant1,sale.id,JSON.stringify(sale.allocations)]);
+    await client.query("UPDATE societ_v2_residue_transfers SET payload=(payload-'allocationRecorded')||jsonb_build_object('allocations',$3::jsonb) WHERE tenant_id=$1 AND id=$2",[tenant1,transfer.id,JSON.stringify(transfer.allocations)]);
+    await client.query('COMMIT');
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+   const migrated=(await call('/offtakers/sales','GET',undefined,a)).body.sales.find((x:any)=>x.id===sale.id);
+   assert.deepEqual(migrated.allocations,sale.allocations);
+   assert.equal((await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1])).rows[0].entity_version,5);
+   assert.deepEqual((await call('/tps/residue-transfer','GET',undefined,a)).body.transfers.find((x:any)=>x.id===transfer.id).allocations,transfer.allocations);
+   // Replaying an old success must be denied after a collector loses the assignment.
+   const collectorEmail='collector'+suffix+'@example.invalid';
+   await post('/accounts',{name:'Collector A',email:collectorEmail,role:'COLLECTOR',password,collectorId:collector.id});
+   const collectorToken=await login(collectorEmail,password);
+   const secondVehicle=(await post('/vehicles',{plateNumber:'SECOND-'+suffix,name:'Armada B',type:'Pick-up',capacityKg:250})).vehicle;
+   const secondCollector=(await post('/collectors',{name:'Collector B',phone:'-',vehicleId:secondVehicle.id})).collector;
+   const retryPickup=(await post('/pickups',{householdId:hh,wasteType:'RECYCLABLE',bagCount:1,estVolumeLiters:10},citizenToken)).request;
+   await post('/pickups/'+retryPickup.id+'/assign',{collectorId:collector.id,vehicleId:vehicle.id},a,200);
+   const failKey=randomUUID(),failBody={reason:'NOT_FOUND',notes:'Synthetic retry'};
+   assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,200);
+   assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,200);
+   await post('/pickups/'+retryPickup.id+'/assign',{collectorId:secondCollector.id,vehicleId:secondVehicle.id},a,200);
+   assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,403);
    const ledger=await call('/finance/reconciliation','GET',undefined,a);
    assert.equal(ledger.status,200);assert.equal(ledger.body.reconciliation.balanced,true,JSON.stringify(ledger.body));
    assert.equal((await call('/accounts/'+account.id,'PATCH',{active:false},a)).status,200);
