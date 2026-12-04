@@ -46,3 +46,6 @@ Operational sales consume FIFO deposit lots with cumulative integer-rupiah cost 
 
 ## Cash vs receivable accounting
 Operational sales explicitly choose CASH or CREDIT. Credit sales consume inventory but do not add cash until full settlement is recorded by an authorized manager/treasurer. Reconciliation now reports outstanding receivables and expects zero cashflow for unpaid sales. Legacy records retain their original cash treatment; partial payments and invoice aging are not implemented. Local verification on Node 22.16.0: stock-allocation test passed, and git blob hashes of both test and source matched remote commit 7dd47b4. The full pipeline still failed before runner allocation (run 47319224411).
+
+## Entity store V4
+Added typed sale/deposit and residue/source allocation relations, with positive integer-gram quantities and composite foreign keys. Allocations are mirrored from compatibility payloads transactionally. V2/V3 tenant rows migrate lazily; historical transactions without allocations are preserved and remain subject to manual reconciliation. The PostgreSQL DO migration uses an explicit named dollar delimiter, verified in source. Full database normalization and runtime validation remain open.

@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import {Tps3rDatabaseRepository} from './repository.ts';
+import {grams} from '../domain/stockAllocation.ts';
 const collections = [
  ['households','households',true], ['vehicles','vehicles',true], ['collectors','collectors',true],
  ['materials','materials',true], ['offtakers','offtakers',true], ['catalog','reward_catalog',true],
@@ -59,7 +60,7 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query("ALTER TABLE societ_v2_weighings ADD COLUMN IF NOT EXISTS route_id text GENERATED ALWAYS AS (payload->>'routeId') STORED");
  await client.query("ALTER TABLE societ_v2_batches ADD COLUMN IF NOT EXISTS source_weighing_id text GENERATED ALWAYS AS (payload->>'sourceWeighingId') STORED");
  for(const [name,tableName,column,target] of [['societ_weigh_route_fk','societ_v2_weighings','route_id','societ_v2_routes'],['societ_batch_weigh_fk','societ_v2_batches','source_weighing_id','societ_v2_weighings']]){
-  await client.query("DO $ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='"+name+"' AND conrelid='"+tableName+"'::regclass) THEN ALTER TABLE "+tableName+" ADD CONSTRAINT "+name+" FOREIGN KEY(tenant_id,"+column+") REFERENCES "+target+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED; END IF; END $");
+  await client.query("DO $migration$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='"+name+"' AND conrelid='"+tableName+"'::regclass) THEN ALTER TABLE "+tableName+" ADD CONSTRAINT "+name+" FOREIGN KEY(tenant_id,"+column+") REFERENCES "+target+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED; END IF; END; $migration$");
  }
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS societ_weigh_route_unique ON societ_v2_weighings(tenant_id,route_id) WHERE route_id IS NOT NULL');
  await client.query('CREATE INDEX IF NOT EXISTS societ_batch_source_idx ON societ_v2_batches(tenant_id,source_weighing_id)');
@@ -67,6 +68,25 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_pickup_active_unique ON societ_v2_pickups(tenant_id,household_id,(payload->>'wasteType')) WHERE payload->>'status' NOT IN ('COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED')");
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_point_pickup_unique ON societ_v2_point_transactions(tenant_id,pickup_id) WHERE pickup_id IS NOT NULL");
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS societ_inventory_material_unique ON societ_v2_inventory(tenant_id,material_code)');
+ await client.query(`CREATE TABLE IF NOT EXISTS societ_sale_allocations (
+   tenant_id varchar(64) NOT NULL, sale_id text NOT NULL, deposit_id text NOT NULL,
+   weight_grams bigint NOT NULL CHECK(weight_grams>0), cost_rp bigint NOT NULL CHECK(cost_rp>=0),
+   PRIMARY KEY(tenant_id,sale_id,deposit_id),
+   FOREIGN KEY(tenant_id,sale_id) REFERENCES societ_v2_sales(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,deposit_id) REFERENCES societ_v2_bank_transactions(tenant_id,id) DEFERRABLE INITIALLY DEFERRED
+ )`);
+ await client.query(`CREATE TABLE IF NOT EXISTS societ_residue_allocations (
+   tenant_id varchar(64) NOT NULL, transfer_id text NOT NULL, source_key text NOT NULL,
+   weighing_id text, batch_id text, weight_grams bigint NOT NULL CHECK(weight_grams>0),
+   PRIMARY KEY(tenant_id,transfer_id,source_key),
+   CHECK ((weighing_id IS NOT NULL AND batch_id IS NULL AND source_key='weighing:'||weighing_id)
+      OR (batch_id IS NOT NULL AND weighing_id IS NULL AND source_key='batch:'||batch_id)),
+   FOREIGN KEY(tenant_id,transfer_id) REFERENCES societ_v2_residue_transfers(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,weighing_id) REFERENCES societ_v2_weighings(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,batch_id) REFERENCES societ_v2_batches(tenant_id,id) DEFERRABLE INITIALLY DEFERRED
+ )`);
+ await client.query('CREATE INDEX IF NOT EXISTS societ_sale_alloc_deposit_idx ON societ_sale_allocations(tenant_id,deposit_id)');
+ await client.query('CREATE INDEX IF NOT EXISTS societ_residue_alloc_source_idx ON societ_residue_allocations(tenant_id,source_key)');
 }
 function rowsFor(state:Record<string,unknown>,entry:Collection){
  const [key,,isMap]=entry;
@@ -100,8 +120,23 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
  FROM jsonb_to_recordset($2::jsonb) AS x(id text,route_id text,household_id text,pickup_id text,sequence integer,status text,payload jsonb)
  ON CONFLICT(tenant_id,id) DO UPDATE SET route_id=EXCLUDED.route_id,household_id=EXCLUDED.household_id,pickup_id=EXCLUDED.pickup_id,sequence=EXCLUDED.sequence,status=EXCLUDED.status,payload=EXCLUDED.payload`,[tenant,JSON.stringify(stops)]);
  await client.query('DELETE FROM societ_v3_route_stops WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,stops.map(s=>s.id)]);
+ // Source relation mirrors are written within the same transaction as the original entity.
+ const saleAllocations=rowsFor(state,collections.find(e=>e[0]==='materialSales')!).flatMap(row=>{
+  if(!Array.isArray(row.payload.allocations))return [];
+  return row.payload.allocations.map(a=>({sale_id:row.id,deposit_id:a.sourceId,weight_grams:grams(a.weightKg),cost_rp:a.costRp}));
+ });
+ const residueAllocations=rowsFor(state,collections.find(e=>e[0]==='residueTransfers')!).flatMap(row=>{
+  if(!Array.isArray(row.payload.allocations))return [];
+  return row.payload.allocations.map(a=>({transfer_id:row.id,source_key:a.sourceId,weighing_id:String(a.sourceId).startsWith('weighing:')?String(a.sourceId).slice(9):null,batch_id:String(a.sourceId).startsWith('batch:')?String(a.sourceId).slice(6):null,weight_grams:grams(a.weightKg)}));
+ });
+ await client.query('DELETE FROM societ_sale_allocations WHERE tenant_id=$1',[tenant]);
+ await client.query(`INSERT INTO societ_sale_allocations(tenant_id,sale_id,deposit_id,weight_grams,cost_rp)
+ SELECT $1,sale_id,deposit_id,weight_grams,cost_rp FROM jsonb_to_recordset($2::jsonb) AS x(sale_id text,deposit_id text,weight_grams bigint,cost_rp bigint)`,[tenant,JSON.stringify(saleAllocations)]);
+ await client.query('DELETE FROM societ_residue_allocations WHERE tenant_id=$1',[tenant]);
+ await client.query(`INSERT INTO societ_residue_allocations(tenant_id,transfer_id,source_key,weighing_id,batch_id,weight_grams)
+ SELECT $1,transfer_id,source_key,weighing_id,batch_id,weight_grams FROM jsonb_to_recordset($2::jsonb) AS x(transfer_id text,source_key text,weighing_id text,batch_id text,weight_grams bigint)`,[tenant,JSON.stringify(residueAllocations)]);
  // The original tenant row remains the lock and migration marker, no duplicate entity data.
- await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=3,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
+ await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=4,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
 }
 export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entity_version:number;state:Record<string,unknown>}){
  if(row.entity_version===0){
@@ -110,19 +145,19 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
   await saveEntities(client,tenant,repo.exportState());
   return repo;
  }
- if(![2,3].includes(row.entity_version))throw new Error('Unsupported entity store version');
+ if(![2,3,4].includes(row.entity_version))throw new Error('Unsupported entity store version');
  const state:Record<string,unknown>={processedIdempotencyKeys:row.state.processedIdempotencyKeys??[]};
  for(const [key,name,isMap] of collections){
   const result=await client.query('SELECT id,payload FROM '+table(name)+' WHERE tenant_id=$1 ORDER BY ordinal,id',[tenant]);
   state[key]=result.rows.map(r=>isMap?[r.id,r.payload]:r.payload);
  }
- if(row.entity_version===3){
+ if(row.entity_version>=3){
   const rows=await client.query('SELECT route_id,payload FROM societ_v3_route_stops WHERE tenant_id=$1 ORDER BY sequence,id',[tenant]);
   const grouped=new Map<string,unknown[]>();
   for(const stop of rows.rows){const list=grouped.get(stop.route_id)||[];list.push(stop.payload);grouped.set(stop.route_id,list);}
   for(const [id,payload] of state.routes as [string,Record<string,unknown>][])payload.stops=grouped.get(id)||[];
  }
  const repo=Tps3rDatabaseRepository.fromState(state);
- if(row.entity_version===2)await saveEntities(client,tenant,repo.exportState());
+ if(row.entity_version<4)await saveEntities(client,tenant,repo.exportState());
  return repo;
 }

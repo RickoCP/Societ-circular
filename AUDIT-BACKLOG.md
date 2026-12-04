@@ -21,3 +21,6 @@ Base main 1e3df47aa05432eaff2f2d9411d6ef6b12c6a8ac. This is not a live browser/p
 - Replace demo-only images/phone/identity fixtures with clearly synthetic data before public demos; separate demo dataset and environment; accessibility, loading/empty/error states and CSV export testing.
 ## Acceptance
 No production readiness claim until durable data, secure authorization, financial/mass reconciliation, real browser and API tests pass. New fixture enrichment is for demo only, not a migration or synchronization implementation.
+
+## P0 progress — 2026-12-04
+Implementation history and limitations: P0-IMPLEMENTATION.md. FIFO/source-allocation pure tests passed locally against matching Git blob hashes. Operational database now has V4 source relations, but is still hybrid JSONB and relational. Cash vs credit sales and full settlement added. Still open: actual PostgreSQL migration/HTTP integration/browser tests, dependency lockfile, CI runner allocation, complete legacy UI migration, backup/restore and historical opening balance reconciliation. Do not treat source changes as verified production readiness.
