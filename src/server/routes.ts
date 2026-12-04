@@ -9,6 +9,8 @@ import type { Response } from 'express';
 import { accountRouter } from './accountRoutes.ts';
 import { tenantRepository } from './persistence.ts';
 import { validateMutation } from './requestPolicy.ts';
+import {pushRouter} from './push.ts';
+import {planRoad} from './roadRouter.ts';
 import {buildWorkspace} from './workspace.ts';
 import { authenticateToken, authorizeRoles, login, logout } from './authMiddleware.ts';
 import type { AuthenticatedRequest } from './authMiddleware.ts';
@@ -32,9 +34,17 @@ apiRouter.use(authenticateToken);
 apiRouter.post('/auth/logout', logout);
 apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => res.json({ user: req.user }));
 apiRouter.use('/accounts',accountRouter);
+apiRouter.use('/push',pushRouter);
 apiRouter.use(tenantRepository);
 apiRouter.use(validateMutation);
 apiRouter.get('/workspace',(req:AuthenticatedRequest,res:Response)=>res.json(buildWorkspace(req.repository!,req.user!)));
+apiRouter.get('/fleet/positions',authorizeRoles('COLLECTOR','TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>res.json({positions:req.repository!.getFleetPositions(req.user!.role==='COLLECTOR'?req.user!.collectorId:undefined)}));
+apiRouter.post('/fleet/position',authorizeRoles('COLLECTOR'),(req:AuthenticatedRequest,res:Response)=>{try{const u=req.user!;if(u.role!=='COLLECTOR'||!u.collectorId)throw new Error('Petugas diperlukan');const {routeId,...position}=req.body;res.status(201).json({position:req.repository!.reportFleetPosition(routeId,position,u.collectorId,u.id)});}catch(e){res.status(409).json({error:e instanceof Error?e.message:'GPS ditolak'});}});
+apiRouter.post('/fleet/stop',authorizeRoles('COLLECTOR'),(req:AuthenticatedRequest,res:Response)=>{const u=req.user!;if(u.role!=='COLLECTOR'||!u.collectorId){res.status(403).json({error:'Petugas diperlukan'});return;}req.repository!.stopFleetPosition(u.collectorId,u.id);res.json({ok:true});});
+apiRouter.post('/routes/:id/road-plan',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),async(req:AuthenticatedRequest,res:Response)=>{
+ try{const input=req.repository!.getRoadPlanningInput(req.params.id);const plan=await planRoad(input.origin,input.stops);res.json({route:req.repository!.applyRoadPlan(req.params.id,plan,req.user!.name,req.user!.role)});}catch(e){res.status(409).json({error:e instanceof Error?e.message:'Rute jalan tidak tersedia'});}
+});
+
 
 
 
@@ -761,6 +771,13 @@ apiRouter.post('/finance/opening-reviews',authorizeRoles('TREASURER','TPS_MANAGE
 });
 apiRouter.post('/finance/opening-reviews/:id/decide',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
  try{res.json({review:req.repository!.decideOpening(req.params.id,req.body.decision,req.body.reason,req.user!.id,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Pengajuan perlu pemeriksa berbeda atau selisih telah berubah'});}
+});
+apiRouter.get('/finance/historical-reviews',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({reviews:req.repository!.getHistoricalReviews()}));
+apiRouter.post('/finance/historical-reviews',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json(req.repository!.proposeHistoricalReview(req.body,req.user!.id,req.user!.name,req.user!.role));}catch(e){res.status(409).json({error:e instanceof Error?e.message:'Rekonsiliasi tidak valid'});}
+});
+apiRouter.post('/finance/historical-reviews/:id/decide',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({review:req.repository!.decideHistoricalReview(req.params.id,req.body.decision,req.body.reason,req.user!.id,req.user!.name,req.user!.role)});}catch(e){res.status(409).json({error:e instanceof Error?e.message:'Keputusan tidak valid'});}
 });
 apiRouter.get('/finance/reconciliation',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({reconciliation:req.repository!.reconcileLedgers()}));
 

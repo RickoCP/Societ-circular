@@ -10,8 +10,14 @@ test('operational login, mobile layout, role-scoped records and logout',async({p
  await page.getByRole('button',{name:'Tindakan',exact:true}).click();
  await page.getByLabel('Pilih pekerjaan').selectOption('Daftarkan warga / mitra');
  await expect(page.getByLabel('Latitude terkonfirmasi')).toBeVisible();
+ await page.getByLabel('Cari tindakan').fill('rekonsiliasi');
+ await expect(page.getByRole('option',{name:'Ajukan rekonsiliasi FIFO historis'})).toBeAttached();
+ await page.getByLabel('Cari tindakan').clear();
  await page.getByRole('button',{name:'Data',exact:true}).click();
- await page.getByLabel('Modul',{exact:true}).selectOption('Warga');
+ await page.getByRole('combobox',{name:'Modul',exact:true}).selectOption('Warga');
+ await page.getByRole('combobox',{name:'Modul',exact:true}).selectOption('Ringkasan rekonsiliasi');
+ await expect(page.getByText('Rekonsiliasi transaksi tercatat',{exact:true})).toBeVisible();
+ await page.getByRole('combobox',{name:'Modul',exact:true}).selectOption('Warga');
  await page.getByLabel('Cari data').fill('no-match-synthetic');
  await expect(page.getByText('Tidak ada hasil yang cocok.')).toBeVisible();
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);

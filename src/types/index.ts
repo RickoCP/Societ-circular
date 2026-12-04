@@ -161,7 +161,9 @@ export interface Route {
   completedStops: number;
   stops: RouteStop[];
   estDistanceKm: number;
-  distanceEstimateType?: 'STRAIGHT_LINE'|'UNAVAILABLE';
+  distanceEstimateType?: 'STRAIGHT_LINE'|'UNAVAILABLE'|'ROAD';
+  roadDurationSeconds?:number;
+  roadPlannedAt?:string;
   estimatedLoadKg?:number;
   remainingCapacityKg?:number;
   capacityAssessment?:'UNESTIMATED'|'ESTIMATED_WITHIN_LIMIT';
@@ -291,6 +293,7 @@ export interface MaterialSale {
   cogsRp: number;
   marginRp: number;
   transactionDate: string;
+  recordedAt?:string;
   recordedBy: string;
 }
 
@@ -438,3 +441,6 @@ export interface RewardStockMovement {id:string;rewardId:string;rewardName:strin
 export interface OpeningBalanceReview {id:string;householdId:string;householdName:string;bankRp:number;points:number;reference:string;reason:string;status:'PENDING'|'APPROVED'|'REJECTED';proposedBy:string;proposedAt:string;decidedBy?:string;decidedAt?:string;decisionNotes?:string}
 
 export interface RewardOpeningReview {id:string;rewardId:string;rewardName:string;openingStock:number;reference:string;reason:string;status:'PENDING'|'APPROVED'|'REJECTED';proposedBy:string;proposedAt:string;decidedBy?:string;decidedAt?:string;decisionNotes?:string}
+
+export interface HistoricalLedgerReview {id:string;kind:'FIFO'|'SALE'|'INVOICE'|'WITHDRAWAL'|'WITHDRAWAL_REVERSAL';targetId:string;reference:string;reason:string;fingerprint:string;status:'PENDING'|'APPROVED'|'REJECTED';proposedBy:string;proposedAt:string;decidedBy?:string;decidedAt?:string;decisionNotes?:string}
+export interface FleetPosition {id:string;vehicleId:string;routeId:string;collectorId:string;actorId:string;lat:number;lng:number;accuracyMeters:number;capturedAt:string;receivedAt:string}

@@ -1,6 +1,8 @@
 import {useEffect,useState,useRef} from 'react';
 import {listPending,putPending,removePending,type PendingPickup} from '../services/pickupOutbox';
 import type {FormEvent} from 'react';
+import {FleetTrackingPanel} from './FleetTrackingPanel';
+import {PushSettings} from './PushSettings';
 import {OperationPanel} from './OperationPanel';
 import {OperationalMap} from './OperationalMap';
 import {WorkspaceRecords,WorkspaceSummary} from './WorkspaceRecords';
@@ -13,7 +15,7 @@ export function LivePortal(){
  const [token,setToken]=useState(''),[user,setUser]=useState<User|null>(null);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
  const [data,setData]=useState<Record<string,Row[]>>({}),[busy,setBusy]=useState(false);
- const [reconciliation,setReconciliation]=useState<{balanced:boolean;[key:string]:unknown}|null>(null);
+ 
  const [waste,setWaste]=useState('ORGANIC'),[bags,setBags]=useState(1),[notes,setNotes]=useState('');
  const [complaint,setComplaint]=useState('');
  const [offlineConsent,setOfflineConsent]=useState(false);
@@ -132,7 +134,7 @@ export function LivePortal(){
  }
  async function retryUnknown(){if(!requestKey||busy||syncLock.current||!online)return;await mutate(requestKey.path,requestKey.body,requestKey.method);}
  const displayData=user?.role==='COLLECTOR'?{...data,Penjemputan:projectPickups(data.Penjemputan||[],pending)}:data;
- const clearSession=()=>{sessionRef.current='';refreshVersion.current++;setToken('');setUser(null);setData({});setMetrics(null);setReconciliation(null);setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');setLastRefresh('');setRefreshErrors([]);setTab('overview');};
+ const clearSession=()=>{sessionRef.current='';refreshVersion.current++;setToken('');setUser(null);setData({});setMetrics(null);setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');setLastRefresh('');setRefreshErrors([]);setTab('overview');};
  const inputClass='border rounded-lg p-3 w-full bg-white text-slate-900';
  const buttonClass='bg-emerald-700 text-white rounded-lg p-3 font-semibold disabled:opacity-50';
  return <main className="min-h-screen bg-slate-100 text-slate-900 p-4 md:p-8"><div className="max-w-4xl mx-auto space-y-4">
@@ -149,7 +151,8 @@ export function LivePortal(){
  <nav aria-label="Navigasi operasional" className="grid grid-cols-3 rounded-xl bg-white p-1 gap-1">{(['overview','actions','records'] as const).map(t=><button key={t} aria-current={tab===t?'page':undefined} className={'rounded-lg p-3 text-sm font-semibold '+(tab===t?'bg-emerald-700 text-white':'text-slate-700')} onClick={()=>setTab(t)}>{t==='overview'?'Ringkasan':t==='actions'?'Tindakan':'Data'}</button>)}</nav>
  <p className="text-xs text-slate-600">{lastRefresh?'Data server diperbarui '+lastRefresh:'Belum ada pembaruan lengkap dari server'}{syncing?' · Sinkronisasi berlangsung':''}</p>
  {refreshErrors.length>0&&<p role="alert" className="bg-amber-50 p-3 rounded-lg text-amber-900">Sebagian data belum berhasil dimuat: {refreshErrors.join(', ')}. Data sebelumnya mungkin sudah tidak aktual.</p>}
- {tab==='overview'&&<><WorkspaceSummary data={data} metrics={metrics} role={user.role} onActions={()=>setTab('actions')} onRecords={()=>setTab('records')}/><OperationalMap households={data.Warga||[]} pickups={data.Penjemputan||[]} role={user.role}/></>}
+ {tab==='overview'&&<><WorkspaceSummary data={data} metrics={metrics} role={user.role} onActions={()=>setTab('actions')} onRecords={()=>setTab('records')}/><OperationalMap households={data.Warga||[]} pickups={data.Penjemputan||[]} role={user.role} positions={data['Posisi armada']||[]}/><PushSettings request={request}/></>}
+ <div hidden={tab!=='overview'}><FleetTrackingPanel role={user.role} routes={data.Rute||[]} positions={data['Posisi armada']||[]} request={request} onPositions={positions=>setData(d=>({...d,'Posisi armada':positions}))} online={online}/></div>
  {tab==='actions'&&user.householdId&&['CITIZEN','BUSINESS_PARTNER'].includes(user.role)&&<>
  <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submitPickup({householdId:user.householdId,wasteType:waste,bagCount:bags,estVolumeLiters:bags*10,notes}).then(ok=>{if(ok){setBags(1);setNotes('');}});}}>
  <h2 className="font-bold">Laporkan sampah siap diambil</h2><p className="text-sm text-slate-600">Organik: 24 jam · Anorganik: 7 hari. B3 memerlukan penanganan khusus.</p><label className="block">Jenis sampah<select className={inputClass} value={waste} onChange={e=>setWaste(e.target.value)}>{['ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL'].map(v=><option key={v}>{v}</option>)}</select></label>
@@ -160,7 +163,6 @@ export function LivePortal(){
  <h2 className="font-bold">Pengaduan pengangkutan</h2><label className="block">Keluhan<textarea className={inputClass} required value={complaint} onChange={e=>setComplaint(e.target.value)}/></label><button className={buttonClass} disabled={busy||!online}>Kirim pengaduan</button></form></>}
  {user.role==='COLLECTOR'&&<label className="flex gap-2 bg-white p-4 rounded-xl text-sm"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Simpan tindakan pickup sementara pada perangkat pribadi ketika jaringan tidak tersedia.</label>}
   {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{String(row.body.wasteType||row.body.status||row.body.rating||row.body.reason||'Pickup')} · {row.path&&row.path!=='/pickups'?'Tindakan petugas':String(row.body.bagCount||0)+' kantong'} · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy||syncing} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
- {['SUPER_ADMIN','TPS_MANAGER','TREASURER'].includes(user.role)&&<section className="bg-white rounded-xl p-4 space-y-2"><h2 className="font-bold">Rekonsiliasi transaksi</h2><button className={buttonClass} disabled={!online||busy} onClick={async()=>{try{const x=await request('/finance/reconciliation');if(sessionRef.current===token)setReconciliation(x.reconciliation);}catch(e){setMessage((e as Error).message);}}}>Periksa saldo dan stok</button>{reconciliation&&<><p role="status" className={reconciliation.balanced?'text-emerald-700':'text-amber-800'}>{reconciliation.balanced?'Tidak ada selisih pada ledger tercatat':'Ditemukan selisih; perlu pemeriksaan saldo awal dan transaksi'}</p><pre className="text-xs overflow-auto max-h-60 whitespace-pre-wrap break-words">{JSON.stringify(reconciliation,null,2)}</pre></>}</section>}
  {tab==='actions'&&<OperationPanel role={user.role} data={displayData} busy={busy||syncing} online={online} consent={offlineConsent} submit={actionSubmit}/>}
  {tab==='records'&&<><WorkspaceRecords data={data} role={user.role}/><PickupEvidencePanel pickups={data.Penjemputan||[]} role={user.role} online={online} busy={busy||syncing} submit={mutate} load={request}/></>}
  <p className="text-sm text-slate-600">Mode operasional: setiap perubahan harus dikonfirmasi oleh server. Antrean lokal bukan bukti transaksi selesai. Tampilan ini berbeda dari UI demo.</p>

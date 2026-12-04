@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { randomUUID } from 'node:crypto';
+import { randomUUID,createHash } from 'node:crypto';
+import {validateFleetPosition} from '../domain/fleetRouting.ts';
+import {historicalFifo,missingCashEntry} from '../domain/historicalReconciliation.ts';
 import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts';
 import {planStops,assessRouteCapacity} from '../domain/routePlanning.ts';
 import {jakartaDate,eligibleForRoutine} from '../domain/serviceRoutine.ts';
@@ -122,6 +124,8 @@ export class Tps3rDatabaseRepository {
   private safetyChecks=new Map<string,import('../types/index.ts').SafetyCheck>();
   private pickupEvidence=new Map<string,import('../types/index.ts').PickupEvidence>();
   private rewardMovements=new Map<string,import('../types/index.ts').RewardStockMovement>();
+  private fleetPositions=new Map<string,import('../types/index.ts').FleetPosition>();
+  private historicalReviews=new Map<string,import('../types/index.ts').HistoricalLedgerReview>();
   private rewardOpeningReviews=new Map<string,import('../types/index.ts').RewardOpeningReview>();
   private openingReviews=new Map<string,import('../types/index.ts').OpeningBalanceReview>();
 
@@ -131,7 +135,7 @@ export class Tps3rDatabaseRepository {
 
   // Transitional persistence adapter: each tenant owns an independently locked snapshot.
   // Only explicitly declared collections are serialized; no user-provided property names.
-  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements','openingReviews','rewardOpeningReviews'] as const;
+  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements','openingReviews','rewardOpeningReviews','historicalReviews','fleetPositions'] as const;
   private static readonly arrayKeys = ['materialSales','residueTransfers','auditLogs','bankTransactions','pointTransactions'] as const;
   public exportState(): Record<string, unknown> {
     const state: Record<string, unknown> = {};
@@ -143,7 +147,7 @@ export class Tps3rDatabaseRepository {
   public static fromState(state: Record<string, any>): Tps3rDatabaseRepository {
     const repo = new Tps3rDatabaseRepository(false);
     for (const key of this.mapKeys) {
-      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements','openingReviews','rewardOpeningReviews'].includes(key)&&state[key]===undefined)continue;
+      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements','openingReviews','rewardOpeningReviews','historicalReviews','fleetPositions'].includes(key)&&state[key]===undefined)continue;
       if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
       (repo as any)[key] = new Map(state[key]);
     }
@@ -592,7 +596,7 @@ export class Tps3rDatabaseRepository {
     const stop=route.stops.find(s=>s.pickupRequestId===p.id);
     if(stop)stop.status=status;
     route.completedStops=route.stops.filter(s=>s.status==='COMPLETED').length;
-    if(route.stops.every(s=>s.status==='FAILED'||(s.status==='COMPLETED'&&['DELIVERED_TO_TPS','WEIGHED','PROCESSED'].includes(this.pickupRequests.get(s.pickupRequestId)?.status||'')))){route.status='COMPLETED';const c=this.collectors.get(route.collectorId);if(c?.activeRouteId===route.id){c.activeRouteId=undefined;if(c.attendanceStatus==='ON_DUTY')c.attendanceStatus='PRESENT';}const v=this.vehicles.get(route.vehicleId);if(v&&['ASSIGNED','ON_ROUTE'].includes(v.status))v.status='AVAILABLE';}
+    if(route.stops.every(s=>s.status==='FAILED'||(s.status==='COMPLETED'&&['DELIVERED_TO_TPS','WEIGHED','PROCESSED'].includes(this.pickupRequests.get(s.pickupRequestId)?.status||'')))){route.status='COMPLETED';this.fleetPositions.delete(route.vehicleId);const c=this.collectors.get(route.collectorId);if(c?.activeRouteId===route.id){c.activeRouteId=undefined;if(c.attendanceStatus==='ON_DUTY')c.attendanceStatus='PRESENT';}const v=this.vehicles.get(route.vehicleId);if(v&&['ASSIGNED','ON_ROUTE'].includes(v.status))v.status='AVAILABLE';}
     else route.status='IN_PROGRESS';
   }
 
@@ -619,6 +623,32 @@ export class Tps3rDatabaseRepository {
   }
 
   public getRoutes(){return Array.from(this.routes.values());}
+  public getFleetPositions(collectorId?:string,now=Date.now()){
+    return Array.from(this.fleetPositions.values()).filter(p=>(!collectorId||p.collectorId===collectorId)&&!!this.routes.get(p.routeId)&&this.routes.get(p.routeId)?.status!=='COMPLETED'&&this.collectors.get(p.collectorId)?.activeRouteId===p.routeId&&now-Date.parse(p.receivedAt)<=120000);
+  }
+  public reportFleetPosition(routeId:string,input:{lat:number;lng:number;accuracyMeters:number;capturedAt:string},collectorId:string,actorId:string){
+    const route=this.routes.get(routeId);if(!route||route.status==='COMPLETED'||route.collectorId!==collectorId||this.collectors.get(collectorId)?.activeRouteId!==route.id)throw new Error('Rute aktif petugas diperlukan');
+    validateFleetPosition(input);
+    const old=this.fleetPositions.get(route.vehicleId);
+    if(old&&old.routeId===routeId&&Date.parse(input.capturedAt)<=Date.parse(old.capturedAt))throw new Error('GPS lebih lama dari posisi terakhir');
+    const row={...input,id:route.vehicleId,vehicleId:route.vehicleId,routeId,collectorId,actorId,receivedAt:new Date().toISOString()};
+    this.fleetPositions.set(row.id,row);return row;
+  }
+  public stopFleetPosition(collectorId:string,actorId:string){for(const p of this.fleetPositions.values())if(p.collectorId===collectorId&&p.actorId===actorId)this.fleetPositions.delete(p.id);}
+  public getRoadPlanningInput(routeId:string){
+    const route=this.routes.get(routeId),vehicle=route?this.vehicles.get(route.vehicleId):undefined;
+    if(!route||!vehicle||route.status!=='PLANNED'||route.stops.some(s=>s.status!=='PENDING'))throw new Error('Hanya rute belum berjalan dapat dioptimasi');
+    const latest=this.getFleetPositions(route.collectorId).find(p=>p.routeId===route.id);
+    return {origin:latest||vehicle,stops:route.stops.map(s=>({id:s.id,lat:s.lat,lng:s.lng,priorityScore:s.priorityScore}))};
+  }
+  public applyRoadPlan(routeId:string,plan:{ids:string[];distanceKm:number;durationSeconds:number},actor:string,role:UserRole){
+    const route=this.routes.get(routeId);this.getRoadPlanningInput(routeId);
+    if(!route||plan.ids.length!==route.stops.length||new Set(plan.ids).size!==plan.ids.length||plan.ids.some(id=>!route.stops.some(s=>s.id===id)))throw new Error('Rute jalan tidak sesuai pemberhentian');
+    route.stops=plan.ids.map((id,i)=>({...route.stops.find(s=>s.id===id)!,sequence:i+1}));
+    route.estDistanceKm=plan.distanceKm;route.distanceEstimateType='ROAD';route.roadDurationSeconds=plan.durationSeconds;route.roadPlannedAt=new Date().toISOString();
+    this.recordAudit(actor,role,'ROAD_PLAN','Route',routeId);return route;
+  }
+
   public getInventory(){return Array.from(this.inventory.values());}
   public getPointTransactions(){return this.pointTransactions;}
   public getRewardCatalog(){return Array.from(this.catalog.values());}
@@ -1212,7 +1242,8 @@ export class Tps3rDatabaseRepository {
       totalSaleRp: totalSale,
       cogsRp: totalCogs,
       marginRp: margin,
-      transactionDate: new Date().toISOString().split('T')[0],
+      transactionDate: jakartaDate(),
+      recordedAt: new Date().toISOString(),
       recordedBy: actorName,
     };
     this.materialSales.unshift(sale);
@@ -1223,7 +1254,7 @@ export class Tps3rDatabaseRepository {
       category: 'RECYCLABLE_SALE',
       title: `Penjualan ${params.weightKg}kg ${mat.name} ke ${off.companyName}`,
       amountRp: totalSale,
-      date: new Date().toISOString().split('T')[0],
+      date: jakartaDate(),
       referenceNo: sale.id,
     };
     if(sale.paymentStatus==='PAID')this.cashflow.set(cf.id, cf);
@@ -1717,6 +1748,34 @@ export class Tps3rDatabaseRepository {
     }
     x.status=decision;x.decidedBy=actorId;x.decidedAt=new Date().toISOString();x.decisionNotes=reason.trim();
     this.recordAudit(actor,role,'OPENING_'+decision,'OpeningBalanceReview',id);return x;
+  }
+  public getHistoricalReviews(){return Array.from(this.historicalReviews.values());}
+  private historicalPlan(kind:import('../types/index.ts').HistoricalLedgerReview['kind'],targetId:string){
+    if(kind==='FIFO'){
+      const mat=this.materials.get(targetId);if(!mat)throw new Error('Material tidak ditemukan');
+      const rows=historicalFifo(targetId,mat.stockKg,this.bankTransactions,this.materialSales);
+      if(!rows.length)throw new Error('Tidak ada penjualan historis tanpa alokasi');
+      const stock=Array.from(this.inventory.values()).filter(x=>x.materialCode===mat.code).reduce((n,x)=>n+grams(x.currentStockKg),0);
+      if(stock!==grams(mat.stockKg))throw new Error('Stok gudang tidak cocok');
+      return {kind:'FIFO' as const,rows};
+    }
+    return {kind:'CASH' as const,entry:missingCashEntry(kind,targetId,this.materialSales,this.getSubscriptionInvoices(),this.bankTransactions,this.getCashflow())};
+  }
+  public proposeHistoricalReview(input:{kind:import('../types/index.ts').HistoricalLedgerReview['kind'];targetId:string;reference:string;reason:string},actorId:string,actor:string,role:UserRole){
+    if(!input.reference.trim()||!input.reason.trim()||this.getHistoricalReviews().some(x=>x.kind===input.kind&&x.targetId===input.targetId&&x.status!=='REJECTED'))throw new Error('Pengajuan tidak valid');
+    const plan=this.historicalPlan(input.kind,input.targetId);
+    const review:import('../types/index.ts').HistoricalLedgerReview={...input,id:'hist_'+randomUUID(),fingerprint:createHash('sha256').update(JSON.stringify(plan)).digest('hex'),status:'PENDING',proposedBy:actorId,proposedAt:new Date().toISOString()};
+    this.historicalReviews.set(review.id,review);this.recordAudit(actor,role,'HISTORICAL_PROPOSE','HistoricalLedgerReview',review.id);return {review,plan};
+  }
+  public decideHistoricalReview(id:string,decision:'APPROVED'|'REJECTED',reason:string,actorId:string,actor:string,role:UserRole){
+    const r=this.historicalReviews.get(id);if(!r||r.status!=='PENDING'||r.proposedBy===actorId||!reason.trim()||!['APPROVED','REJECTED'].includes(decision))throw new Error('Pemeriksa berbeda diperlukan');
+    if(decision==='APPROVED'){
+      const plan=this.historicalPlan(r.kind,r.targetId);
+      if(createHash('sha256').update(JSON.stringify(plan)).digest('hex')!==r.fingerprint)throw new Error('Data berubah; ajukan ulang');
+      if(plan.kind==='FIFO'){for(const row of plan.rows)this.materialSales.find(s=>s.id===row.saleId)!.allocations=row.allocations;}
+      else this.addCashflowEntry(plan.entry,actor,role);
+    }
+    r.status=decision;r.decidedBy=actorId;r.decidedAt=new Date().toISOString();r.decisionNotes=reason.trim();this.recordAudit(actor,role,'HISTORICAL_'+decision,'HistoricalLedgerReview',id);return r;
   }
   public reconcileLedgers() {
     const money=new Map<string,number>(),points=new Map<string,number>(),stock=new Map<string,number>();

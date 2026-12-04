@@ -55,7 +55,7 @@ export async function saveSession(hash:string,user:Principal,expires:number,veri
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 export async function findSession(hash:string):Promise<Principal|undefined>{
- const r=await databasePool().query('SELECT a.id,a.name,a.role,a.tenant_id AS "tenantId",a.household_id AS "householdId",a.collector_id AS "collectorId" FROM societ_sessions s JOIN societ_accounts a ON (a.tenant_id,a.id)=(s.tenant_id,s.actor_id) WHERE s.token_hash=$1 AND s.expires_at>now() AND a.active AND (a.household_id IS NULL OR EXISTS(SELECT 1 FROM societ_v2_households h WHERE h.tenant_id=a.tenant_id AND h.id=a.household_id AND h.payload->>'active'='true')) AND (a.collector_id IS NULL OR EXISTS(SELECT 1 FROM societ_v2_collectors c WHERE c.tenant_id=a.tenant_id AND c.id=a.collector_id AND c.payload->>'active'='true'))',[hash]);
+ const r=await databasePool().query(`SELECT a.id,a.name,a.role,a.tenant_id AS "tenantId",a.household_id AS "householdId",a.collector_id AS "collectorId" FROM societ_sessions s JOIN societ_accounts a ON (a.tenant_id,a.id)=(s.tenant_id,s.actor_id) WHERE s.token_hash=$1 AND s.expires_at>now() AND a.active AND (a.household_id IS NULL OR EXISTS(SELECT 1 FROM societ_v2_households h WHERE h.tenant_id=a.tenant_id AND h.id=a.household_id AND h.payload->>'active'='true')) AND (a.collector_id IS NULL OR EXISTS(SELECT 1 FROM societ_v2_collectors c WHERE c.tenant_id=a.tenant_id AND c.id=a.collector_id AND c.payload->>'active'='true'))`,[hash]);
  return r.rows[0];
 }
 export async function deleteSession(hash:string){await databasePool().query('DELETE FROM societ_sessions WHERE token_hash=$1',[hash]);}

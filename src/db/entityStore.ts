@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import {Tps3rDatabaseRepository} from './repository.ts';
+import {migrateNormalizedFields,saveNormalizedRows,loadNormalizedRows} from './normalizedStore.ts';
 import {grams} from '../domain/stockAllocation.ts';
 const collections = [
  ['households','households',true], ['vehicles','vehicles',true], ['collectors','collectors',true],
@@ -7,7 +8,7 @@ const collections = [
  ['routes','routes',true], ['pickupRequests','pickups',true], ['inventory','inventory',true],
  ['batches','batches',true], ['redemptions','redemptions',true], ['complaints','complaints',true],
  ['weighings','weighings',true], ['cashflow','cashflow',true], ['subscriptionInvoices','invoices',true],
- ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],['pickupEvidence','pickup_evidence',true],['rewardMovements','reward_movements',true],['openingReviews','opening_reviews',true],['rewardOpeningReviews','reward_opening_reviews',true],
+ ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],['pickupEvidence','pickup_evidence',true],['rewardMovements','reward_movements',true],['openingReviews','opening_reviews',true],['rewardOpeningReviews','reward_opening_reviews',true],['historicalReviews','historical_reviews',true],['fleetPositions','fleet_positions',true],
  ['materialSales','sales',false], ['residueTransfers','residue_transfers',false],
  ['auditLogs','audit_logs',false], ['bankTransactions','bank_transactions',false], ['pointTransactions','point_transactions',false]
 ] as const;
@@ -18,6 +19,8 @@ const generated=(col:string,key:string)=>col+" text GENERATED ALWAYS AS (payload
 const number=(key:string)=>"((payload->>'"+key+"')::numeric)";
 const fk=(col:string,target:string)=>"FOREIGN KEY(tenant_id,"+col+") REFERENCES "+table(target)+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED";
 const checks:Record<string,string[]>={
+ fleet_positions:[generated('vehicle_id','vehicleId'),generated('route_id','routeId'),generated('collector_id','collectorId'),fk('vehicle_id','vehicles'),fk('route_id','routes'),fk('collector_id','collectors'),"CHECK(vehicle_id=id AND route_id IS NOT NULL AND collector_id IS NOT NULL AND (payload->>'lat')::numeric BETWEEN -90 AND 90 AND (payload->>'lng')::numeric BETWEEN -180 AND 180 AND (payload->>'accuracyMeters')::numeric BETWEEN 0 AND 200)"],
+ historical_reviews:["CHECK(payload->>'kind' IN ('FIFO','SALE','INVOICE','WITHDRAWAL','WITHDRAWAL_REVERSAL') AND payload->>'status' IN ('PENDING','APPROVED','REJECTED') AND payload ? 'targetId' AND payload ? 'proposedBy' AND (payload->>'status'='PENDING' OR (payload ? 'decidedBy' AND payload->>'proposedBy'<>payload->>'decidedBy')))"],
  reward_opening_reviews:[generated('reward_id','rewardId'),fk('reward_id','reward_catalog'),"CHECK(reward_id IS NOT NULL AND payload ? 'openingStock' AND (payload->>'openingStock')::numeric>=0 AND trunc((payload->>'openingStock')::numeric)=(payload->>'openingStock')::numeric AND payload->>'status' IN ('PENDING','APPROVED','REJECTED') AND payload ? 'proposedBy' AND (payload->>'status'='PENDING' OR (payload ? 'decidedBy' AND payload->>'proposedBy'<>payload->>'decidedBy')))"],
  opening_reviews:[generated('household_id','householdId'),fk('household_id','households'),"CHECK(household_id IS NOT NULL AND (payload->>'bankRp')::numeric>=0 AND (payload->>'points')::numeric>=0 AND payload->>'status' IN ('PENDING','APPROVED','REJECTED') AND (payload->>'status'='PENDING' OR (payload ? 'decidedBy' AND payload->>'proposedBy'<>payload->>'decidedBy')))"],
  reward_movements:[generated('reward_id','rewardId'),generated('redemption_id','redemptionId'),fk('reward_id','reward_catalog'),fk('redemption_id','redemptions'),"CHECK(reward_id IS NOT NULL AND (payload->>'stockAfter')::numeric>=0 AND payload->>'kind' IN ('OPENING','RESTOCK','REDEEM','REFUND') AND ((payload->>'kind'='OPENING' AND (payload->>'delta')::numeric>=0 AND redemption_id IS NULL) OR (payload->>'kind'='RESTOCK' AND (payload->>'delta')::numeric>0 AND redemption_id IS NULL) OR (payload->>'kind'='REDEEM' AND (payload->>'delta')::numeric=-1 AND redemption_id IS NOT NULL) OR (payload->>'kind'='REFUND' AND (payload->>'delta')::numeric=1 AND redemption_id IS NOT NULL)))"],
@@ -99,6 +102,7 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query("DO $migration$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='societ_cash_reversal_fk' AND conrelid='societ_v2_cashflow'::regclass) THEN ALTER TABLE societ_v2_cashflow ADD CONSTRAINT societ_cash_reversal_fk FOREIGN KEY(tenant_id,reversal_of) REFERENCES societ_v2_cashflow(tenant_id,id) DEFERRABLE INITIALLY DEFERRED; END IF; END; $migration$");
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_opening_review_once ON societ_v2_opening_reviews(tenant_id,household_id) WHERE payload->>'status' IN ('PENDING','APPROVED')");
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_reward_opening_review_once ON societ_v2_reward_opening_reviews(tenant_id,reward_id) WHERE payload->>'status' IN ('PENDING','APPROVED')");
+ await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_historical_review_once ON societ_v2_historical_reviews(tenant_id,(payload->>'kind'),(payload->>'targetId')) WHERE payload->>'status' IN ('PENDING','APPROVED')");
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS societ_cash_reversal_once ON societ_v2_cashflow(tenant_id,reversal_of) WHERE reversal_of IS NOT NULL');
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_reward_redemption_movement_once ON societ_v2_reward_movements(tenant_id,redemption_id,(payload->>'kind')) WHERE redemption_id IS NOT NULL");
  await client.query('CREATE INDEX IF NOT EXISTS societ_pickup_evidence_idx ON societ_v2_pickup_evidence(tenant_id,pickup_id)');
@@ -106,6 +110,7 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query('ALTER TABLE societ_residue_allocations ADD COLUMN IF NOT EXISTS allocation_order integer NOT NULL DEFAULT 0 CHECK(allocation_order>=0)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_sale_alloc_deposit_idx ON societ_sale_allocations(tenant_id,deposit_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_residue_alloc_source_idx ON societ_residue_allocations(tenant_id,source_key)');
+ await migrateNormalizedFields(client);
 }
 function rowsFor(state:Record<string,unknown>,entry:Collection){
  const [key,,isMap]=entry;
@@ -127,6 +132,7 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
   if(entry[0]==='materialSales'||entry[0]==='residueTransfers')for(const row of rows){const {allocations,...payload}=row.payload;row.payload={...payload,allocationRecorded:Array.isArray(allocations)} as Entity;}
   await client.query('INSERT INTO '+name+' (tenant_id,id,ordinal,payload) SELECT $1,id,ordinal,payload FROM jsonb_to_recordset($2::jsonb) AS x(id text,ordinal integer,payload jsonb) ON CONFLICT(tenant_id,id) DO UPDATE SET ordinal=EXCLUDED.ordinal,payload=EXCLUDED.payload WHERE ('+name+'.ordinal,'+name+'.payload) IS DISTINCT FROM (EXCLUDED.ordinal,EXCLUDED.payload)',[tenant,JSON.stringify(rows)]);
   await client.query('DELETE FROM '+name+' WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,rows.map(r=>r.id)]);
+  await saveNormalizedRows(client,tenant,entry[1],rows.map(r=>r.payload));
  }
  const stops=rowsFor(state,collections.find(e=>e[0]==='routes')!).flatMap(row=>{
   if(!Array.isArray(row.payload.stops))throw new Error('Invalid route stops');
@@ -140,6 +146,7 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
  FROM jsonb_to_recordset($2::jsonb) AS x(id text,route_id text,household_id text,pickup_id text,sequence integer,status text,payload jsonb)
  ON CONFLICT(tenant_id,id) DO UPDATE SET route_id=EXCLUDED.route_id,household_id=EXCLUDED.household_id,pickup_id=EXCLUDED.pickup_id,sequence=EXCLUDED.sequence,status=EXCLUDED.status,payload=EXCLUDED.payload`,[tenant,JSON.stringify(stops)]);
  await client.query('DELETE FROM societ_v3_route_stops WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,stops.map(s=>s.id)]);
+ await saveNormalizedRows(client,tenant,'route_stops',stops.map(s=>s.payload));
  // Canonical allocation relations. JSON payload stores only whether a source record exists.
  const saleAllocations=rowsFor(state,collections.find(e=>e[0]==='materialSales')!).flatMap(row=>{
   if(!Array.isArray(row.payload.allocations))return [];
@@ -160,7 +167,7 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
  WHERE (societ_residue_allocations.weight_grams,societ_residue_allocations.allocation_order) IS DISTINCT FROM (EXCLUDED.weight_grams,EXCLUDED.allocation_order)`,[tenant,JSON.stringify(residueAllocations)]);
  await client.query(`DELETE FROM societ_residue_allocations a WHERE tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS x(transfer_id text,source_key text) WHERE (a.transfer_id,a.source_key)=(x.transfer_id,x.source_key))`,[tenant,JSON.stringify(residueAllocations)]);
  // The original tenant row remains the lock and migration marker, no duplicate entity data.
- await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=6,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
+ await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=7,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
 }
 export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entity_version:number;state:Record<string,unknown>}){
  if(row.entity_version===0){
@@ -169,16 +176,16 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
   await saveEntities(client,tenant,repo.exportState());
   return repo;
  }
- if(![2,3,4,5,6].includes(row.entity_version))throw new Error('Unsupported entity store version');
+ if(![2,3,4,5,6,7].includes(row.entity_version))throw new Error('Unsupported entity store version');
  const state:Record<string,unknown>={processedIdempotencyKeys:row.state.processedIdempotencyKeys??[]};
  for(const [key,name,isMap] of collections){
-  const result=await client.query('SELECT id,payload FROM '+table(name)+' WHERE tenant_id=$1 ORDER BY ordinal,id',[tenant]);
-  state[key]=result.rows.map(r=>isMap?[r.id,r.payload]:r.payload);
+  const rows=row.entity_version>=7?await loadNormalizedRows(client,tenant,name):(await client.query('SELECT id,payload FROM '+table(name)+' WHERE tenant_id=$1 ORDER BY ordinal,id',[tenant])).rows.map(r=>r.payload);
+  state[key]=rows.map(r=>isMap?[r.id,r]:r);
  }
  if(row.entity_version>=3){
-  const rows=await client.query('SELECT route_id,payload FROM societ_v3_route_stops WHERE tenant_id=$1 ORDER BY sequence,id',[tenant]);
+  const rows=row.entity_version>=7?await loadNormalizedRows(client,tenant,'route_stops'):(await client.query('SELECT payload FROM societ_v3_route_stops WHERE tenant_id=$1 ORDER BY sequence,id',[tenant])).rows.map(r=>r.payload);
   const grouped=new Map<string,unknown[]>();
-  for(const stop of rows.rows){const list=grouped.get(stop.route_id)||[];list.push(stop.payload);grouped.set(stop.route_id,list);}
+  for(const stop of rows){const routeId=String(stop.routeId);const list=grouped.get(routeId)||[];list.push(stop);grouped.set(routeId,list);}
   for(const [id,payload] of state.routes as [string,Record<string,unknown>][])payload.stops=grouped.get(id)||[];
  }
  if(row.entity_version>=5){
@@ -192,6 +199,6 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
   for(const x of state.residueTransfers as Entity[]){if(x.allocationRecorded===true){const list=groupedResidue.get(x.id)||[];if(list.reduce((n,a)=>n+grams(a.weightKg),0)!==grams(Number(x.weightKg)))throw new Error('Residue allocation mismatch');x.allocations=list;}else if(groupedResidue.has(x.id))throw new Error('Unexpected residue allocation');delete x.allocationRecorded;}
  }
  const repo=Tps3rDatabaseRepository.fromState(state);
- if(row.entity_version<6)await saveEntities(client,tenant,repo.exportState());
+ if(row.entity_version<7)await saveEntities(client,tenant,repo.exportState());
  return repo;
 }

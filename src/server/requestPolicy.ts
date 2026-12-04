@@ -17,7 +17,8 @@ export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunc
   if(!/^\/pickups(?:\/[^/]+)?$/.test(path)&&path!='/complaints'&&path!='/rewards/redemptions'){deny();return;}
   if(req.method==='POST'&&req.body?.householdId!==u.householdId){deny();return;}
   if(path.startsWith('/pickups/')&&!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.householdId===u.householdId)){deny();return;}
- }else if(role==='COLLECTOR'&&(!/^\/pickups\/[^/]+\/(verify|fail|transition|evidence)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
+ }else if(role==='COLLECTOR'&&(!['/fleet/position','/fleet/stop'].includes(path)&&(!/^\/pickups\/[^/]+\/(verify|fail|transition|evidence)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId)))){deny();return;}
+  if(role==='COLLECTOR'&&path==='/fleet/position'&&!repo.getRoutes().some(r=>r.id===req.body?.routeId&&r.collectorId===u.collectorId&&r.status!=='COMPLETED')){deny();return;}
   // Preserve historical references and generated financial entries until dedicated
   // archival/reversal endpoints and normalized foreign keys are implemented.
   if(!isDemoMode() && ((req.method==='DELETE' && !path.startsWith('/pickups/')) ||
@@ -55,6 +56,9 @@ const cash={type:one('INCOME','EXPENSE'),category:one('SUBSCRIPTION_IURAN','RECY
 const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /households':[household,['headName','address','rt','rw']], 'PATCH /households/:id':[household,[]],
  'POST /pickups':[{...pickup,householdId:id},['householdId','wasteType','bagCount','estVolumeLiters']], 'PATCH /pickups/:id':[pickup,[]],
+ 'POST /fleet/position':[{routeId:id,lat:household.lat,lng:household.lng,accuracyMeters:v=>num(v)&&Number(v)<=200,capturedAt:required},['routeId','lat','lng','accuracyMeters','capturedAt']],
+ 'POST /fleet/stop':[{},[]],
+ 'POST /routes/:id/road-plan':[{},[]],
  'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id),ordering:one('MANUAL','OPTIMIZED'),estimatedLoadKg:positive},['name','zone','date','collectorId','vehicleId','pickupIds']],
  'POST /finance/subscriptions/generate':[{period:required},['period']],
  'POST /pickups/:id/schedule':[{date},['date']],
@@ -71,6 +75,8 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /rewards/redemptions/:id/cancel':[{reason:required},['reason']],
  'POST /rewards/opening-reviews':[{rewardId:id,openingStock:integer,reference:required,reason:required},['rewardId','openingStock','reference','reason']],
  'POST /rewards/opening-reviews/:id/decide':[{decision:one('APPROVED','REJECTED'),reason:required},['decision','reason']],
+ 'POST /finance/historical-reviews':[{kind:one('FIFO','SALE','INVOICE','WITHDRAWAL','WITHDRAWAL_REVERSAL'),targetId:id,reference:required,reason:required},['kind','targetId','reference','reason']],
+ 'POST /finance/historical-reviews/:id/decide':[{decision:one('APPROVED','REJECTED'),reason:required},['decision','reason']],
  'POST /finance/opening-reviews':[{householdId:id,bankRp:integer,points:integer,reference:required,reason:required},['householdId','bankRp','points','reference','reason']],
  'POST /finance/opening-reviews/:id/decide':[{decision:one('APPROVED','REJECTED'),reason:required},['decision','reason']],
  'POST /finance/cashflow/:id/reverse':[{reason:required},['reason']],
@@ -100,8 +106,8 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'PATCH /complaints/:id/resolve':[{resolutionNotes:required,assignedStaff:str},['resolutionNotes']]
 };
 function pattern(path:string){
- return path.replace(/^\/(price-changes|maintenance)\/[^/]+(?=\/|$)/,'/$1/:id').replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
-  .replace(/^\/(offtakers|rewards\/catalog|rewards\/redemptions|rewards\/opening-reviews|finance\/cashflow|finance\/opening-reviews|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
+ return path.replace(/^\/routes\/[^/]+\/road-plan$/,'/routes/:id/road-plan').replace(/^\/(price-changes|maintenance)\/[^/]+(?=\/|$)/,'/$1/:id').replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
+  .replace(/^\/(offtakers|rewards\/catalog|rewards\/redemptions|rewards\/opening-reviews|finance\/cashflow|finance\/opening-reviews|finance\/historical-reviews|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
 }
 export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){
   if(!['POST','PATCH'].includes(req.method)){next();return;}

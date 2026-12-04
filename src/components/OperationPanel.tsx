@@ -20,15 +20,16 @@ const actions:Action[]=[
  {label:'Perbarui profil warga',path:'/households/:id',method:'PATCH',roles:people,fields:[id('Warga'),text('headName','Nama',true),text('address','Alamat',true),text('phone','Telepon',true),text('village','Desa',true),text('zone','Zona',true)]},
  {label:'Ubah paket iuran',path:'/households/:id',method:'PATCH',roles:[...people,'TREASURER'],fields:[id('Warga'),choice('subscriptionPlan','Paket',plans)]},
  {label:'Ubah status pelanggan',path:'/households/:id',method:'PATCH',roles:people,fields:[id('Warga'),{key:'active',label:'Aktif',type:'bool'}]},
- {label:'Tambah armada',path:'/vehicles',roles:ops,fields:[text('plateNumber','Nomor polisi'),text('name','Nama armada'),choice('type','Jenis',['Motor Roda Tiga','Pick-up','Dump Truck']),n('capacityKg','Kapasitas kg',1)]},
+ {label:'Tambah armada',path:'/vehicles',roles:ops,fields:[text('plateNumber','Nomor polisi'),text('name','Nama armada'),choice('type','Jenis',['Motor Roda Tiga','Pick-up','Dump Truck']),n('capacityKg','Kapasitas kg',1),{key:'lat',label:'Latitude titik awal (opsional)',type:'number',step:'any',optional:true},{key:'lng',label:'Longitude titik awal (opsional)',type:'number',step:'any',optional:true}]},
  {label:'Jadwalkan maintenance',path:'/maintenance',roles:ops,fields:[select('vehicleId','Armada','Armada'),{key:'scheduledDate',label:'Tanggal',type:'date'},text('description','Jenis perawatan')]},
  {label:'Status maintenance',path:'/maintenance/:id/transition',roles:ops,fields:[id('Maintenance',status('PLANNED','IN_PROGRESS')),choice('status','Status',['IN_PROGRESS','COMPLETED']),text('notes','Catatan pemeriksaan')]},
  {label:'Checklist APD petugas',path:'/safety-checks',roles:ops,fields:[select('collectorId','Petugas','Petugas',active),...['gloves','mask','boots','vest','tools'].map((key,i):Field=>({key,label:['Sarung tangan','Masker','Sepatu','Rompi','Peralatan'][i],type:'bool'})),{key:'notes',label:'Catatan',initial:'-'}]},
- {label:'Perbarui data armada',path:'/vehicles/:id',method:'PATCH',roles:ops,fields:[id('Armada'),text('name','Nama armada',true),text('plateNumber','Nomor polisi',true),{...n('capacityKg','Kapasitas kg',1),optional:true},{...n('odometerKm','Odometer km',0,'1'),optional:true},{...n('fuelPercent','BBM %',0,'1'),optional:true}]},
+ {label:'Perbarui data armada',path:'/vehicles/:id',method:'PATCH',roles:ops,fields:[id('Armada'),text('name','Nama armada',true),text('plateNumber','Nomor polisi',true),{...n('capacityKg','Kapasitas kg',1),optional:true},{...n('odometerKm','Odometer km',0,'1'),optional:true},{...n('fuelPercent','BBM %',0,'1'),optional:true},{key:'lat',label:'Latitude titik awal',type:'number',step:'any',optional:true},{key:'lng',label:'Longitude titik awal',type:'number',step:'any',optional:true}]},
  {label:'Perbarui petugas / armada',path:'/collectors/:id',method:'PATCH',roles:ops,fields:[id('Petugas'),text('name','Nama petugas',true),text('phone','Telepon',true),{...select('vehicleId','Armada','Armada'),optional:true}]},
  {label:'Tambah petugas',path:'/collectors',roles:ops,fields:[text('name','Nama'),text('phone','Telepon'),{...select('vehicleId','Armada','Armada'),optional:true}]},
  {label:'Status armada',path:'/vehicles/:id',method:'PATCH',roles:ops,fields:[id('Armada'),choice('status','Status',['AVAILABLE','ASSIGNED','ON_ROUTE','FULL','MAINTENANCE','BROKEN'])]},
  {label:'Absensi petugas',path:'/collectors/:id',method:'PATCH',roles:ops,fields:[id('Petugas'),choice('attendanceStatus','Kehadiran',['PRESENT','ON_DUTY','LEAVE','OFF'])]},
+ {label:'Optimasi rute melalui jalan (GPS/koordinat awal diperlukan)',path:'/routes/:id/road-plan',roles:ops,fields:[id('Rute',status('PLANNED'))]},
  {label:'Buat rute pengangkutan',path:'/routes',roles:ops,fields:[text('name','Nama rute'),text('zone','Zona'),{key:'date',label:'Tanggal',type:'date'},select('collectorId','Petugas','Petugas',active),select('vehicleId','Armada','Armada',r=>!['FULL','MAINTENANCE','BROKEN'].includes(String(r.status))),{key:'pickupIds',label:'Pilih pickup satu jenis sampah (urutan daftar)',type:'multiselect',source:'Penjemputan',filter:r=>status('REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED')(r)&&r.wasteType!=='B3_SPECIAL'},choice('ordering','Urutan rute',['MANUAL','OPTIMIZED']),{...n('estimatedLoadKg','Perkiraan total muatan kg (opsional, bukan hasil timbang)',0.001),optional:true}]},
  {label:'Jalankan rutinitas layanan hari ini',path:'/operations/routine',roles:root,fields:[n('weeklyDay','Hari pengambilan anorganik: Senin=1 … Minggu=7',1,'1')]},
  {label:'Jadwalkan / jadwalkan ulang pickup',path:'/pickups/:id/schedule',roles:ops,fields:[id('Penjemputan',r=>status('REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP')(r)&&r.wasteType!=='B3_SPECIAL'),{key:'date',label:'Tanggal jadwal',type:'date'}]},
@@ -64,6 +65,9 @@ const actions:Action[]=[
  {label:'Batalkan penukaran dan kembalikan poin',path:'/rewards/redemptions/:id/cancel',roles:root,fields:[id('Penukaran',status('PENDING','READY_FOR_PICKUP')),text('reason','Alasan pembatalan')]},
  {label:'Ajukan saldo awal historis warga',path:'/finance/opening-reviews',roles:money,fields:[select('householdId','Warga','Warga'),n('bankRp','Selisih saldo awal Rp (bukan saldo total)',0,'1'),n('points','Selisih Green Point',0,'1'),text('reference','Referensi dokumen historis'),text('reason','Alasan pengakuan saldo awal')]},
  {label:'Putuskan saldo awal historis',path:'/finance/opening-reviews/:id/decide',roles:root,fields:[id('Saldo awal',status('PENDING')),choice('decision','Keputusan',['APPROVED','REJECTED']),text('reason','Catatan verifikasi dokumen (pemeriksa berbeda)')]},
+ {label:'Ajukan rekonsiliasi FIFO historis',path:'/finance/historical-reviews',roles:money,fields:[choice('kind','Jenis',['FIFO']),select('targetId','Material','Material'),text('reference','Referensi dokumen lot dan urutan tanggal'),text('reason','Alasan dan verifikasi COGS')]},
+ {label:'Ajukan kas historis belum dicatat',path:'/finance/historical-reviews',roles:money,fields:[choice('kind','Sumber',['SALE','INVOICE','WITHDRAWAL','WITHDRAWAL_REVERSAL']),text('targetId','ID transaksi sumber (dari temuan rekonsiliasi)'),text('reference','Referensi bukti kas'),text('reason','Alasan pengakuan')]},
+ {label:'Putuskan rekonsiliasi historis',path:'/finance/historical-reviews/:id/decide',roles:root,fields:[id('Rekonsiliasi historis',status('PENDING')),choice('decision','Keputusan',['APPROVED','REJECTED']),text('reason','Catatan verifikasi independen')]},
  {label:'Koreksi kas manual (transaksi pembalik)',path:'/finance/cashflow/:id/reverse',roles:root,fields:[id('Kas',r=>!r.reversalOf&&['COMPOST_SALE','MAGGOT_SALE','SALARY','FUEL_MAINTENANCE','ELECTRICITY_UTILITY','OPERATIONAL_OTHER'].includes(String(r.category))),text('reason','Alasan koreksi')]},
  {label:'Tukar Green Point',path:'/rewards/redemptions',roles:[...bank,...citizen],fields:[select('householdId','Nasabah','Warga',active),select('rewardId','Reward','Reward',r=>Number(r.stock)>0)]},
  {label:'Status penukaran reward',path:'/rewards/redemptions/:id/transition',roles:bank,fields:[id('Penukaran',status('PENDING','READY_FOR_PICKUP')),choice('status','Status',['READY_FOR_PICKUP','COLLECTED'])]},
@@ -82,7 +86,7 @@ function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data
   const form=e.currentTarget,raw=new FormData(form),body:Record<string,unknown>={};
   let path=action.path;
   for(const field of fields){
-   if(field.type==='multiselect'){body[field.key]=raw.getAll(field.key).map(String);continue;}
+   if(field.type==='multiselect'){const values=raw.getAll(field.key).map(String);if(!values.length){setMessage('Pilih minimal satu data untuk '+field.label);return;}body[field.key]=values;continue;}
    const value=String(raw.get(field.key)??'');
    if(field.key==='_id'){path=path.replace(':id',encodeURIComponent(value));continue;}
    if(field.optional&&!value){if(field.key==='imageUrl')body[field.key]='';continue;}
@@ -95,7 +99,7 @@ function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data
  }
  return <form onSubmit={send} className="border rounded-xl p-4 space-y-3"><h3 className="font-semibold">{action.label}</h3>
  {fields.map(f=><label className="block text-sm" key={f.key}>{f.label}
- {f.type==='multiselect'?<select multiple size={6} name={f.key} className={input} required>{(data[f.source||'']||[]).filter(f.filter||(()=>true)).map(r=><option key={String(r.id)} value={String(r.id)}>{rowLabel(r)}</option>)}</select>:f.options||f.source||f.type==='bool'?<select className={input} name={f.key} required={!f.optional} defaultValue={f.key==='role'?'FIELD_COORDINATOR':f.options?.length===1?f.options[0]:''} onChange={f.key==='role'?e=>setRole(e.target.value):undefined}>
+ {f.type==='multiselect'?<div className="max-h-64 overflow-y-auto border rounded-lg p-2 space-y-1">{(data[f.source||'']||[]).filter(f.filter||(()=>true)).map(r=><label key={String(r.id)} className="flex gap-3 items-start p-2 rounded-lg bg-slate-50"><input type="checkbox" name={f.key} value={String(r.id)} className="mt-1 w-5 h-5 shrink-0"/><span className="break-words">{rowLabel(r)}</span></label>)}</div>:f.options||f.source||f.type==='bool'?<select className={input} name={f.key} required={!f.optional} defaultValue={f.key==='role'?'FIELD_COORDINATOR':f.options?.length===1?f.options[0]:''} onChange={f.key==='role'?e=>setRole(e.target.value):undefined}>
  {f.options?.length!==1&&<option value="">{f.optional?'Tidak dipilih':'Pilih'}</option>}
  {f.source?(data[f.source]||[]).filter(f.filter||(()=>true)).map(r=><option key={String(r.id)} value={String(r.id)}>{rowLabel(r)}</option>):(f.options||['true','false']).map(v=><option key={v} value={v}>{v}</option>)}</select>:
  <input className={input} name={f.key} type={f.type==='list'?'text':f.type||'text'} required={!f.optional} min={f.min} step={f.step} minLength={f.type==='password'?12:undefined} autoComplete={f.type==='password'?'new-password':undefined} defaultValue={f.initial}/>}
@@ -112,11 +116,13 @@ export function OperationPanel({role,data,busy,online,consent,submit}:{role:stri
   available.push({label:'Aktifkan / nonaktifkan akun',path:'/accounts/:id',method:'PATCH',roles:root,fields:[id('Akun'),{key:'active',label:'Aktif',type:'bool'}]});
   available.push({label:'Reset kata sandi akun',path:'/accounts/:id',method:'PATCH',roles:root,fields:[id('Akun'),{key:'password',label:'Kata sandi baru',type:'password'}]});
  }
- const [selected,setSelected]=useState('');
+ const [selected,setSelected]=useState(''),[group,setGroup]=useState('Semua'),[query,setQuery]=useState('');
+ const module=(a:Action)=>a.path.startsWith('/accounts')?'Akun':/^\/(households|complaints)/.test(a.path)?'Warga & pengaduan':/^\/(pickups|routes|vehicles|collectors|maintenance|safety-checks|operations)/.test(a.path)?'Pengangkutan':/^\/(materials|price-changes|waste-bank|offtakers)/.test(a.path)?'Bank sampah':a.path.startsWith('/finance')?'Keuangan':a.path.startsWith('/tps')?'TPS & gudang':'Reward';
+ const groups=['Semua',...new Set(available.map(module))];const filtered=available.filter(a=>(group==='Semua'||module(a)===group)&&a.label.toLowerCase().includes(query.toLowerCase()));
  const action=available.find(a=>a.label===selected);
  if(!available.length)return null;
  return <section className="bg-white rounded-xl p-4 space-y-3"><h2 className="font-bold text-lg">Tindakan operasional</h2>
- <label className="block text-sm">Pilih pekerjaan<select className={input} value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy}><option value="">Pilih tindakan</option>{available.map(a=><option key={a.label}>{a.label}</option>)}</select></label>
+ <div className="flex gap-2 flex-wrap" aria-label="Kategori pekerjaan">{groups.map(g=><button key={g} className={'rounded-full px-3 py-2 text-sm border '+(group===g?'bg-emerald-700 text-white':'bg-white')} onClick={()=>{setGroup(g);setSelected('');}} aria-pressed={group===g}>{g}</button>)}</div><label className="block text-sm">Cari tindakan<input type="search" className={input} value={query} onChange={e=>{setQuery(e.target.value);setSelected('');}}/></label><label className="block text-sm">Pilih pekerjaan<select className={input} value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy}><option value="">Pilih tindakan</option>{filtered.map(a=><option key={a.label}>{a.label}</option>)}</select></label>
  {action&&<ActionForm key={action.label} action={action} data={data} busy={busy} online={online} consent={consent} submit={submit}/>}
  </section>;
 }

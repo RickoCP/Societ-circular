@@ -11,14 +11,15 @@ export function canRead(u:Reader,path:string):boolean{
   const permitted=['/households','/pickups','/materials','/waste-bank/transactions','/finance/subscriptions','/complaints','/rewards/catalog','/rewards/redemptions','/rewards/points'];
   return permitted.includes(path)||path==='/households/'+u.householdId||/^\/pickups\/[^/]+\/evidence$/.test(path);
  }
- if(role==='COLLECTOR')return !!u.collectorId&&(['/pickups','/routes'].includes(path)||/^\/pickups\/[^/]+\/evidence$/.test(path));
+ if(role==='COLLECTOR')return !!u.collectorId&&(['/pickups','/routes','/fleet/positions'].includes(path)||/^\/pickups\/[^/]+\/evidence$/.test(path));
  let allow:string[]=[];
- if(['/finance/reconciliation','/finance/opening-reviews'].includes(path))allow=['TPS_MANAGER','TREASURER','SUPER_ADMIN'];
+ if(['/finance/reconciliation','/finance/opening-reviews','/finance/historical-reviews'].includes(path))allow=['TPS_MANAGER','TREASURER','SUPER_ADMIN'];
  else if(path.startsWith('/finance'))allow=finance;
  else if(path.startsWith('/audit-logs'))allow=finance;
  else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=bank;
  else if(path.startsWith('/rewards')||path.startsWith('/price-changes'))allow=bank;
  else if(path.startsWith('/maintenance')||path.startsWith('/safety-checks'))allow=operations;
+ else if(path.startsWith('/fleet'))allow=['TPS_MANAGER','FIELD_COORDINATOR','SUPER_ADMIN'];
  else if(path.startsWith('/routes'))allow=[...operations,...tps];
  else if(path.startsWith('/inventory'))allow=[...bank,...tps];
  else if(path.startsWith('/materials'))allow=[...bank,...tps];

@@ -155,7 +155,7 @@ async function main(){
    assert.equal(cashAfterVoid.filter((x:any)=>x.referenceNo===withdrawal.id&&x.category==='BANK_WITHDRAWAL_REVERSAL')[0].amountRp,2000);
    // Confirm canonical relational representation, and preserve its order during V4 -> V5 migration.
    const pg=databasePool();
-   const saved=await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1]);assert.equal(saved.rows[0].entity_version,6);
+   const saved=await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1]);assert.equal(saved.rows[0].entity_version,7);
    const salePayload=(await pg.query("SELECT payload FROM societ_v2_sales WHERE tenant_id=$1 AND id=$2",[tenant1,sale.id])).rows[0].payload;
    assert.equal(salePayload.allocations,undefined);assert.equal(salePayload.allocationRecorded,true);
    const allocations=(await pg.query("SELECT deposit_id,weight_grams,cost_rp FROM societ_sale_allocations WHERE tenant_id=$1 AND sale_id=$2 ORDER BY allocation_order",[tenant1,sale.id])).rows;
@@ -170,7 +170,7 @@ async function main(){
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
    const migrated=(await call('/offtakers/sales','GET',undefined,a)).body.sales.find((x:any)=>x.id===sale.id);
    assert.deepEqual(migrated.allocations,sale.allocations);
-   assert.equal((await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1])).rows[0].entity_version,6);
+   assert.equal((await pg.query("SELECT entity_version FROM societ_tenant_state WHERE tenant_id=$1",[tenant1])).rows[0].entity_version,7);
    assert.deepEqual((await call('/tps/residue-transfer','GET',undefined,a)).body.transfers.find((x:any)=>x.id===transfer.id).allocations,transfer.allocations);
    // Replaying an old success must be denied after a collector loses the assignment.
    const collectorEmail='collector'+suffix+'@example.invalid';
@@ -180,6 +180,15 @@ async function main(){
    const secondCollector=(await post('/collectors',{name:'Collector B',phone:'-',vehicleId:secondVehicle.id})).collector;
    const retryPickup=(await post('/pickups',{householdId:hh,wasteType:'RECYCLABLE',bagCount:1,estVolumeLiters:10},citizenToken)).request;
    await post('/pickups/'+retryPickup.id+'/assign',{collectorId:collector.id,vehicleId:vehicle.id},a,200);
+   const retryRoute=(await call('/routes','GET',undefined,collectorToken)).body.routes.find((r:any)=>r.status!=='COMPLETED');
+   const gps={routeId:retryRoute.id,lat:-6.1,lng:107.1,accuracyMeters:15,capturedAt:new Date().toISOString()};
+   assert.equal((await call('/fleet/position','POST',gps,citizenToken,randomUUID())).status,403);
+   await post('/fleet/position',gps,collectorToken,201);
+   assert.equal((await call('/fleet/positions','GET',undefined,a)).body.positions.length,1);
+   assert.equal((await call('/fleet/positions','GET',undefined,b)).body.positions.length,0);
+   assert.equal((await call('/fleet/positions','GET',undefined,citizenToken)).status,403);
+   await post('/fleet/stop',{},collectorToken,200);
+   assert.equal((await call('/fleet/positions','GET',undefined,a)).body.positions.length,0);
    const failKey=randomUUID(),failBody={reason:'NOT_FOUND',notes:'Synthetic retry'};
    assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,200);
    assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,200);
@@ -188,6 +197,7 @@ async function main(){
    // Synthetic historical wallet discrepancy, no adjustment to the real wallet.
    const historical=(await post('/households',{...body,headName:'Synthetic historical'})).household;
    await pg.query("UPDATE societ_v2_households SET payload=payload||jsonb_build_object('bankBalance',5000,'greenPoints',10) WHERE tenant_id=$1 AND id=$2",[tenant1,historical.id]);
+   await pg.query('UPDATE societ_tenant_state SET entity_version=6 WHERE tenant_id=$1',[tenant1]);
    const treasurerEmail='treasurer'+suffix+'@example.invalid';
    await post('/accounts',{name:'Treasurer',email:treasurerEmail,role:'TREASURER',password});
    const treasurer=await login(treasurerEmail,password);
@@ -201,9 +211,7 @@ async function main(){
    // Legacy reward stock is recognized without modifying the available stock.
    const legacyReward=(await post('/rewards/catalog',{name:'Synthetic legacy reward',category:'SEED',pointsRequired:5,stock:4,description:'Test',imageUrl:''})).reward;
    await pg.query("DELETE FROM societ_v2_reward_movements WHERE tenant_id=$1 AND reward_id=$2",[tenant1,legacyReward.id]);
-   const operatorEmail='operator'+suffix+'@example.invalid';
-   await post('/accounts',{name:'Waste Bank Operator',email:operatorEmail,role:'WASTE_BANK_OPERATOR',password});
-   const operator=await login(operatorEmail,password);
+   await pg.query('UPDATE societ_tenant_state SET entity_version=6 WHERE tenant_id=$1',[tenant1]);
    const rewardOpening={rewardId:legacyReward.id,openingStock:4,reference:'Synthetic inventory sheet',reason:'Historical opening'};
    assert.equal((await call('/rewards/opening-reviews','POST',{...rewardOpening,openingStock:5},operator,randomUUID())).status,409);
    const rewardReview=(await post('/rewards/opening-reviews',rewardOpening,operator)).review;
@@ -213,6 +221,21 @@ async function main(){
    await post('/rewards/opening-reviews/'+rewardReview.id+'/decide',{decision:'APPROVED',reason:'Synthetic verification'},a,200);
    assert.equal((await call('/rewards/catalog','GET',undefined,a)).body.catalog.find((x:any)=>x.id===legacyReward.id).stock,6);
    assert.equal((await pg.query("SELECT count(*)::int AS n FROM societ_v2_reward_opening_reviews WHERE tenant_id=$1 AND reward_id=$2",[tenant1,legacyReward.id])).rows[0].n,1);
+   // Simulate an imported legacy sale with a missing FIFO allocation and missing cash.
+   const legacyImport=await pg.connect();
+   try{await legacyImport.query('BEGIN');await legacyImport.query('UPDATE societ_tenant_state SET entity_version=6 WHERE tenant_id=$1',[tenant1]);
+   await legacyImport.query("UPDATE societ_v2_sales SET payload=jsonb_set(payload,'{allocationRecorded}','false') WHERE tenant_id=$1 AND id=$2",[tenant1,sale.id]);
+   await legacyImport.query('DELETE FROM societ_sale_allocations WHERE tenant_id=$1 AND sale_id=$2',[tenant1,sale.id]);
+   await legacyImport.query("DELETE FROM societ_v2_cashflow WHERE tenant_id=$1 AND payload->>'referenceNo'=$2 AND payload->>'category'='RECYCLABLE_SALE'",[tenant1,sale.id]);
+   await legacyImport.query('COMMIT');}catch(e){await legacyImport.query('ROLLBACK');throw e;}finally{legacyImport.release();}
+   const historicFifo=(await post('/finance/historical-reviews',{kind:'FIFO',targetId:material.id,reference:'Synthetic original receipts',reason:'Verified chronology'},treasurer)).review;
+   await post('/finance/historical-reviews/'+historicFifo.id+'/decide',{decision:'APPROVED',reason:'Checked COGS'},a,200);
+   const historicCash=(await post('/finance/historical-reviews',{kind:'SALE',targetId:sale.id,reference:'Synthetic paid receipt',reason:'Missing cash entry'},treasurer)).review;
+   await post('/finance/historical-reviews/'+historicCash.id+'/decide',{decision:'APPROVED',reason:'Checked payment'},a,200);
+   const repaired=(await call('/offtakers/sales','GET',undefined,a)).body.sales.find((x:any)=>x.id===sale.id);
+   assert.deepEqual(repaired.allocations,sale.allocations);assert.equal(repaired.cogsRp,sale.cogsRp);
+   assert.equal((await call('/finance/cashflow','GET',undefined,a)).body.cashflow.filter((x:any)=>x.referenceNo===sale.id).length,1);
+   assert.equal((await call('/push/config','GET',undefined,a)).body.enabled,false);
    const ledger=await call('/finance/reconciliation','GET',undefined,a);
    assert.equal(ledger.status,200);assert.equal(ledger.body.reconciliation.balanced,true,JSON.stringify(ledger.body));
    assert.equal((await call('/accounts/'+account.id,'PATCH',{active:false},a)).status,200);

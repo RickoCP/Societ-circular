@@ -6,7 +6,7 @@ const colors:Record<string,string>={NO_REQUEST:'#94a3b8',NORMAL:'#2563eb',WARNIN
 const labels:Record<string,string>={NO_REQUEST:'Belum ada laporan',NORMAL:'Dalam SLA',WARNING:'Mendekati batas',CRITICAL:'Hampir jatuh tempo',BREACH:'Melewati SLA',FAILED:'Pickup gagal',COLLECTED:'Sudah diambil'};
 const priority:Record<string,number>={NO_REQUEST:0,COLLECTED:1,NORMAL:2,WARNING:3,CRITICAL:4,BREACH:5,FAILED:6};
 const valid=(r:Row)=>typeof r.lat==='number'&&typeof r.lng==='number'&&Number.isFinite(r.lat)&&Number.isFinite(r.lng)&&Math.abs(r.lat)<=90&&Math.abs(r.lng)<=180&&!(r.lat===0&&r.lng===0);
-export function OperationalMap({households,pickups,role}:{households:Row[];pickups:Row[];role:string}){
+export function OperationalMap({households,pickups,role,positions=[]}:{households:Row[];pickups:Row[];role:string;positions?:Row[]}){
  const [filter,setFilter]=useState('ALL'),[tiles,setTiles]=useState(false),[selected,setSelected]=useState<Row|null>(null);
  const container=useRef<HTMLDivElement>(null),mapRef=useRef<L.Map|null>(null);
  const points=useMemo(()=>{
@@ -52,6 +52,12 @@ export function OperationalMap({households,pickups,role}:{households:Row[];picku
   if(bounds.length)map.fitBounds(L.latLngBounds(bounds),{padding:[25,25],maxZoom:16});
   return()=>{layer.remove();};
  },[points]);
+ useEffect(()=>{
+  const map=mapRef.current;if(!map)return;const layer=L.layerGroup().addTo(map);
+  for(const p of positions.filter(valid)){const marker=L.circleMarker([Number(p.lat),Number(p.lng)],{radius:11,color:'#0f766e',weight:3,fillColor:'#5eead4',fillOpacity:1}).addTo(layer);const label=document.createElement('span');label.textContent='Armada · GPS ±'+String(p.accuracyMeters)+' m';marker.bindTooltip(label);}
+  if(!visible.length&&positions.some(valid))map.fitBounds(L.latLngBounds(positions.filter(valid).map(p=>[Number(p.lat),Number(p.lng)] as L.LatLngTuple)),{padding:[30,30],maxZoom:16});
+  return()=>{layer.remove();};
+ },[positions,points]);
  if(!['SUPER_ADMIN','TPS_MANAGER','VILLAGE_ADMIN','FIELD_COORDINATOR','COLLECTOR','CITIZEN','BUSINESS_PARTNER','TPS_OPERATOR'].includes(role))return null;
  return <section className="bg-white rounded-xl p-4 space-y-3">
  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold text-lg">Peta pengangkutan</h2><select aria-label="Jenis sampah" className="border rounded-lg p-2" value={filter} onChange={e=>{setSelected(null);setFilter(e.target.value);}}><option value="ALL">Semua jenis</option><option value="ORGANIC">Organik</option><option value="RECYCLABLE">Anorganik</option><option value="RESIDUE">Residu</option><option value="B3_SPECIAL">B3</option></select></div>

@@ -27,6 +27,7 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Mutasi reward','/rewards/stock-movements',()=>repo.getRewardMovements());
  include('Stok awal reward','/rewards/opening-reviews',()=>repo.getRewardOpeningReviews());
  include('Kandidat stok awal reward','/rewards/opening-reviews',()=>repo.getRewardOpeningCandidates());
+ include('Rekonsiliasi historis','/finance/historical-reviews',()=>repo.getHistoricalReviews());
  if(canRead(u,'/finance/reconciliation')){
   const r=repo.reconcileLedgers();
   const findings:Record<string,unknown>[]=[];
@@ -51,6 +52,7 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Riwayat harga','/price-changes',()=>repo.getPriceChanges());
  include('Maintenance','/maintenance',()=>repo.getMaintenanceRecords());
  include('Checklist APD','/safety-checks',()=>repo.getSafetyChecks());
+ include('Posisi armada','/fleet/positions',()=>repo.getFleetPositions(u.role==='COLLECTOR'?u.collectorId:undefined));
  include('Rute','/routes',()=>repo.getRoutes().filter(r=>u.role!=='COLLECTOR'||r.collectorId===u.collectorId));
  return {data,metrics:canRead(u,'/analytics/metrics')?repo.getDiversionMetrics():null,generatedAt:new Date().toISOString()};
 }

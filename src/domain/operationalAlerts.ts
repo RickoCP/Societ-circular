@@ -21,6 +21,7 @@ export function buildAlerts(data:Record<string,AlertRow[]>,now=Date.now()):Opera
  for(const p of data['Riwayat harga']||[])if(p.status==='PENDING')add('Riwayat harga',p,'Pengajuan harga menunggu keputusan',String(p.materialName||'Material'),'attention');
  for(const p of data['Saldo awal']||[])if(p.status==='PENDING')add('Saldo awal',p,'Saldo awal menunggu keputusan',String(p.householdName||'Warga'),'attention');
  for(const p of data['Stok awal reward']||[])if(p.status==='PENDING')add('Stok awal reward',p,'Stok awal reward menunggu keputusan',String(p.rewardName||'Reward'),'attention');
+ for(const p of data['Rekonsiliasi historis']||[])if(p.status==='PENDING')add('Rekonsiliasi historis',p,'Rekonsiliasi historis menunggu pemeriksaan',String(p.kind),'attention');
  const recon=data['Ringkasan rekonsiliasi']?.[0];
  if(recon?.status==='REVIEW_REQUIRED')add('Rekonsiliasi',recon,'Rekonsiliasi perlu diperiksa',String(recon.findingsCount||0)+' temuan tercatat','attention');
  const rank={urgent:0,attention:1,info:2};

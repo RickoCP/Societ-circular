@@ -44,6 +44,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/push-sw.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           // Never persist private operational map tile requests or API data in Cache Storage.
           navigateFallbackDenylist: [/^\/api(?:\/|$)/],
