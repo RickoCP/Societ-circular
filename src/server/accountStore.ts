@@ -34,7 +34,7 @@ export async function bootstrapAccounts(accounts:StoredAccount[]){
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 export async function findAccount(email:string):Promise<StoredAccount|undefined>{
- const r=await databasePool().query('SELECT '+columns+',email,password_hash AS "passwordHash" FROM societ_accounts WHERE email=$1 AND active',[email]);
+ const r=await databasePool().query('SELECT '+columns+',email,password_hash AS "passwordHash" FROM societ_accounts WHERE email=$1 AND active AND (household_id IS NULL OR EXISTS(SELECT 1 FROM societ_v2_households h WHERE h.tenant_id=societ_accounts.tenant_id AND h.id=societ_accounts.household_id AND h.payload->>\'active\'=\'true\')) AND (collector_id IS NULL OR EXISTS(SELECT 1 FROM societ_v2_collectors c WHERE c.tenant_id=societ_accounts.tenant_id AND c.id=societ_accounts.collector_id AND c.payload->>\'active\'=\'true\'))',[email]);
  return r.rows[0];
 }
 export async function consumeAttempt(key:string,limit=10){

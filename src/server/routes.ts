@@ -7,7 +7,7 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import { accountRouter } from './accountRoutes.ts';
 import { tenantRepository } from './persistence.ts';
-import { enforceScope, validateMutation } from './requestPolicy.ts';
+import { validateMutation } from './requestPolicy.ts';
 import {buildWorkspace} from './workspace.ts';
 import { authenticateToken, authorizeRoles, login, logout } from './authMiddleware.ts';
 import type { AuthenticatedRequest } from './authMiddleware.ts';
@@ -32,7 +32,6 @@ apiRouter.post('/auth/logout', logout);
 apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => res.json({ user: req.user }));
 apiRouter.use('/accounts',accountRouter);
 apiRouter.use(tenantRepository);
-apiRouter.use(enforceScope);
 apiRouter.use(validateMutation);
 apiRouter.get('/workspace',(req:AuthenticatedRequest,res:Response)=>res.json(buildWorkspace(req.repository!,req.user!)));
 
