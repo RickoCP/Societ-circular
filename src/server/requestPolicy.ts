@@ -1,48 +1,21 @@
 import type { Response, NextFunction } from 'express';
 import { isDemoMode, type AuthenticatedRequest } from './authMiddleware.ts';
 
-const finance=['TREASURER','TPS_MANAGER','VILLAGE_ADMIN','SUPER_ADMIN'];
-const operations=['TPS_MANAGER','VILLAGE_ADMIN','FIELD_COORDINATOR','SUPER_ADMIN'];
-const bank=['TPS_MANAGER','TREASURER','WASTE_BANK_OPERATOR','SUPER_ADMIN'];
-const tps=['TPS_MANAGER','TPS_OPERATOR','SUPER_ADMIN'];
+import {canRead} from '../domain/readAccess.ts';
 const citizen=['CITIZEN','BUSINESS_PARTNER'];
 export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunction) {
-  const u=req.user!, repo=req.repository!;
-  const path=req.path;
-  const deny=()=>res.status(403).json({error:'Akses ditolak'});
-  const role=u.role;
-  const read=req.method==='GET'||req.method==='HEAD';
-  if(citizen.includes(role)){
-    if(!u.householdId) {deny();return;}
-    if(read){
-      const permitted=['/households','/pickups','/materials','/waste-bank/transactions','/finance/subscriptions','/complaints','/rewards/catalog','/rewards/redemptions','/rewards/points'];
-      if(path.startsWith('/households/') && path!='/households/'+u.householdId){deny();return;}
-      if(!permitted.includes(path) && path!='/households/'+u.householdId){deny();return;}
-    }else{
-      if(!/^\/pickups(?:\/[^/]+)?$/.test(path) && path!='/complaints' && path!='/rewards/redemptions'){deny();return;}
-      if(req.method==='POST' && req.body?.householdId!==u.householdId){deny();return;}
-      if(path.startsWith('/pickups/') && !repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.householdId===u.householdId)){deny();return;}
-    }
-  }else if(role==='COLLECTOR'){
-    if(read && !['/pickups','/routes'].includes(path)){deny();return;}
-    if(!read && (!/^\/pickups\/[^/]+\/(verify|fail|transition)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
-  }else if(read){
-    let allow:string[]=[];
-    if(path.startsWith('/finance'))allow=finance;
-    else if(path.startsWith('/audit-logs'))allow=finance;
-    else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=[...bank,'TREASURER'];
-    else if(path.startsWith('/rewards'))allow=bank;
-    else if(path.startsWith('/routes'))allow=[...operations,...tps];
-    else if(path.startsWith('/inventory'))allow=[...bank,...tps];
-    else if(path.startsWith('/materials'))allow=[...bank,...tps,'TREASURER'];
-    else if(path.startsWith('/tps'))allow=tps;
-    else if(path.startsWith('/households'))allow=[...operations,...bank,'TREASURER'];
-    else if(path.startsWith('/pickups'))allow=[...operations,...tps];
-    else if(path.startsWith('/complaints'))allow=operations;
-    else if(path.startsWith('/vehicles')||path.startsWith('/collectors'))allow=[...operations,...tps];
-    else if(path.startsWith('/analytics'))allow=[...operations,...bank,...tps];
-    if(!allow.includes(role)){deny();return;}
-  }
+ const u=req.user!,repo=req.repository!,path=req.path,role=u.role;
+ const deny=()=>res.status(403).json({error:'Akses ditolak'});
+ const read=req.method==='GET'||req.method==='HEAD';
+ if(citizen.includes(role)&&(!u.householdId||!repo.getHouseholdById(u.householdId)?.active)){deny();return;}
+ if(role==='COLLECTOR'&&(!u.collectorId||!repo.getCollectors().some(c=>c.id===u.collectorId&&c.active))){deny();return;}
+ if(read){
+  if(path!=='/workspace'&&!canRead(u,path)){deny();return;}
+ }else if(citizen.includes(role)){
+  if(!/^\/pickups(?:\/[^/]+)?$/.test(path)&&path!='/complaints'&&path!='/rewards/redemptions'){deny();return;}
+  if(req.method==='POST'&&req.body?.householdId!==u.householdId){deny();return;}
+  if(path.startsWith('/pickups/')&&!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.householdId===u.householdId)){deny();return;}
+ }else if(role==='COLLECTOR'&&(!/^\/pickups\/[^/]+\/(verify|fail|transition)$/.test(path)||!repo.getPickupRequests().some(p=>p.id===path.split('/')[2]&&p.assignedCollectorId===u.collectorId))){deny();return;}
   // Preserve historical references and generated financial entries until dedicated
   // archival/reversal endpoints and normalized foreign keys are implemented.
   if(!isDemoMode() && ((req.method==='DELETE' && !path.startsWith('/pickups/')) ||
@@ -69,7 +42,7 @@ const batch=one('COMPOST_AEROBIC','MAGGOT_BSF','SHREDDING','RESIDUE_BALING');
 const category=one('PLASTIC','PAPER','METAL','GLASS','ORGANIC_PROCESSED','OTHER');
 const complaint=one('MISSED_PICKUP','LATE_PICKUP','SPILLAGE','STAFF_CONDUCT','ODOR','SYSTEM_AUTO_SLA');
 const priority=one('LOW','MEDIUM','HIGH','EMERGENCY');
-const household={headName:required,phone:str,address:required,rt:required,rw:required,type:one('HOUSEHOLD','BUSINESS'),subscriptionPlan:subscription,membersCount:positiveInt,businessName:str,active:bool,lat:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,lng:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180};
+const household={village:required,zone:required,headName:required,phone:str,address:required,rt:required,rw:required,type:one('HOUSEHOLD','BUSINESS'),subscriptionPlan:subscription,membersCount:positiveInt,businessName:str,active:bool,lat:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,lng:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180};
 const pickup={wasteType:waste,bagCount:positiveInt,estVolumeLiters:positive,notes:str};
 const vehicle={plateNumber:required,name:required,type:one('Motor Roda Tiga','Pick-up','Dump Truck'),capacityKg:positive,currentLoadKg:num,status:one('AVAILABLE','ASSIGNED','ON_ROUTE','FULL','MAINTENANCE','BROKEN'),driverName:str,fuelPercent:(v:unknown)=>integer(v)&&Number(v)<=100,odometerKm:integer,lat:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,lng:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180};
 const collector={name:required,phone:str,vehicleId:id,rating:(v:unknown)=>num(v)&&Number(v)<=5,active:bool,attendanceStatus:one('PRESENT','ON_DUTY','LEAVE','OFF'),completedTodayCount:integer};
@@ -130,6 +103,7 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
   if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body))){
     res.status(400).json({error:'Koordinat rumah wajib dikonfirmasi'});return;
   }
+  if(!isDemoMode()&&req.method==='PATCH'&&route==='/households/:id'&&req.user?.role==='TREASURER'&&Object.keys(body).some(k=>k!=='subscriptionPlan')){res.status(403).json({error:'Bendahara hanya dapat mengubah paket iuran'});return;}
   if(!isDemoMode() && req.method==='POST' && route==='/materials' && Number(body.stockKg||0)!==0){
     res.status(400).json({error:'Stok awal harus nol; gunakan setoran atau prosedur saldo awal terotorisasi'});return;
   }

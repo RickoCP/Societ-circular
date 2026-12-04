@@ -226,6 +226,8 @@ export class Tps3rDatabaseRepository {
       businessName?: string;
       lat?: number;
       lng?: number;
+      village?:string;
+      zone?:string;
     },
     actorName = 'Admin TPS',
     actorRole: UserRole = 'TPS_MANAGER'
@@ -237,6 +239,7 @@ export class Tps3rDatabaseRepository {
     const rwFmt = params.rw.startsWith('RW') ? params.rw : `RW ${params.rw.padStart(2, '0')}`;
     const type = params.type || 'HOUSEHOLD';
     const plan = params.subscriptionPlan || (type === 'BUSINESS' ? 'BUSINESS_SMALL' : 'RESIDENTIAL');
+    if(!this.seedDemo&&(type==='BUSINESS')===(plan==='RESIDENTIAL'))throw new Error('Paket tidak sesuai jenis pelanggan');
     const id = `${type === 'BUSINESS' ? 'biz' : 'hh'}_${randomUUID()}`;
     const prefix = type === 'BUSINESS' ? 'BM' : 'BS';
     const code = `${prefix}-${rtFmt.replace(/\s+/g, '')}-${randomUUID().slice(0,8)}`;
@@ -248,10 +251,10 @@ export class Tps3rDatabaseRepository {
       phone: params.phone || '-',
       membersCount: params.membersCount || (type === 'BUSINESS' ? 6 : 4),
       address: params.address.trim(),
-      village: 'Desa Sukamaju',
+      village: params.village?.trim()||(this.seedDemo?'Desa Sukamaju':'Belum ditetapkan'),
       rw: rwFmt,
       rt: rtFmt,
-      zone: rwFmt === 'RW 01' ? 'Zona Utara' : rwFmt === 'RW 03' ? 'Zona Timur' : 'Zona Barat',
+      zone: params.zone?.trim()||(this.seedDemo?(rwFmt==='RW 01'?'Zona Utara':rwFmt==='RW 03'?'Zona Timur':'Zona Barat'):rwFmt),
       lat: params.lat ?? 0,
       lng: params.lng ?? 0,
       type,
@@ -288,16 +291,21 @@ export class Tps3rDatabaseRepository {
 
   public updateHousehold(
     id: string,
-    patch: Partial<Pick<Household, 'headName' | 'phone' | 'address' | 'rt' | 'rw' | 'subscriptionPlan' | 'active' | 'type' | 'businessName' | 'lat' | 'lng'>>,
+    patch: Partial<Pick<Household, 'headName' | 'phone' | 'address' | 'rt' | 'rw' | 'subscriptionPlan' | 'active' | 'type' | 'businessName' | 'lat' | 'lng' | 'membersCount' | 'village' | 'zone'>>,
     actorName = 'Admin TPS',
     actorRole: UserRole = 'TPS_MANAGER'
   ): Household {
     const existing = this.households.get(id);
     if (!existing) throw new Error('Data warga/mitra tidak ditemukan');
     const updated: Household = { ...existing, ...patch };
+    if(!this.seedDemo){
+      if(updated.type!==existing.type)throw new Error('Perubahan tipe pelanggan perlu migrasi akun');
+      if(!updated.active&&Array.from(this.pickupRequests.values()).some(p=>p.householdId===id&&!['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED'].includes(p.status)))throw new Error('Selesaikan laporan aktif sebelum menonaktifkan pelanggan');
+      if((updated.type==='BUSINESS')===(updated.subscriptionPlan==='RESIDENTIAL'))throw new Error('Paket tidak sesuai jenis pelanggan');
+    }
     this.households.set(id, updated);
 
-    if (patch.subscriptionPlan || patch.headName || patch.rt || patch.rw) {
+    if (this.seedDemo && (patch.subscriptionPlan || patch.headName || patch.rt || patch.rw)) {
       for (const inv of this.subscriptionInvoices.values()) {
         if (inv.householdId === id) {
           inv.headName = updated.headName;
@@ -450,7 +458,11 @@ export class Tps3rDatabaseRepository {
     let deltaScore = 0;
 
     if (req.wasteType === 'ORGANIC') {
-      const result = calculateGreenPointsEarned(rating, contaminations);
+      const previousDay=new Date(Date.now()-86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+      const consecutive=this.seedDemo||Array.from(this.pickupRequests.values()).some(p=>p.id!==req.id&&p.householdId===req.householdId&&p.wasteType==='ORGANIC'&&p.collectedAt&&new Date(p.collectedAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'})===previousDay);
+      const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+      const alreadyRewarded=!this.seedDemo&&this.pointTransactions.some(t=>t.householdId===req.householdId&&t.relatedRequestId&&new Date(t.timestamp).toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'})===today);
+      const result = alreadyRewarded?{points:0,wasteScoreDelta:0,message:'Poin pickup harian telah diberikan'}:calculateGreenPointsEarned(rating, contaminations,consecutive);
       earnedPoints = result.points;
       deltaScore = result.wasteScoreDelta;
 
@@ -1476,6 +1488,7 @@ export class Tps3rDatabaseRepository {
   ): ComplaintTicket {
     const t = this.complaints.get(ticketId);
     if (!t) throw new Error('Tiket tidak ditemukan');
+    if(!this.seedDemo){const transitions:Record<TicketStatus,TicketStatus[]>={OPEN:['ASSIGNED'],ASSIGNED:['IN_PROGRESS'],IN_PROGRESS:['RESOLVED'],RESOLVED:['CLOSED'],CLOSED:[]};if(t.status!==status&&!transitions[t.status].includes(status))throw new Error('Transisi pengaduan tidak valid');if(status==='ASSIGNED'&&!assignedStaff&&!t.assignedStaff)throw new Error('Petugas penanganan wajib ditetapkan');if(status==='RESOLVED'&&!resolutionNotes?.trim())throw new Error('Catatan penyelesaian wajib diisi');}
     t.status = status;
     if (assignedStaff) t.assignedStaff = assignedStaff;
     if (resolutionNotes) t.resolutionNotes = resolutionNotes;
@@ -1495,6 +1508,7 @@ export class Tps3rDatabaseRepository {
     const t = this.complaints.get(ticketId);
     if (!t) throw new Error('Tiket tidak ditemukan');
 
+    if(!this.seedDemo)return this.updateComplaintStatus(ticketId,'RESOLVED',assignedStaff,resolutionNotes,actorName,'FIELD_COORDINATOR');
     t.status = 'RESOLVED';
     if (assignedStaff) t.assignedStaff = assignedStaff;
     t.resolutionNotes = resolutionNotes;

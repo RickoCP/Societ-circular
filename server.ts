@@ -22,7 +22,7 @@ async function startServer() {
   await initPersistence();
   const app = express();
   app.disable('x-powered-by');
-  app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Referrer-Policy','no-referrer');next();});
+  app.use((_req,res,next)=>{res.set('X-Content-Type-Options','nosniff');res.set('Referrer-Policy','no-referrer');if(!isDemoMode()&&process.env.NODE_ENV==='production')res.set('X-Frame-Options','DENY');res.set('Permissions-Policy','camera=(), microphone=(), geolocation=(self)');next();});
   const PORT = Number(process.env.PORT) || 3000;
 
   // JSON Body Parser
@@ -53,6 +53,7 @@ async function startServer() {
 
   // Mount REST API Router before Vite/static middleware
   app.use('/api', apiRouter);
+  app.use('/api', (_req,res)=>{res.status(404).json({error:'Endpoint tidak ditemukan'});});
   app.use('/api', (err:unknown, _req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(400).json({error:'Permintaan tidak valid'});});
 
   // Mount Vite middleware in development

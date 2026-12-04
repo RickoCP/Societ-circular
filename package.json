@@ -10,8 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/runTests.ts && tsx tests/pickup-projection.ts && tsx tests/stock-allocation.ts",
-    "test:p0": "tsx tests/p0-api.ts"
+    "test": "tsx tests/runTests.ts && tsx tests/pickup-projection.ts && tsx tests/stock-allocation.ts && tsx tests/workspace-policy.ts",
+    "test:p0": "tsx tests/p0-api.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -40,6 +41,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0",
-    "@types/pg": "^8.15.5"
+    "@types/pg": "^8.15.5",
+    "@playwright/test": "^1.51.1"
   }
 }

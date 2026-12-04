@@ -1,0 +1,21 @@
+import {test,expect} from '@playwright/test';
+test('operational login, mobile layout, role-scoped records and logout',async({page})=>{
+ await page.goto('/');
+ await page.getByLabel('Email',{exact:true}).fill(process.env.SOCIET_E2E_EMAIL!);
+ await page.getByLabel('Kata sandi',{exact:true}).fill(process.env.SOCIET_E2E_PASSWORD!);
+ await page.getByRole('button',{name:'Masuk',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Keluar',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Peta pengangkutan'})).toBeVisible();
+ await expect(page.getByText('Data server diperbarui',{exact:false})).toBeVisible({timeout:20000});
+ await page.getByRole('button',{name:'Tindakan',exact:true}).click();
+ await page.getByLabel('Pilih pekerjaan').selectOption('Daftarkan warga / mitra');
+ await expect(page.getByLabel('Latitude terkonfirmasi')).toBeVisible();
+ await page.getByRole('button',{name:'Data',exact:true}).click();
+ await page.getByLabel('Modul',{exact:true}).selectOption('Warga');
+ await page.getByLabel('Cari data').fill('no-match-synthetic');
+ await expect(page.getByText('Tidak ada hasil yang cocok.')).toBeVisible();
+ const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
+ expect(overflow).toBe(false);
+ await page.getByRole('button',{name:'Keluar',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Masuk',exact:true})).toBeVisible();
+});

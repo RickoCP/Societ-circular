@@ -24,3 +24,17 @@ No production readiness claim until durable data, secure authorization, financia
 
 ## P0 progress — 2026-12-04
 Implementation history and limitations: P0-IMPLEMENTATION.md. FIFO/source-allocation pure tests passed locally against matching Git blob hashes. Operational database now has V4 source relations, but is still hybrid JSONB and relational. Cash vs credit sales and full settlement added. Still open: actual PostgreSQL migration/HTTP integration/browser tests, dependency lockfile, CI runner allocation, complete legacy UI migration, backup/restore and historical opening balance reconciliation. Do not treat source changes as verified production readiness.
+
+## Consolidated acceptance register
+| Gate | Status |
+|---|---|
+| Secure session and object scope | Implemented, integration test pending |
+| Relational constraints and source traceability | Hybrid implemented, fully typed normalization pending |
+| UI/API workspace | Implemented operational summary and record browser; full legacy view parity pending |
+| Offline pickup dependency queue | Implemented; closed-app operation and browser E2E pending |
+| Database backup/restore | Scripts and CI checks added, actual restore unverified |
+| Historical balance/mass reconciliation | Findings only; reviewed opening entries still required |
+| Browser smoke | Playwright config and scenarios added, unexecuted |
+| Dependency lock and CI | Blocked by registry/runner; frozen install not verified |
+| Advanced P1/P2 features | Remaining: evidence collection, route optimization/shift capacity, notifications, maintenance/PPE, price approval, scheduler, complete accessibility audit and module split |
+Production gate: all applicable tests, migration restore rehearsal, and user acceptance must pass before merge/deploy. Do not mark the backlog complete on source changes alone.

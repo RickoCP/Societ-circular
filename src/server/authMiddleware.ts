@@ -56,7 +56,7 @@ export async function login(req: Request, res: Response) {
   for (const [key,value] of attempts) if (value.until <= now) attempts.delete(key);
   for (const [key,value] of sessions) if (value.expires <= now) sessions.delete(key);
   const key = (req.ip || 'unknown')+'|'+email.trim().toLowerCase();
-  if(!isDemoMode() && (!await consumeAttempt(hash('ip:'+ (req.ip||'unknown')),100)||!await consumeAttempt(hash('account:'+key),10))){res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}
+  if(!isDemoMode() && (!await consumeAttempt(hash('ip:'+ (req.ip||'unknown')),100)||!await consumeAttempt(hash('account:'+email.trim().toLowerCase()),10))){res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}
   if(!attempts.has(key)&&attempts.size>=10000){res.status(503).json({error:'Layanan masuk sibuk'});return;}
   const attempt = attempts.get(key) || {count:0,until:now+600000};
   if (attempt.count >= 10) {res.status(429).json({error:'Terlalu banyak percobaan masuk'});return;}

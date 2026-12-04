@@ -41,6 +41,22 @@ jobs:
           P0_TEST_POSTGRES: 'true'
           DATABASE_URL: postgresql://societ:ci-only-password@localhost:5432/societ_test
       - run: bun run build
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:e2e
+        env:
+          SOCIET_E2E_DATABASE_URL: postgresql://societ:ci-only-password@localhost:5432/societ_test
+      - name: Backup and restore smoke test
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: societ
+          PGPASSWORD: ci-only-password
+          PGDATABASE: societ_test
+        run: |
+          bash scripts/backup-db.sh "$RUNNER_TEMP/societ.dump"
+          createdb societ_restore_test
+          PGDATABASE=societ_restore_test SOCIET_RESTORE_CONFIRM=societ_restore_test bash scripts/restore-db.sh "$RUNNER_TEMP/societ.dump"
+          PGDATABASE=societ_restore_test psql -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM societ_tenant_state'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

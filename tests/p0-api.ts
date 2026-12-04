@@ -54,6 +54,10 @@ async function main(){
    const account=await post('/accounts',{name:'Citizen',email:citizenEmail,role:'CITIZEN',password,householdId:hh});
    const citizenToken=await login(citizenEmail,password);
    assert.equal((await call('/households','GET',undefined,citizenToken)).body.households.length,1);
+   const citizenWorkspace=(await call('/workspace','GET',undefined,citizenToken)).body;
+   assert.equal(citizenWorkspace.data.Warga.length,1);assert.equal(citizenWorkspace.data.Kas,undefined);assert.equal(citizenWorkspace.data.Audit,undefined);assert.equal(citizenWorkspace.metrics,null);
+   const otherWorkspace=(await call('/workspace','GET',undefined,b)).body;
+   assert.equal(otherWorkspace.data.Warga.length,0);
    const vehicle=(await post('/vehicles',{plateNumber:'TEST-'+suffix,name:'Armada',type:'Pick-up',capacityKg:250})).vehicle;
    const collector=(await post('/collectors',{name:'Driver',phone:'-',vehicleId:vehicle.id})).collector;
    const pick=(await post('/pickups',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken)).request;

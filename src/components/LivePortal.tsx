@@ -3,18 +3,11 @@ import {listPending,putPending,removePending,type PendingPickup} from '../servic
 import type {FormEvent} from 'react';
 import {OperationPanel} from './OperationPanel';
 import {OperationalMap} from './OperationalMap';
+import {WorkspaceRecords,WorkspaceSummary} from './WorkspaceRecords';
 import {pickupId,projectPickups} from '../services/pickupProjection';
 type User={id:string;name:string;role:string;tenantId:string;householdId?:string};
 type Row=Record<string,unknown>;
 class HttpError extends Error {constructor(message:string,public status:number){super(message);}}
-const sections=[
- ['Warga','/households','households'],['Penjemputan','/pickups','requests'],['Material','/materials','materials'],
- ['Bank sampah','/waste-bank/transactions','transactions'],['Iuran','/finance/subscriptions','invoices'],['Pengaduan','/complaints','complaints'],
- ['Armada','/vehicles','vehicles'],['Petugas','/collectors','collectors'],['Penimbangan','/tps/weighing','weighings'],
- ['Batch','/tps/batches','batches'],['Residu','/tps/residue-transfer','transfers'],['Pengepul','/offtakers','offtakers'],
- ['Penjualan','/offtakers/sales','sales'],['Kas','/finance/cashflow','cashflow'],['Audit','/audit-logs','auditLogs'],
- ['Reward','/rewards/catalog','catalog'],['Penukaran','/rewards/redemptions','redemptions'],['Green Point','/rewards/points','points'],['Gudang','/inventory','inventory'],['Rute','/routes','routes'],['Akun','/accounts','accounts']
-] as const;
 export function LivePortal(){
  const [token,setToken]=useState(''),[user,setUser]=useState<User|null>(null);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
@@ -26,6 +19,7 @@ export function LivePortal(){
  const [pending,setPending]=useState<PendingPickup[]>([]);
  const [online,setOnline]=useState(navigator.onLine);
  const [lastRefresh,setLastRefresh]=useState<string>('');
+ const [metrics,setMetrics]=useState<Row|null>(null);
  const [refreshErrors,setRefreshErrors]=useState<string[]>([]);
  const [syncing,setSyncing]=useState(false);
  const [tab,setTab]=useState<'overview'|'actions'|'records'>('overview');
@@ -43,19 +37,19 @@ export function LivePortal(){
  };
  const refresh=async()=>{
    const version=++refreshVersion.current;
-   const results:Array<{label:string;rows?:Row[];denied?:boolean;failed?:boolean}>=[];
-   // Limit parallel reads: operational tenant store currently serializes transactions.
-   for(let i=0;i<sections.length;i+=4){
-     if(sessionRef.current!==token||version!==refreshVersion.current)return;
-     results.push(...await Promise.all(sections.slice(i,i+4).map(async ([label,path,key])=>{
-       try{const r=await request(path);if(!Array.isArray(r[key]))throw new Error('Invalid response');return {label,rows:r[key] as Row[]};}
-       catch(e){return e instanceof HttpError&&e.status===403?{label,denied:true}:{label,failed:true};}
-     })));
-   }
-   if(sessionRef.current===token&&version===refreshVersion.current){
-     setData(previous=>{const next={...previous};for(const x of results){if(x.denied)delete next[x.label];else if(x.rows)next[x.label]=x.rows;}return next;});
-     setRefreshErrors(results.filter(x=>x.failed).map(x=>x.label));if(!results.some(x=>x.failed))setLastRefresh(new Date().toLocaleString('id-ID'));
-   }
+   try{
+    const result=await request('/workspace');
+    if(!result.data||typeof result.data!=='object')throw new Error('Data workspace tidak valid');
+    let next:Record<string,Row[]>={...result.data};
+    let errors:string[]=[];
+    if(user&&['TPS_MANAGER','SUPER_ADMIN'].includes(user.role)){
+      try{const accounts=await request('/accounts');next.Akun=accounts.accounts||[];}
+      catch{errors.push('Akun');}
+    }
+    if(sessionRef.current===token&&version===refreshVersion.current){
+      setData(next);setRefreshErrors(errors);setMetrics(result.metrics||null);setLastRefresh(new Date(result.generatedAt).toLocaleString('id-ID'));
+    }
+   }catch{if(sessionRef.current===token&&version===refreshVersion.current)setRefreshErrors(['Workspace']);}
  };
  useEffect(()=>{
    const update=()=>setOnline(navigator.onLine);
@@ -135,7 +129,7 @@ export function LivePortal(){
    return mutate(path,body,method);
  }
  const displayData=user?.role==='COLLECTOR'?{...data,Penjemputan:projectPickups(data.Penjemputan||[],pending)}:data;
- const clearSession=()=>{sessionRef.current='';refreshVersion.current++;setToken('');setUser(null);setData({});setReconciliation(null);setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');setLastRefresh('');setRefreshErrors([]);setTab('overview');};
+ const clearSession=()=>{sessionRef.current='';refreshVersion.current++;setToken('');setUser(null);setData({});setMetrics(null);setReconciliation(null);setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');setLastRefresh('');setRefreshErrors([]);setTab('overview');};
  const inputClass='border rounded-lg p-3 w-full bg-white text-slate-900';
  const buttonClass='bg-emerald-700 text-white rounded-lg p-3 font-semibold disabled:opacity-50';
  return <main className="min-h-screen bg-slate-100 text-slate-900 p-4 md:p-8"><div className="max-w-4xl mx-auto space-y-4">
@@ -151,23 +145,20 @@ export function LivePortal(){
  <nav aria-label="Navigasi operasional" className="grid grid-cols-3 rounded-xl bg-white p-1 gap-1">{(['overview','actions','records'] as const).map(t=><button key={t} aria-current={tab===t?'page':undefined} className={'rounded-lg p-3 text-sm font-semibold '+(tab===t?'bg-emerald-700 text-white':'text-slate-700')} onClick={()=>setTab(t)}>{t==='overview'?'Ringkasan':t==='actions'?'Tindakan':'Data'}</button>)}</nav>
  <p className="text-xs text-slate-600">{lastRefresh?'Data server diperbarui '+lastRefresh:'Belum ada pembaruan lengkap dari server'}{syncing?' · Sinkronisasi berlangsung':''}</p>
  {refreshErrors.length>0&&<p role="alert" className="bg-amber-50 p-3 rounded-lg text-amber-900">Sebagian data belum berhasil dimuat: {refreshErrors.join(', ')}. Data sebelumnya mungkin sudah tidak aktual.</p>}
- {tab==='overview'&&<OperationalMap households={data.Warga||[]} pickups={data.Penjemputan||[]} role={user.role} />}
+ {tab==='overview'&&<><WorkspaceSummary data={data} metrics={metrics} role={user.role} onActions={()=>setTab('actions')} onRecords={()=>setTab('records')}/><OperationalMap households={data.Warga||[]} pickups={data.Penjemputan||[]} role={user.role}/></>}
  {tab==='actions'&&user.householdId&&['CITIZEN','BUSINESS_PARTNER'].includes(user.role)&&<>
- <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submitPickup({householdId:user.householdId,wasteType:waste,bagCount:bags,estVolumeLiters:bags*10,notes});}}>
- <h2 className="font-bold">Laporkan sampah siap diambil</h2><label className="block">Jenis sampah<select className={inputClass} value={waste} onChange={e=>setWaste(e.target.value)}>{['ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL'].map(v=><option key={v}>{v}</option>)}</select></label>
+ <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submitPickup({householdId:user.householdId,wasteType:waste,bagCount:bags,estVolumeLiters:bags*10,notes}).then(ok=>{if(ok){setBags(1);setNotes('');}});}}>
+ <h2 className="font-bold">Laporkan sampah siap diambil</h2><p className="text-sm text-slate-600">Organik: 24 jam · Anorganik: 7 hari. B3 memerlukan penanganan khusus.</p><label className="block">Jenis sampah<select className={inputClass} value={waste} onChange={e=>setWaste(e.target.value)}>{['ORGANIC','RECYCLABLE','RESIDUE','B3_SPECIAL'].map(v=><option key={v}>{v}</option>)}</select></label>
  <label className="block">Jumlah kantong<input className={inputClass} type="number" min={1} max={100} required value={bags} onChange={e=>setBags(Number(e.target.value))}/></label>
  <label className="block">Catatan<textarea className={inputClass} value={notes} onChange={e=>setNotes(e.target.value)}/></label><label className="flex gap-2 text-sm items-start"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Izinkan antrean offline di perangkat pribadi. Isi laporan disimpan lokal hingga berhasil terkirim; jangan masukkan data sensitif.</label><button className={buttonClass} disabled={busy||(!online&&!offlineConsent)}>Kirim laporan</button></form>
 
- <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void mutate('/complaints',{householdId:user.householdId,category:'MISSED_PICKUP',description:complaint});}}>
+ <form className="bg-white rounded-xl p-4 space-y-3" onSubmit={e=>{e.preventDefault();void mutate('/complaints',{householdId:user.householdId,category:'MISSED_PICKUP',description:complaint}).then(ok=>{if(ok)setComplaint('');});}}>
  <h2 className="font-bold">Pengaduan pengangkutan</h2><label className="block">Keluhan<textarea className={inputClass} required value={complaint} onChange={e=>setComplaint(e.target.value)}/></label><button className={buttonClass} disabled={busy||!online}>Kirim pengaduan</button></form></>}
  {user.role==='COLLECTOR'&&<label className="flex gap-2 bg-white p-4 rounded-xl text-sm"><input type="checkbox" checked={offlineConsent} onChange={e=>setOfflineConsent(e.target.checked)}/> Simpan tindakan pickup sementara pada perangkat pribadi ketika jaringan tidak tersedia.</label>}
   {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{String(row.body.wasteType||row.body.status||row.body.rating||row.body.reason||'Pickup')} · {row.path&&row.path!=='/pickups'?'Tindakan petugas':String(row.body.bagCount||0)+' kantong'} · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy||syncing} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
  {['SUPER_ADMIN','TPS_MANAGER','TREASURER'].includes(user.role)&&<section className="bg-white rounded-xl p-4 space-y-2"><h2 className="font-bold">Rekonsiliasi transaksi</h2><button className={buttonClass} disabled={!online||busy} onClick={async()=>{try{const x=await request('/finance/reconciliation');if(sessionRef.current===token)setReconciliation(x.reconciliation);}catch(e){setMessage((e as Error).message);}}}>Periksa saldo dan stok</button>{reconciliation&&<><p role="status" className={reconciliation.balanced?'text-emerald-700':'text-amber-800'}>{reconciliation.balanced?'Tidak ada selisih pada ledger tercatat':'Ditemukan selisih; perlu pemeriksaan saldo awal dan transaksi'}</p><pre className="text-xs overflow-auto max-h-60 whitespace-pre-wrap break-words">{JSON.stringify(reconciliation,null,2)}</pre></>}</section>}
  {tab==='actions'&&<OperationPanel role={user.role} data={displayData} busy={busy||syncing} online={online} consent={offlineConsent} submit={actionSubmit}/>}
- {tab==='records'&&Object.entries(data).map(([label,rows])=><details key={label} className="bg-white rounded-xl p-4"><summary className="font-bold cursor-pointer">{label} ({rows.length})</summary>
- {!rows.length?<p className="text-sm mt-2">Belum ada data.</p>:<div className="space-y-2 mt-3">{rows.map((r,i)=><article key={String(r.id??i)} className="border rounded-lg p-3 break-words">
- {Object.entries(r).filter(([k,v])=>!['id','householdId','lat','lng','phone'].includes(k)&&v!==null&&typeof v!=='object').map(([k,v])=><p key={k} className="text-sm"><span className="text-slate-500">{k}: </span>{String(v)}</p>)}</article>)}</div>}
- </details>)}
+ {tab==='records'&&<WorkspaceRecords data={data} role={user.role}/>}
  <p className="text-sm text-slate-600">Mode operasional: setiap perubahan harus dikonfirmasi oleh server. Antrean lokal bukan bukti transaksi selesai. Tampilan ini berbeda dari UI demo.</p>
  </>}
  </div></main>;

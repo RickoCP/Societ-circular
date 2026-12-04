@@ -41,6 +41,7 @@ function MainLayout() {
     }
   }, [currentUser.role, activeTab]);
 
+  const safeTab=isRoleAllowedMenu(currentUser.role,activeTab)?activeTab:getDefaultTabForRole(currentUser.role);
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row font-sans antialiased text-slate-800">
       {/* Offline Status Alert Banner */}
@@ -82,19 +83,19 @@ function MainLayout() {
 
         {/* Active Module Content View */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8">
-          {activeTab === 'command-center' && (
+          {safeTab === 'command-center' && (
             <CommandCenterView onNavigateToCollector={() => setActiveTab('collector')} />
           )}
-          {activeTab === 'collector' && <CollectorMobileView />}
-          {activeTab === 'citizen' && <CitizenPortalView />}
-          {activeTab === 'bank-sampah' && <WasteBankView />}
-          {activeTab === 'tps-ops' && <TpsOperationsView />}
-          {activeTab === 'fleet' && <FleetAndStaffView />}
-          {activeTab === 'finance' && <FinanceView />}
-          {activeTab === 'complaints' && <ComplaintsView />}
-          {activeTab === 'analytics' && <AnalyticsView />}
-          {activeTab === 'audit' && <AuditLogView />}
-          {activeTab === 'docs' && <DocumentationView />}
+          {safeTab === 'collector' && <CollectorMobileView />}
+          {safeTab === 'citizen' && <CitizenPortalView />}
+          {safeTab === 'bank-sampah' && <WasteBankView />}
+          {safeTab === 'tps-ops' && <TpsOperationsView />}
+          {safeTab === 'fleet' && <FleetAndStaffView />}
+          {safeTab === 'finance' && <FinanceView />}
+          {safeTab === 'complaints' && <ComplaintsView />}
+          {safeTab === 'analytics' && <AnalyticsView />}
+          {safeTab === 'audit' && <AuditLogView />}
+          {safeTab === 'docs' && <DocumentationView />}
         </main>
 
         {/* System Footer */}
