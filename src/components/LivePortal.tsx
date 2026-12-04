@@ -79,7 +79,7 @@ export function LivePortal(){
        }
      }
      if(sessionRef.current===token){setPending(await listPending(owner));await refresh();}
-   }catch{if(sessionRef.current===token)setMessage('Antrean offline tidak dapat dibaca; periksa penyimpanan browser.');}
+   }catch{if(sessionRef.current===token){setMessage('Antrean offline tidak dapat dibaca; periksa penyimpanan browser.');if(navigator.onLine)await refresh();}}
    finally{syncLock.current=false;setSyncing(false);}
  }
  useEffect(()=>{

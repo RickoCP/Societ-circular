@@ -2,7 +2,7 @@ import {defineConfig,devices} from '@playwright/test';
 import {randomBytes,randomUUID,scryptSync} from 'node:crypto';
 const url=process.env.SOCIET_E2E_DATABASE_URL;
 if(!url||!new URL(url).pathname.endsWith('_test'))throw new Error('Use a dedicated SOCIET_E2E_DATABASE_URL database ending in _test');
-const salt=randomBytes(16),password='synthetic-'+randomUUID(),email='e2e-'+randomUUID()+'@example.invalid';
+const salt=randomBytes(16),password=process.env.SOCIET_E2E_PASSWORD||'synthetic-'+randomUUID(),email=process.env.SOCIET_E2E_EMAIL||'e2e-'+randomUUID()+'@example.invalid';
 process.env.SOCIET_E2E_EMAIL=email;process.env.SOCIET_E2E_PASSWORD=password;
 export default defineConfig({
  testDir:'./tests/browser',fullyParallel:false,workers:1,timeout:60000,retries:0,

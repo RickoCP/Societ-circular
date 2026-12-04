@@ -5,6 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts';
+import {planStops} from '../domain/routePlanning.ts';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -113,6 +114,9 @@ export class Tps3rDatabaseRepository {
   private bankTransactions: WasteBankTransaction[] = [];
   private pointTransactions: GreenPointTransaction[] = [];
   private processedIdempotencyKeys: Set<string> = new Set();
+  private priceChanges=new Map<string,import('../types/index.ts').PriceChange>();
+  private maintenanceRecords=new Map<string,import('../types/index.ts').MaintenanceRecord>();
+  private safetyChecks=new Map<string,import('../types/index.ts').SafetyCheck>();
 
   constructor(private seedDemo = true) {
     if (seedDemo) this.seed();
@@ -120,7 +124,7 @@ export class Tps3rDatabaseRepository {
 
   // Transitional persistence adapter: each tenant owns an independently locked snapshot.
   // Only explicitly declared collections are serialized; no user-provided property names.
-  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices'] as const;
+  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks'] as const;
   private static readonly arrayKeys = ['materialSales','residueTransfers','auditLogs','bankTransactions','pointTransactions'] as const;
   public exportState(): Record<string, unknown> {
     const state: Record<string, unknown> = {};
@@ -132,6 +136,7 @@ export class Tps3rDatabaseRepository {
   public static fromState(state: Record<string, any>): Tps3rDatabaseRepository {
     const repo = new Tps3rDatabaseRepository(false);
     for (const key of this.mapKeys) {
+      if(['priceChanges','maintenanceRecords','safetyChecks'].includes(key)&&state[key]===undefined)continue;
       if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
       (repo as any)[key] = new Map(state[key]);
     }
@@ -584,7 +589,7 @@ export class Tps3rDatabaseRepository {
     else route.status='IN_PROGRESS';
   }
 
-  public createRoute(input:{name:string;zone:string;date:string;collectorId:string;vehicleId:string;pickupIds:string[]},actor:string,role:UserRole):Route{
+  public createRoute(input:{name:string;zone:string;date:string;collectorId:string;vehicleId:string;pickupIds:string[];ordering?:'MANUAL'|'OPTIMIZED'},actor:string,role:UserRole):Route{
     const c=this.collectors.get(input.collectorId),v=this.vehicles.get(input.vehicleId);
     if(!c?.active||!v||!['PRESENT','ON_DUTY'].includes(c.attendanceStatus)||!['AVAILABLE','ASSIGNED','ON_ROUTE'].includes(v.status)||v.currentLoadKg>=v.capacityKg)throw new Error('Petugas atau kendaraan tidak tersedia');
     if(c.vehicleId&&c.vehicleId!==v.id)throw new Error('Armada tidak sesuai petugas');
@@ -592,12 +597,13 @@ export class Tps3rDatabaseRepository {
     if(!input.pickupIds.length||input.pickupIds.length>100||new Set(input.pickupIds).size!==input.pickupIds.length)throw new Error('Daftar pickup tidak valid');
     const pickups=input.pickupIds.map(id=>this.pickupRequests.get(id));
     if(pickups.some(p=>!p||!['REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED'].includes(p.status)||p.wasteType==='B3_SPECIAL'||(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED')))throw new Error('Pickup tidak tersedia');
-    const requests=pickups as PickupRequest[];
+    const planning=planStops(pickups as PickupRequest[],v,input.ordering==='OPTIMIZED');
+    const requests=planning.ordered;
     if(requests.some(p=>p.wasteType!==requests[0].wasteType))throw new Error('Satu rute untuk satu jenis sampah');
     if(requests.some(p=>p.status==='ASSIGNED'&&(p.assignedCollectorId!==c.id||p.assignedVehicleId!==v.id)))throw new Error('Pickup telah ditugaskan ke petugas/armada lain');
     if(Array.from(this.pickupRequests.values()).some(p=>!input.pickupIds.includes(p.id)&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status)&&(p.assignedCollectorId===c.id||p.assignedVehicleId===v.id)))throw new Error('Masih ada pickup aktif di luar rute');
     const id='route_'+randomUUID();
-    const route:Route={id,tpsId:v.tpsId,name:input.name,zone:input.zone,wasteType:requests[0].wasteType,collectorId:c.id,collectorName:c.name,vehicleId:v.id,vehiclePlate:v.plateNumber,status:'PLANNED',date:input.date,totalStops:requests.length,completedStops:0,estDistanceKm:0,stops:requests.map((p,i)=>({id:'stop_'+randomUUID(),routeId:id,householdId:p.householdId,pickupRequestId:p.id,sequence:i+1,status:'PENDING',householdCode:p.householdCode,headName:p.headName,address:p.address,wasteType:p.wasteType,bagCount:p.bagCount,lat:p.lat,lng:p.lng,priorityScore:0}))};
+    const route:Route={id,tpsId:v.tpsId,name:input.name,zone:input.zone,wasteType:requests[0].wasteType,collectorId:c.id,collectorName:c.name,vehicleId:v.id,vehiclePlate:v.plateNumber,status:'PLANNED',date:input.date,totalStops:requests.length,completedStops:0,estDistanceKm:planning.estimatedStraightLineKm??0,distanceEstimateType:planning.estimatedStraightLineKm===null?'UNAVAILABLE':'STRAIGHT_LINE',stops:requests.map((p,i)=>({id:'stop_'+randomUUID(),routeId:id,householdId:p.householdId,pickupRequestId:p.id,sequence:i+1,status:'PENDING',householdCode:p.householdCode,headName:p.headName,address:p.address,wasteType:p.wasteType,bagCount:p.bagCount,lat:p.lat,lng:p.lng,priorityScore:planning.scores[p.id]}))};
     this.routes.set(id,route);
     for(const p of requests){p.status='ASSIGNED';p.assignedCollectorId=c.id;p.assignedVehicleId=v.id;p.assignedRouteId=id;p.scheduledDate=input.date;p.failedReason=undefined;p.failedNotes=undefined;}
     c.activeRouteId=id;c.attendanceStatus='ON_DUTY';v.status='ASSIGNED';
@@ -668,6 +674,7 @@ export class Tps3rDatabaseRepository {
     if (!existing) throw new Error('Armada tidak ditemukan');
     const updated: Vehicle = { ...existing, ...patch };
     if(!this.seedDemo&&(updated.currentLoadKg>updated.capacityKg||Array.from(this.vehicles.values()).some(v=>v.id!==id&&v.plateNumber.toUpperCase()===updated.plateNumber.trim().toUpperCase())))throw new Error('Kapasitas atau nomor polisi tidak valid');
+    if(!this.seedDemo&&patch.status&&patch.status!=='MAINTENANCE'&&Array.from(this.maintenanceRecords.values()).some(m=>m.vehicleId===id&&m.status==='IN_PROGRESS'))throw new Error('Maintenance masih berjalan');
     if(!this.seedDemo&&patch.status==='AVAILABLE'&&Array.from(this.pickupRequests.values()).some(p=>p.assignedVehicleId===id&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status)))throw new Error('Armada masih memiliki pickup aktif');
     this.vehicles.set(id, updated);
     this.recordAudit(actorName, actorRole, 'UPDATE_VEHICLE', 'Vehicle', `Memperbarui armada ${updated.plateNumber} (status: ${updated.status})`);
@@ -769,10 +776,11 @@ export class Tps3rDatabaseRepository {
   ): WasteMaterial {
     const existing = this.materials.get(id);
     if (!existing) throw new Error('Material tidak ditemukan');
+    if(!this.seedDemo&&(patch.purchasePricePerKg!==undefined||patch.sellingPricePerKg!==undefined||patch.effectiveDate!==undefined))throw new Error('Gunakan pengajuan dan persetujuan harga');
     const updated: WasteMaterial = {
       ...existing,
       ...patch,
-      effectiveDate: patch.effectiveDate || new Date().toISOString().split('T')[0],
+      effectiveDate: patch.effectiveDate || existing.effectiveDate,
     };
     if (!Number.isSafeInteger(updated.purchasePricePerKg) || !Number.isSafeInteger(updated.sellingPricePerKg) || updated.purchasePricePerKg < 0 || updated.sellingPricePerKg < updated.purchasePricePerKg || Array.from(this.materials.values()).some(m=>m.id!==id&&m.code===updated.code)) throw new Error('Kode atau harga material tidak valid');
     this.materials.set(id, updated);
@@ -788,6 +796,57 @@ export class Tps3rDatabaseRepository {
     for(const [key,inv] of this.inventory)if(inv.materialCode===existing.code)this.inventory.delete(key);
     this.recordAudit(actorName, actorRole, 'DELETE_MATERIAL', 'WasteMaterial', `Menghapus material ${existing.name}`);
     return true;
+  }
+
+  public getPriceChanges(){return Array.from(this.priceChanges.values());}
+  public proposePrice(input:{materialId:string;purchasePricePerKg:number;sellingPricePerKg:number;reason:string},actorId:string,actor:string,role:UserRole){
+    const material=this.materials.get(input.materialId);
+    if(!material||!Number.isSafeInteger(input.purchasePricePerKg)||!Number.isSafeInteger(input.sellingPricePerKg)||input.purchasePricePerKg<0||input.sellingPricePerKg<input.purchasePricePerKg||!input.reason.trim())throw new Error('Pengajuan harga tidak valid');
+    if(Array.from(this.priceChanges.values()).some(p=>p.materialId===material.id&&p.status==='PENDING'))throw new Error('Masih ada pengajuan harga aktif');
+    const change:import('../types/index.ts').PriceChange={...input,id:'price_'+randomUUID(),materialName:material.name,oldPurchasePricePerKg:material.purchasePricePerKg,oldSellingPricePerKg:material.sellingPricePerKg,status:'PENDING',proposedBy:actorId,proposedByName:actor,proposedAt:new Date().toISOString()};
+    this.priceChanges.set(change.id,change);this.recordAudit(actor,role,'PRICE_PROPOSE','PriceChange',change.id);return change;
+  }
+  public decidePrice(id:string,decision:'APPROVED'|'REJECTED',reason:string,actorId:string,actor:string,role:UserRole){
+    const x=this.priceChanges.get(id),m=x?this.materials.get(x.materialId):undefined;
+    if(!x||!m||x.status!=='PENDING'||x.proposedBy===actorId||!reason.trim())throw new Error('Butuh peninjau lain dan pengajuan aktif');
+    if(decision==='APPROVED'){
+      if(m.purchasePricePerKg!==x.oldPurchasePricePerKg||m.sellingPricePerKg!==x.oldSellingPricePerKg)throw new Error('Harga dasar berubah; tolak dan ajukan ulang');
+      m.purchasePricePerKg=x.purchasePricePerKg;m.sellingPricePerKg=x.sellingPricePerKg;m.effectiveDate=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+      for(const inv of this.inventory.values())if(inv.materialCode===m.code){inv.avgPurchasePrice=m.purchasePricePerKg;inv.estSalesPrice=m.sellingPricePerKg;}
+    }
+    x.status=decision;x.decidedBy=actorId;x.decidedByName=actor;x.decidedAt=new Date().toISOString();x.decisionNotes=reason;
+    this.recordAudit(actor,role,'PRICE_'+decision,'PriceChange',id);return x;
+  }
+  public getMaintenanceRecords(){return Array.from(this.maintenanceRecords.values());}
+  public createMaintenance(input:{vehicleId:string;scheduledDate:string;description:string},actor:string,role:UserRole){
+    const v=this.vehicles.get(input.vehicleId);
+    if(!v||!input.description.trim())throw new Error('Armada tidak valid');
+    const x:import('../types/index.ts').MaintenanceRecord={...input,id:'maintenance_'+randomUUID(),vehiclePlate:v.plateNumber,status:'PLANNED',createdAt:new Date().toISOString()};
+    this.maintenanceRecords.set(x.id,x);this.recordAudit(actor,role,'MAINTENANCE_PLAN','MaintenanceRecord',x.id);return x;
+  }
+  public transitionMaintenance(id:string,status:'IN_PROGRESS'|'COMPLETED',notes:string,actor:string,role:UserRole){
+    const x=this.maintenanceRecords.get(id),v=x?this.vehicles.get(x.vehicleId):undefined;
+    if(!x||!v||!notes.trim()||!((x.status==='PLANNED'&&status==='IN_PROGRESS')||(x.status==='IN_PROGRESS'&&status==='COMPLETED')))throw new Error('Transisi maintenance tidak valid');
+    if(status==='IN_PROGRESS'){
+      if(v.status!=='AVAILABLE'||Array.from(this.routes.values()).some(r=>r.vehicleId===v.id&&r.status!=='COMPLETED')||Array.from(this.maintenanceRecords.values()).some(m=>m.vehicleId===v.id&&m.status==='IN_PROGRESS'))throw new Error('Armada sedang digunakan atau maintenance lain aktif');
+      v.status='MAINTENANCE';
+    }else{if(v.status==='MAINTENANCE')v.status='AVAILABLE';x.completedAt=new Date().toISOString();}
+    x.status=status;x.notes=notes;this.recordAudit(actor,role,'MAINTENANCE_'+status,'MaintenanceRecord',id);return x;
+  }
+  public getSafetyChecks(){return Array.from(this.safetyChecks.values());}
+  public recordSafetyCheck(input:{collectorId:string;gloves:boolean;mask:boolean;boots:boolean;vest:boolean;tools:boolean;notes:string},actor:string,role:UserRole){
+    const c=this.collectors.get(input.collectorId);
+    if(!c?.active)throw new Error('Petugas tidak valid');
+    const x:import('../types/index.ts').SafetyCheck={...input,id:'safety_'+randomUUID(),collectorName:c.name,passed:input.gloves&&input.mask&&input.boots&&input.vest&&input.tools,checkedAt:new Date().toISOString(),checkedBy:actor};
+    this.safetyChecks.set(x.id,x);this.recordAudit(actor,role,'SAFETY_CHECK','SafetyCheck',x.id);return x;
+  }
+  public schedulePickup(id:string,date:string,actor:string,role:UserRole){
+    const p=this.pickupRequests.get(id);
+    if(!p||!['REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP'].includes(p.status)||p.wasteType==='B3_SPECIAL'||(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED'))throw new Error('Laporan tidak dapat dijadwalkan');
+    const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+    if(date<today)throw new Error('Tanggal jadwal sudah lewat');
+    p.status=p.status==='REPORTED'?'SCHEDULED':'RESCHEDULED';p.scheduledDate=date;p.assignedRouteId=undefined;p.assignedCollectorId=undefined;p.assignedVehicleId=undefined;
+    this.recordAudit(actor,role,'PICKUP_SCHEDULE','PickupRequest',id+' '+date);return p;
   }
 
   // --- OFFTAKERS CRUD ---
@@ -1472,6 +1531,7 @@ export class Tps3rDatabaseRepository {
   ): ComplaintTicket {
     const t = this.complaints.get(ticketId);
     if (!t) throw new Error('Tiket tidak ditemukan');
+    if(!this.seedDemo)return this.updateComplaintStatus(ticketId,'ASSIGNED',assignedStaff,undefined,actorName,actorRole);
     t.assignedStaff = assignedStaff;
     t.status = 'ASSIGNED';
     this.recordAudit(actorName, actorRole, 'ASSIGN_COMPLAINT', 'ComplaintTicket', `Tiket ${t.ticketNo} ditugaskan ke ${assignedStaff}`);

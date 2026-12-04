@@ -16,7 +16,8 @@ export function canRead(u:Reader,path:string):boolean{
  if(path.startsWith('/finance'))allow=finance;
  else if(path.startsWith('/audit-logs'))allow=finance;
  else if(path.startsWith('/waste-bank')||path.startsWith('/offtakers'))allow=bank;
- else if(path.startsWith('/rewards'))allow=bank;
+ else if(path.startsWith('/rewards')||path.startsWith('/price-changes'))allow=bank;
+ else if(path.startsWith('/maintenance')||path.startsWith('/safety-checks'))allow=operations;
  else if(path.startsWith('/routes'))allow=[...operations,...tps];
  else if(path.startsWith('/inventory'))allow=[...bank,...tps];
  else if(path.startsWith('/materials'))allow=[...bank,...tps];

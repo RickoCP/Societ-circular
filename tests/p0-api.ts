@@ -60,6 +60,11 @@ async function main(){
    assert.equal(otherWorkspace.data.Warga.length,0);
    const vehicle=(await post('/vehicles',{plateNumber:'TEST-'+suffix,name:'Armada',type:'Pick-up',capacityKg:250})).vehicle;
    const collector=(await post('/collectors',{name:'Driver',phone:'-',vehicleId:vehicle.id})).collector;
+   const check=(await post('/safety-checks',{collectorId:collector.id,gloves:true,mask:true,boots:true,vest:true,tools:true,notes:'Test'})).check;
+   assert.equal(check.passed,true);
+   const maintenance=(await post('/maintenance',{vehicleId:vehicle.id,scheduledDate:'2026-12-04',description:'Test'})).record;
+   await post('/maintenance/'+maintenance.id+'/transition',{status:'IN_PROGRESS',notes:'Service'},a,200);
+   await post('/maintenance/'+maintenance.id+'/transition',{status:'COMPLETED',notes:'Done'},a,200);
    const pick=(await post('/pickups',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken)).request;
    const route=(await post('/routes',{name:'Test route',zone:'Test',date:'2026-12-04',collectorId:collector.id,vehicleId:vehicle.id,pickupIds:[pick.id]})).route;
    assert.equal(route.totalStops,1);
@@ -90,7 +95,13 @@ async function main(){
    await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken);
    const material=(await post('/materials',{code:'TEST',name:'PET',category:'PLASTIC',purchasePricePerKg:1000,sellingPricePerKg:2000})).material;
    const deposit=(await post('/waste-bank/transactions',{householdId:hh,materialId:material.id,grossWeightKg:5,deductionKg:0})).transaction;
-   assert.equal((await call('/materials/'+material.id,'PATCH',{purchasePricePerKg:1500},a,randomUUID())).status,200);
+   assert.equal((await call('/materials/'+material.id,'PATCH',{purchasePricePerKg:1500},a,randomUUID())).status,400);
+   const operatorEmail='bank'+suffix+'@example.invalid';
+   await post('/accounts',{name:'Bank operator',email:operatorEmail,role:'WASTE_BANK_OPERATOR',password});
+   const operator=await login(operatorEmail,password);
+   const proposed=(await post('/price-changes',{materialId:material.id,purchasePricePerKg:1500,sellingPricePerKg:2000,reason:'Test change'},operator)).change;
+   await post('/price-changes/'+proposed.id+'/decide',{decision:'APPROVED',reason:'Verified'},a,200);
+   assert.equal((await call('/materials','GET',undefined,a)).body.materials.find((m:any)=>m.id===material.id).purchasePricePerKg,1500);
    const off=(await post('/offtakers',{name:'Buyer',companyName:'Test Buyer',phone:'-',materialsAccepted:['PET'],paymentTerm:'CASH',contractStatus:'ACTIVE'})).offtaker;
    const sale=(await post('/offtakers/sales',{offtakerId:off.id,materialId:material.id,weightKg:2,salePricePerKg:2000,paymentMode:'CREDIT'})).sale;
    assert.equal(sale.cogsRp,2000);assert.equal(sale.allocations[0].sourceId,deposit.id);

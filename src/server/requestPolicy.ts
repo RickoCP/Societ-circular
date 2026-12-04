@@ -53,8 +53,14 @@ const cash={type:one('INCOME','EXPENSE'),category:one('SUBSCRIPTION_IURAN','RECY
 const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /households':[household,['headName','address','rt','rw']], 'PATCH /households/:id':[household,[]],
  'POST /pickups':[{...pickup,householdId:id},['householdId','wasteType','bagCount','estVolumeLiters']], 'PATCH /pickups/:id':[pickup,[]],
- 'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id)},['name','zone','date','collectorId','vehicleId','pickupIds']],
+ 'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id),ordering:one('MANUAL','OPTIMIZED')},['name','zone','date','collectorId','vehicleId','pickupIds']],
  'POST /finance/subscriptions/generate':[{period:required},['period']],
+ 'POST /pickups/:id/schedule':[{date},['date']],
+ 'POST /price-changes':[{materialId:id,purchasePricePerKg:integer,sellingPricePerKg:integer,reason:required},['materialId','purchasePricePerKg','sellingPricePerKg','reason']],
+ 'POST /price-changes/:id/decide':[{decision:one('APPROVED','REJECTED'),reason:required},['decision','reason']],
+ 'POST /maintenance':[{vehicleId:id,scheduledDate:date,description:required},['vehicleId','scheduledDate','description']],
+ 'POST /maintenance/:id/transition':[{status:one('IN_PROGRESS','COMPLETED'),notes:required},['status','notes']],
+ 'POST /safety-checks':[{collectorId:id,gloves:bool,mask:bool,boots:bool,vest:bool,tools:bool,notes:str},['collectorId','gloves','mask','boots','vest','tools','notes']],
  'POST /pickups/:id/assign':[{collectorId:id,vehicleId:id},['collectorId','vehicleId']],
  'POST /pickups/:id/transition':[{status:one('ON_ROUTE','ARRIVED','DELIVERED_TO_TPS','WEIGHED','PROCESSED')},['status']],
  'POST /rewards/catalog':[{name:required,category:one('SEED','FERTILIZER','GARDEN_KIT','GROCERY'),pointsRequired:positiveInt,stock:integer,description:str,imageUrl:str},['name','category','pointsRequired','stock','description','imageUrl']],
@@ -83,7 +89,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'PATCH /complaints/:id/resolve':[{resolutionNotes:required,assignedStaff:str},['resolutionNotes']]
 };
 function pattern(path:string){
- return path.replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
+ return path.replace(/^\/(price-changes|maintenance)\/[^/]+(?=\/|$)/,'/$1/:id').replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
   .replace(/^\/(offtakers|rewards\/redemptions|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
 }
 export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){

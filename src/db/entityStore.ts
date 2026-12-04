@@ -7,6 +7,7 @@ const collections = [
  ['routes','routes',true], ['pickupRequests','pickups',true], ['inventory','inventory',true],
  ['batches','batches',true], ['redemptions','redemptions',true], ['complaints','complaints',true],
  ['weighings','weighings',true], ['cashflow','cashflow',true], ['subscriptionInvoices','invoices',true],
+ ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],
  ['materialSales','sales',false], ['residueTransfers','residue_transfers',false],
  ['auditLogs','audit_logs',false], ['bankTransactions','bank_transactions',false], ['pointTransactions','point_transactions',false]
 ] as const;
@@ -17,6 +18,9 @@ const generated=(col:string,key:string)=>col+" text GENERATED ALWAYS AS (payload
 const number=(key:string)=>"((payload->>'"+key+"')::numeric)";
 const fk=(col:string,target:string)=>"FOREIGN KEY(tenant_id,"+col+") REFERENCES "+table(target)+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED";
 const checks:Record<string,string[]>={
+ price_changes:[generated('material_id','materialId'),fk('material_id','materials'),"CHECK(material_id IS NOT NULL AND payload->>'status' IN ('PENDING','APPROVED','REJECTED'))"],
+ maintenance_records:[generated('vehicle_id','vehicleId'),fk('vehicle_id','vehicles'),"CHECK(vehicle_id IS NOT NULL AND payload->>'status' IN ('PLANNED','IN_PROGRESS','COMPLETED'))"],
+ safety_checks:[generated('collector_id','collectorId'),fk('collector_id','collectors'),'CHECK(collector_id IS NOT NULL)'],
  households:[generated('code','code'),'UNIQUE(tenant_id,code)',"CHECK (code IS NOT NULL AND "+number('bankBalance')+">=0 AND "+number('greenPoints')+">=0 AND "+number('wasteScore')+" BETWEEN 0 AND 100 AND "+number('lat')+" BETWEEN -90 AND 90 AND "+number('lng')+" BETWEEN -180 AND 180)"],
  vehicles:[generated('plate','plateNumber'),'UNIQUE(tenant_id,plate)',"CHECK (plate IS NOT NULL AND "+number('capacityKg')+">0 AND "+number('currentLoadKg')+" BETWEEN 0 AND "+number('capacityKg')+")"],
  collectors:[generated('vehicle_id','vehicleId'),fk('vehicle_id','vehicles')],
@@ -85,6 +89,8 @@ export async function migrateEntityStore(client:pg.PoolClient){
    FOREIGN KEY(tenant_id,weighing_id) REFERENCES societ_v2_weighings(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
    FOREIGN KEY(tenant_id,batch_id) REFERENCES societ_v2_batches(tenant_id,id) DEFERRABLE INITIALLY DEFERRED
  )`);
+ await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_pending_price_unique ON societ_v2_price_changes(tenant_id,material_id) WHERE payload->>'status'='PENDING'");
+ await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_active_maintenance_unique ON societ_v2_maintenance_records(tenant_id,vehicle_id) WHERE payload->>'status'='IN_PROGRESS'");
  await client.query('CREATE INDEX IF NOT EXISTS societ_sale_alloc_deposit_idx ON societ_sale_allocations(tenant_id,deposit_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_residue_alloc_source_idx ON societ_residue_allocations(tenant_id,source_key)');
 }

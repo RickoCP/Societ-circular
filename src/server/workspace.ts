@@ -24,6 +24,9 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Penukaran','/rewards/redemptions',()=>repo.getRedemptions().filter(t=>own(t.householdId)));
  include('Green Point','/rewards/points',()=>repo.getPointTransactions().filter(t=>own(t.householdId)));
  include('Gudang','/inventory',()=>repo.getInventory());
+ include('Riwayat harga','/price-changes',()=>repo.getPriceChanges());
+ include('Maintenance','/maintenance',()=>repo.getMaintenanceRecords());
+ include('Checklist APD','/safety-checks',()=>repo.getSafetyChecks());
  include('Rute','/routes',()=>repo.getRoutes().filter(r=>u.role!=='COLLECTOR'||r.collectorId===u.collectorId));
  return {data,metrics:canRead(u,'/analytics/metrics')?repo.getDiversionMetrics():null,generatedAt:new Date().toISOString()};
 }

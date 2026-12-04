@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {distanceKm,planStops} from '../src/domain/routePlanning.ts';
+const origin={lat:-6.2,lng:107.3},now=Date.parse('2026-12-04T00:00:00Z');
+const stops=[{id:'near',...origin,reportedAt:'2026-12-03T23:00:00Z',slaDeadline:'2026-12-04T23:00:00Z'},{id:'late',lat:-6.3,lng:107.3,reportedAt:'2026-12-01T00:00:00Z',slaDeadline:'2026-12-02T00:00:00Z'}];
+assert.equal(distanceKm(origin,origin),0);
+assert.equal(distanceKm(origin,{lat:0,lng:0}),null);
+assert.deepEqual(planStops(stops,origin,false,now).ordered.map(x=>x.id),['near','late']);
+assert.deepEqual(planStops(stops,origin,true,now).ordered.map(x=>x.id),['late','near']);
+assert.equal(stops[0].id,'near');
+assert.ok((planStops(stops,origin,true,now).estimatedStraightLineKm||0)>20);
+console.log('Route planning assertions passed');

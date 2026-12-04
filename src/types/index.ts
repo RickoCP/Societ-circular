@@ -161,6 +161,7 @@ export interface Route {
   completedStops: number;
   stops: RouteStop[];
   estDistanceKm: number;
+  distanceEstimateType?: 'STRAIGHT_LINE'|'UNAVAILABLE';
 }
 
 export interface Vehicle {
@@ -406,3 +407,10 @@ export interface RegisteredUser extends UserSession {
   password?: string;
   createdAt: string;
 }
+
+export interface PriceChange {
+ id:string; materialId:string; materialName:string; oldPurchasePricePerKg:number;oldSellingPricePerKg:number;purchasePricePerKg:number;sellingPricePerKg:number;reason:string;
+ status:'PENDING'|'APPROVED'|'REJECTED';proposedBy:string;proposedByName:string;proposedAt:string;decidedBy?:string;decidedByName?:string;decidedAt?:string;decisionNotes?:string;
+}
+export interface MaintenanceRecord {id:string;vehicleId:string;vehiclePlate:string;scheduledDate:string;description:string;status:'PLANNED'|'IN_PROGRESS'|'COMPLETED';createdAt:string;completedAt?:string;notes?:string}
+export interface SafetyCheck {id:string;collectorId:string;collectorName:string;gloves:boolean;mask:boolean;boots:boolean;vest:boolean;tools:boolean;notes:string;passed:boolean;checkedAt:string;checkedBy:string}

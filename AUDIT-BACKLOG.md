@@ -38,3 +38,6 @@ Implementation history and limitations: P0-IMPLEMENTATION.md. FIFO/source-alloca
 | Dependency lock and CI | Blocked by registry/runner; frozen install not verified |
 | Advanced P1/P2 features | Remaining: evidence collection, route optimization/shift capacity, notifications, maintenance/PPE, price approval, scheduler, complete accessibility audit and module split |
 Production gate: all applicable tests, migration restore rehearsal, and user acceptance must pass before merge/deploy. Do not mark the backlog complete on source changes alone.
+
+## Further consolidated implementation
+Implemented route ordering/schedule, price approval, vehicle maintenance, safety/PPE and their UI/API/DB wiring. Remaining gaps include actual runner validation, frozen lockfile, full relational migration and legacy UI parity, verified GPS/photo evidence, exact road routing/weight-based capacity planning, automated recurring schedule and notification delivery, opening balance reconciliation, full end-to-end/a11y test matrix. This is a single combined delivery branch, not a production-ready claim.

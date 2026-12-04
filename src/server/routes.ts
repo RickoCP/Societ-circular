@@ -709,6 +709,27 @@ apiRouter.post('/rewards/redemptions/:id/transition',authorizeRoles('TPS_MANAGER
  try{res.json({redemption:req.repository!.transitionRedemption(req.params.id,req.body.status,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Status reward tidak valid'});}
 });
 
+apiRouter.post('/pickups/:id/schedule',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({request:req.repository!.schedulePickup(req.params.id,req.body.date,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Jadwal tidak valid atau pickup tidak tersedia'});}
+});
+apiRouter.get('/price-changes',(req:AuthenticatedRequest,res:Response)=>res.json({changes:req.repository!.getPriceChanges()}));
+apiRouter.post('/price-changes',authorizeRoles('TPS_MANAGER','WASTE_BANK_OPERATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({change:req.repository!.proposePrice(req.body,req.user!.id,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Pengajuan harga tidak valid atau masih aktif'});}
+});
+apiRouter.post('/price-changes/:id/decide',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({change:req.repository!.decidePrice(req.params.id,req.body.decision,req.body.reason,req.user!.id,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Butuh peninjau lain dan pengajuan aktif'});}
+});
+apiRouter.get('/maintenance',(req:AuthenticatedRequest,res:Response)=>res.json({records:req.repository!.getMaintenanceRecords()}));
+apiRouter.post('/maintenance',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({record:req.repository!.createMaintenance(req.body,req.user!.name,req.user!.role)});}catch{res.status(400).json({error:'Data maintenance tidak valid'});}
+});
+apiRouter.post('/maintenance/:id/transition',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({record:req.repository!.transitionMaintenance(req.params.id,req.body.status,req.body.notes,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Status atau armada tidak tersedia'});}
+});
+apiRouter.get('/safety-checks',(req:AuthenticatedRequest,res:Response)=>res.json({checks:req.repository!.getSafetyChecks()}));
+apiRouter.post('/safety-checks',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({check:req.repository!.recordSafetyCheck(req.body,req.user!.name,req.user!.role)});}catch{res.status(400).json({error:'Checklist tidak valid'});}
+});
 apiRouter.get('/finance/reconciliation',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({reconciliation:req.repository!.reconcileLedgers()}));
 
 apiRouter.use((_req, res) => { res.status(404).json({error:'Endpoint tidak ditemukan'}); });
