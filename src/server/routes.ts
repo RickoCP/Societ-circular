@@ -734,6 +734,10 @@ apiRouter.get('/safety-checks',(req:AuthenticatedRequest,res:Response)=>res.json
 apiRouter.post('/safety-checks',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
  try{res.status(201).json({check:req.repository!.recordSafetyCheck(req.body,req.user!.name,req.user!.role)});}catch{res.status(400).json({error:'Checklist tidak valid'});}
 });
+apiRouter.post('/operations/routine',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json(req.repository!.runServiceRoutine(req.body.weeklyDay,req.user!.name,req.user!.role));}catch{res.status(400).json({error:'Rutinitas gagal; periksa hari layanan dan data tenant'});}
+});
+apiRouter.get('/analytics/mass-balance',authorizeRoles('TPS_MANAGER','TPS_OPERATOR','VILLAGE_ADMIN'),(req:AuthenticatedRequest,res:Response)=>res.json(req.repository!.getMassBalance()));
 apiRouter.get('/finance/reconciliation',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({reconciliation:req.repository!.reconcileLedgers()}));
 
 apiRouter.use((_req, res) => { res.status(404).json({error:'Endpoint tidak ditemukan'}); });

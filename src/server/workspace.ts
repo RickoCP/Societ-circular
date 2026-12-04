@@ -15,6 +15,7 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Petugas','/collectors',()=>repo.getCollectors());
  include('Penimbangan','/tps/weighing',()=>repo.getWeighings());
  include('Batch','/tps/batches',()=>repo.getBatches());
+ if(['TPS_MANAGER','SUPER_ADMIN','TPS_OPERATOR','VILLAGE_ADMIN'].includes(u.role))data['Neraca massa']=repo.getMassBalance().rows;
  include('Residu','/tps/residue-transfer',()=>repo.getResidueTransfers());
  include('Pengepul','/offtakers',()=>repo.getOfftakers());
  include('Penjualan','/offtakers/sales',()=>repo.getMaterialSales());

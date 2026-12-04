@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts';
 import {planStops} from '../domain/routePlanning.ts';
+import {jakartaDate,eligibleForRoutine} from '../domain/serviceRoutine.ts';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -855,6 +856,16 @@ export class Tps3rDatabaseRepository {
     const x:import('../types/index.ts').SafetyCheck={...input,id:'safety_'+randomUUID(),collectorName:c.name,passed:input.gloves&&input.mask&&input.boots&&input.vest&&input.tools,checkedAt:new Date().toISOString(),checkedBy:actor};
     this.safetyChecks.set(x.id,x);this.recordAudit(actor,role,'SAFETY_CHECK','SafetyCheck',x.id);return x;
   }
+  public runServiceRoutine(weeklyDay:number,actor:string,role:UserRole){
+    if(!Number.isInteger(weeklyDay)||weeklyDay<1||weeklyDay>7)throw new Error('Hari mingguan harus 1–7');
+    const now=Date.now(),date=jakartaDate(now),scheduled:string[]=[];
+    for(const p of this.pickupRequests.values()){
+      if(!this.households.get(p.householdId)?.active||!eligibleForRoutine(p,weeklyDay,now)||(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED'))continue;
+      this.schedulePickup(p.id,date,actor,role);scheduled.push(p.id);
+    }
+    const invoices=this.generateInvoices(date.slice(0,7),actor,role);
+    return {date,weeklyDay,scheduled:scheduled.length,invoicesCreated:invoices.created};
+  }
   public schedulePickup(id:string,date:string,actor:string,role:UserRole){
     const p=this.pickupRequests.get(id);
     if(!p||!['REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP'].includes(p.status)||p.wasteType==='B3_SPECIAL'||(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED'))throw new Error('Laporan tidak dapat dijadwalkan');
@@ -1638,6 +1649,24 @@ export class Tps3rDatabaseRepository {
     const cashBalance=cash.reduce((s,c)=>s+(c.type==='INCOME'?c.amountRp:-c.amountRp),0);
     const orphanedCash=cash.filter(c=>['BANK_WITHDRAWAL','BANK_WITHDRAWAL_REVERSAL'].includes(c.category)&&!this.bankTransactions.some(t=>t.type==='WITHDRAWAL'&&t.id===c.referenceNo)||c.category==='SUBSCRIPTION_IURAN'&&!Array.from(this.subscriptionInvoices.values()).some(i=>i.status==='PAID'&&i.invoiceNo===c.referenceNo)||c.category==='RECYCLABLE_SALE'&&!this.materialSales.some(s=>s.id===c.referenceNo)).map(c=>c.id);
     return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length||(!this.seedDemo&&withdrawals.length)),households:h,materials:m,invoices,sales,orphanedCash,withdrawals,bankLiabilities,cashBalance,outstandingReceivables,scope:'all recorded transactions; opening balances require separate review'};
+  }
+
+  public getMassBalance(){
+    const batches=Array.from(this.batches.values());
+    const transfers=this.residueTransfers.flatMap(t=>t.allocations||[]);
+    const allocatedTo=(id:string)=>transfers.filter(a=>a.sourceId===id).reduce((s,a)=>s+a.weightKg,0);
+    const rows=Array.from(this.weighings.values()).map(w=>{
+      const linked=batches.filter(b=>b.sourceWeighingId===w.id);
+      const allocatedKg=linked.reduce((s,b)=>s+b.inputKg,0),directResidueKg=allocatedTo('weighing:'+w.id);
+      const harvested=linked.filter(b=>b.status==='HARVESTED');
+      const workInProcessKg=linked.filter(b=>b.status!=='HARVESTED').reduce((s,b)=>s+b.inputKg,0);
+      const outputKg=harvested.reduce((s,b)=>s+b.outputKg,0),residueKg=harvested.reduce((s,b)=>s+b.residueKg,0);
+      const processDifferenceKg=harvested.reduce((s,b)=>s+b.inputKg-b.outputKg-b.residueKg,0);
+      const pendingAllocationKg=w.netKg-allocatedKg-directResidueKg;
+      const transferredBatchResidueKg=harvested.reduce((s,b)=>s+allocatedTo('batch:'+b.id),0);
+      return {id:w.id,vehiclePlate:w.vehiclePlate,wasteType:w.wasteType,weighedAt:w.weighedAt,netKg:w.netKg,allocatedKg,directResidueKg,workInProcessKg,outputKg,residueKg,processDifferenceKg,pendingAllocationKg,transferredBatchResidueKg,status:pendingAllocationKg < -0.000001||processDifferenceKg < -0.000001?'REVIEW':pendingAllocationKg>0.000001||workInProcessKg>0?'IN_PROGRESS':'ALLOCATED'};
+    });
+    return {rows,unlinkedBatches:batches.filter(b=>!b.sourceWeighingId).map(b=>b.id),unallocatedTransfers:this.residueTransfers.filter(t=>!t.allocations).map(t=>t.id),scope:'weighing and processing only; bank deposits are a separate inventory stream; process differences are not verified loss'};
   }
 
   public getDiversionMetrics() {

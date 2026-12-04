@@ -89,6 +89,9 @@ async function main(){
    assert.equal((await call('/tps/batches','POST',{sourceWeighingId:weighing.id,method:'COMPOST_AEROBIC',inputKg:1,notes:'Overflow'},a,randomUUID())).status,400);
    await post('/tps/batches/'+batch.id+'/harvest',{outputKg:10,residueKg:2},a,200);
    assert.equal((await call('/pickups','GET',undefined,a)).body.requests.find((p:any)=>p.id===pick.id).status,'PROCESSED');
+   const mass=(await call('/analytics/mass-balance','GET',undefined,a)).body.rows.find((x:any)=>x.id===weighing.id);
+   assert.equal(mass.pendingAllocationKg,0);assert.equal(mass.processDifferenceKg,8);assert.equal(mass.outputKg,10);
+   const routine=await post('/operations/routine',{weeklyDay:5},a,200);assert.equal(routine.scheduled,0);
    const transfer=(await post('/tps/residue-transfer',{weightKg:1,vehiclePlate:vehicle.plateNumber,destinationTpa:'TPA Test'})).transfer;
    assert.equal(transfer.allocations[0].sourceId,'batch:'+batch.id);
    assert.equal((await call('/tps/residue-stock','GET',undefined,a)).body.availableKg,1);

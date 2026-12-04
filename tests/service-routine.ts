@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {jakartaDate,eligibleForRoutine} from '../src/domain/serviceRoutine.ts';
+const now=Date.parse('2026-12-03T18:00:00Z');
+const pickup={status:'REPORTED',wasteType:'ORGANIC',slaDeadline:'2026-12-11T00:00:00Z'};
+assert.equal(jakartaDate(now),'2026-12-04');
+assert.equal(eligibleForRoutine(pickup,1,now),true);
+assert.equal(eligibleForRoutine({...pickup,wasteType:'RECYCLABLE'},5,now),true);
+assert.equal(eligibleForRoutine({...pickup,wasteType:'RECYCLABLE'},1,now),false);
+assert.equal(eligibleForRoutine({...pickup,wasteType:'RECYCLABLE',slaDeadline:'2026-12-03T00:00:00Z'},1,now),true);
+assert.equal(eligibleForRoutine({...pickup,wasteType:'B3_SPECIAL'},5,now),false);
+assert.equal(eligibleForRoutine({...pickup,status:'ASSIGNED'},5,now),false);
+assert.throws(()=>eligibleForRoutine(pickup,8,now));
+console.log('Service routine assertions passed');

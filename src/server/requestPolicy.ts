@@ -58,6 +58,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id),ordering:one('MANUAL','OPTIMIZED')},['name','zone','date','collectorId','vehicleId','pickupIds']],
  'POST /finance/subscriptions/generate':[{period:required},['period']],
  'POST /pickups/:id/schedule':[{date},['date']],
+ 'POST /operations/routine':[{weeklyDay:v=>integer(v)&&Number(v)>=1&&Number(v)<=7},['weeklyDay']],
  'POST /price-changes':[{materialId:id,purchasePricePerKg:integer,sellingPricePerKg:integer,reason:required},['materialId','purchasePricePerKg','sellingPricePerKg','reason']],
  'POST /price-changes/:id/decide':[{decision:one('APPROVED','REJECTED'),reason:required},['decision','reason']],
  'POST /maintenance':[{vehicleId:id,scheduledDate:date,description:required},['vehicleId','scheduledDate','description']],

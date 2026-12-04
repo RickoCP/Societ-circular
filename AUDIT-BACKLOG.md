@@ -45,3 +45,5 @@ Implemented route ordering/schedule, price approval, vehicle maintenance, safety
 GPS/photo evidence implemented with size caps, permission checks and explicit opt-in; not independently verified GPS. Evidence retention and browser permission testing remain open.
 
 In-app attention center and bank withdrawal cash linkage added. Push notifications, actual scheduled job execution and historical ledger review still outstanding. Evidence retry uses stable timestamp; independent location verification and retention policy remain open.
+
+Routine endpoint, external scheduler script and per-weighing mass balance implemented. Deployed scheduler and provider-backed push delivery, independently verified GPS and evidence retention, full database normalization, legacy UI parity, production backup/restore and full CI/browser validation remain open.
