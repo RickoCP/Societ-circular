@@ -62,6 +62,17 @@ import type {
   WeighingRecord,
 } from '../types/index.ts';
 
+export function currentInvoicePeriod(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit'}).formatToParts(now);
+  return parts.find(p=>p.type==='year')!.value+'-'+parts.find(p=>p.type==='month')!.value;
+}
+export function invoicePeriodKey(period: string): string {
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return period.replace('-','');
+  const m=/^(January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$/.exec(period);
+  if(!m) throw new Error('Periode tagihan tidak valid');
+  const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return m[2]+String(months.indexOf(m[1])+1).padStart(2,'0');
+}
 export function getSubscriptionFee(plan: SubscriptionType): number {
   switch (plan) {
     case 'BUSINESS_LARGE':
@@ -211,6 +222,8 @@ export class Tps3rDatabaseRepository {
       subscriptionPlan?: SubscriptionType;
       membersCount?: number;
       businessName?: string;
+      lat?: number;
+      lng?: number;
     },
     actorName = 'Admin TPS',
     actorRole: UserRole = 'TPS_MANAGER'
@@ -224,7 +237,7 @@ export class Tps3rDatabaseRepository {
     const plan = params.subscriptionPlan || (type === 'BUSINESS' ? 'BUSINESS_SMALL' : 'RESIDENTIAL');
     const id = `${type === 'BUSINESS' ? 'biz' : 'hh'}_${randomUUID()}`;
     const prefix = type === 'BUSINESS' ? 'BM' : 'BS';
-    const code = `${prefix}-${rtFmt.replace(/\s+/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const code = `${prefix}-${rtFmt.replace(/\s+/g, '')}-${randomUUID().slice(0,8)}`;
 
     const newHh: Household = {
       id,
@@ -237,8 +250,8 @@ export class Tps3rDatabaseRepository {
       rw: rwFmt,
       rt: rtFmt,
       zone: rwFmt === 'RW 01' ? 'Zona Utara' : rwFmt === 'RW 03' ? 'Zona Timur' : 'Zona Barat',
-      lat: -6.9175 + (Math.random() - 0.5) * 0.008,
-      lng: 107.6191 + (Math.random() - 0.5) * 0.008,
+      lat: params.lat ?? 0,
+      lng: params.lng ?? 0,
       type,
       businessName: params.businessName,
       subscriptionPlan: plan,
@@ -250,16 +263,18 @@ export class Tps3rDatabaseRepository {
     };
     this.households.set(newHh.id, newHh);
 
+    const period = currentInvoicePeriod();
+    const periodKey = invoicePeriodKey(period);
     const inv: SubscriptionInvoice = {
-      id: `inv_${newHh.id}_202611`,
-      invoiceNo: `INV-202611-${newHh.code.slice(-4)}`,
+      id: `inv_${newHh.id}_${periodKey}`,
+      invoiceNo: `INV-${periodKey}-${newHh.id}`,
       householdId: newHh.id,
       householdCode: newHh.code,
       headName: newHh.headName,
       rt: newHh.rt,
       rw: newHh.rw,
       plan,
-      period: 'November 2026',
+      period,
       amountRp: getSubscriptionFee(plan),
       status: 'UNPAID',
     };
@@ -326,13 +341,13 @@ export class Tps3rDatabaseRepository {
     actorName = 'Warga'
   ): PickupRequest {
     const hh = this.households.get(params.householdId);
-    if (!hh) throw new Error('Household tidak ditemukan');
-    if (params.bagCount <= 0) throw new Error('Jumlah kantong minimal 1');
+    if (!hh || !hh.active) throw new Error('Household tidak ditemukan atau tidak aktif');
+    if (!Number.isSafeInteger(params.bagCount) || params.bagCount <= 0 || !Number.isFinite(params.estVolumeLiters) || params.estVolumeLiters <= 0) throw new Error('Jumlah kantong minimal 1');
 
     const newReqId = `req_${randomUUID()}`;
     const nowIso = new Date().toISOString();
     const scheduled = nowIso.split('T')[0];
-    const slaDeadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    const slaDeadline = new Date(Date.now() + (params.wasteType === 'RECYCLABLE' ? 168 : 24) * 3600 * 1000).toISOString();
 
     const newReq: PickupRequest = {
       id: newReqId,
@@ -616,6 +631,7 @@ export class Tps3rDatabaseRepository {
     actorName = 'Operator Bank Sampah',
     actorRole: UserRole = 'WASTE_BANK_OPERATOR'
   ): WasteMaterial {
+    if (!Number.isSafeInteger(params.purchasePricePerKg) || !Number.isSafeInteger(params.sellingPricePerKg) || params.purchasePricePerKg < 0 || params.sellingPricePerKg < params.purchasePricePerKg || Array.from(this.materials.values()).some(m=>m.code===params.code)) throw new Error('Kode atau harga material tidak valid');
     const mat: WasteMaterial = {
       id: `mat_${randomUUID()}`,
       code: params.code,
@@ -646,6 +662,7 @@ export class Tps3rDatabaseRepository {
       ...patch,
       effectiveDate: patch.effectiveDate || new Date().toISOString().split('T')[0],
     };
+    if (!Number.isSafeInteger(updated.purchasePricePerKg) || !Number.isSafeInteger(updated.sellingPricePerKg) || updated.purchasePricePerKg < 0 || updated.sellingPricePerKg < updated.purchasePricePerKg || Array.from(this.materials.values()).some(m=>m.id!==id&&m.code===updated.code)) throw new Error('Kode atau harga material tidak valid');
     this.materials.set(id, updated);
     this.recordAudit(actorName, actorRole, 'UPDATE_MATERIAL', 'WasteMaterial', `Memperbarui harga/data ${updated.name} (Beli Rp ${updated.purchasePricePerKg}, Jual Rp ${updated.sellingPricePerKg})`);
     return updated;
@@ -726,11 +743,12 @@ export class Tps3rDatabaseRepository {
 
     const hh = this.households.get(params.householdId);
     const mat = this.materials.get(params.materialId);
-    if (!hh || !mat) throw new Error('Data Warga atau Material tidak ditemukan');
+    if (!hh || !hh.active || !mat) throw new Error('Data Warga atau Material tidak ditemukan atau tidak aktif');
     if (!Number.isFinite(params.grossWeightKg) || !Number.isFinite(params.deductionKg) || params.grossWeightKg <= params.deductionKg || params.deductionKg < 0) throw new Error('Berat tidak boleh bernilai negatif');
 
     const netWeightKg = Math.max(0, params.grossWeightKg - params.deductionKg);
     const amountRp = Math.round(netWeightKg * mat.purchasePricePerKg);
+    if (!Number.isSafeInteger(amountRp) || !Number.isSafeInteger(hh.bankBalance + amountRp)) throw new Error('Nominal melebihi batas');
 
     hh.bankBalance += amountRp;
     mat.stockKg += netWeightKg;
@@ -871,6 +889,7 @@ export class Tps3rDatabaseRepository {
     const off = this.offtakers.get(params.offtakerId);
     const mat = this.materials.get(params.materialId);
     if (!off || !mat) throw new Error('Offtaker atau Material tidak valid');
+    if (Array.from(this.inventory.values()).some(v=>v.materialCode===mat.code && v.currentStockKg<params.weightKg)) throw new Error('Stok inventaris tidak mencukupi');
     if (mat.stockKg < params.weightKg) throw new Error('Stok gudang tidak mencukupi');
     if (!Number.isFinite(params.weightKg) || !Number.isSafeInteger(params.salePricePerKg) || params.weightKg <= 0 || params.salePricePerKg <= 0) throw new Error('Kuantitas atau harga tidak valid');
 
@@ -880,6 +899,7 @@ export class Tps3rDatabaseRepository {
       mat.purchasePricePerKg
     );
 
+    if (![totalSale,totalCogs,margin].every(Number.isFinite) || Math.abs(totalSale)>Number.MAX_SAFE_INTEGER || Math.abs(totalCogs)>Number.MAX_SAFE_INTEGER) throw new Error('Nominal melebihi batas');
     mat.stockKg -= params.weightKg;
     for (const inv of this.inventory.values()) {
       if (inv.materialCode === mat.code) {
@@ -1152,15 +1172,16 @@ export class Tps3rDatabaseRepository {
 
   public recordSubscriptionPayment(
     householdId: string,
-    period = 'November 2026',
+    period = currentInvoicePeriod(),
     actorName = 'Bendahara',
     actorRole: UserRole = 'TREASURER'
   ): { invoice: SubscriptionInvoice; cashflowEntry: CashflowEntry } {
     const hh = this.households.get(householdId);
     if (!hh) throw new Error('Warga / Pelanggan tidak ditemukan');
-    const fee = getSubscriptionFee(hh.subscriptionPlan);
-    const key = `inv_${hh.id}_202611`;
+    const periodKey = invoicePeriodKey(period);
+    const key = `inv_${hh.id}_${periodKey}`;
     const existing = this.subscriptionInvoices.get(key);
+    const fee = existing?.amountRp ?? getSubscriptionFee(hh.subscriptionPlan);
     if (existing && existing.status === 'PAID') {
       throw new Error('Tagihan periode ini sudah lunas');
     }
@@ -1168,7 +1189,6 @@ export class Tps3rDatabaseRepository {
     const invoice: SubscriptionInvoice = existing
       ? {
           ...existing,
-          plan: hh.subscriptionPlan,
           amountRp: fee,
           status: 'PAID',
           paidAt: new Date().toISOString(),
@@ -1176,7 +1196,7 @@ export class Tps3rDatabaseRepository {
         }
       : {
           id: key,
-          invoiceNo: `INV-202611-${hh.code.slice(-4)}`,
+          invoiceNo: `INV-${periodKey}-${hh.id}`,
           householdId: hh.id,
           householdCode: hh.code,
           headName: hh.headName,

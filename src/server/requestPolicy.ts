@@ -11,7 +11,7 @@ export function enforceScope(req:AuthenticatedRequest,res:Response,next:NextFunc
   const path=req.path;
   const deny=()=>res.status(403).json({error:'Akses ditolak'});
   const role=u.role;
-  const read=req.method==='GET';
+  const read=req.method==='GET'||req.method==='HEAD';
   if(citizen.includes(role)){
     if(!u.householdId) {deny();return;}
     if(read){
@@ -65,7 +65,7 @@ const batch=one('COMPOST_AEROBIC','MAGGOT_BSF','SHREDDING','RESIDUE_BALING');
 const category=one('PLASTIC','PAPER','METAL','GLASS','ORGANIC_PROCESSED','OTHER');
 const complaint=one('MISSED_PICKUP','LATE_PICKUP','SPILLAGE','STAFF_CONDUCT','ODOR','SYSTEM_AUTO_SLA');
 const priority=one('LOW','MEDIUM','HIGH','EMERGENCY');
-const household={headName:required,phone:str,address:required,rt:required,rw:required,type:one('HOUSEHOLD','BUSINESS'),subscriptionPlan:subscription,membersCount:positiveInt,businessName:str,active:bool};
+const household={headName:required,phone:str,address:required,rt:required,rw:required,type:one('HOUSEHOLD','BUSINESS'),subscriptionPlan:subscription,membersCount:positiveInt,businessName:str,active:bool,lat:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,lng:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180};
 const pickup={wasteType:waste,bagCount:positiveInt,estVolumeLiters:positive,notes:str};
 const vehicle={plateNumber:required,name:required,type:one('Motor Roda Tiga','Pick-up','Dump Truck'),capacityKg:positive,currentLoadKg:num,status:one('AVAILABLE','ASSIGNED','ON_ROUTE','FULL','MAINTENANCE','BROKEN'),driverName:str,fuelPercent:(v:unknown)=>integer(v)&&Number(v)<=100,odometerKm:integer,lat:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=90,lng:(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=180};
 const collector={name:required,phone:str,vehicleId:id,rating:(v:unknown)=>num(v)&&Number(v)<=5,active:bool,attendanceStatus:one('PRESENT','ON_DUTY','LEAVE','OFF'),completedTodayCount:integer};
@@ -113,6 +113,9 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
   const bad=Object.keys(body).find(k=>!Object.prototype.hasOwnProperty.call(rules,k)||!rules[k](body[k]));
   if(bad||needed.some(k=>!Object.prototype.hasOwnProperty.call(body,k))||(req.method==='PATCH'&&!Object.keys(body).length)){
     res.status(400).json({error:'Field tidak valid atau tidak diizinkan'});return;
+  }
+  if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body))){
+    res.status(400).json({error:'Koordinat rumah wajib dikonfirmasi'});return;
   }
   if(!isDemoMode() && (('stockKg' in body && req.method==='PATCH') || ('currentLoadKg' in body && req.method==='PATCH'))){
     res.status(400).json({error:'Gunakan transaksi pergerakan stok atau muatan'});return;

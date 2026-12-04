@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/runTests.ts"
+    "test": "tsx tests/runTests.ts",
+    "test:p0": "tsx tests/p0-api.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

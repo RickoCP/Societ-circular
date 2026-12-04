@@ -312,7 +312,8 @@ async function runTestSuite() {
   });
   assert(e2eTxB.amountRp === 20000, 'Scenario B bank sampah deposit credited Rp 20.000');
 
-  const failC = repo.failPickup(e2eReqA.id, 'ACCESS_BLOCKED', 'Pagar digembok');
+  const failedRequest = repo.createPickupRequest({householdId:'hh_rt05_01',wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10});
+  const failC = repo.failPickup(failedRequest.id, 'ACCESS_BLOCKED', 'Pagar digembok');
   assert(failC.request.status === 'FAILED_PICKUP', 'Scenario C status is FAILED_PICKUP');
   assert(failC.ticket.category === 'MISSED_PICKUP', 'Auto-escalation ticket generated');
 
