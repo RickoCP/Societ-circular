@@ -7,7 +7,7 @@ const collections = [
  ['routes','routes',true], ['pickupRequests','pickups',true], ['inventory','inventory',true],
  ['batches','batches',true], ['redemptions','redemptions',true], ['complaints','complaints',true],
  ['weighings','weighings',true], ['cashflow','cashflow',true], ['subscriptionInvoices','invoices',true],
- ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],['pickupEvidence','pickup_evidence',true],['rewardMovements','reward_movements',true],
+ ['priceChanges','price_changes',true],['maintenanceRecords','maintenance_records',true],['safetyChecks','safety_checks',true],['pickupEvidence','pickup_evidence',true],['rewardMovements','reward_movements',true],['openingReviews','opening_reviews',true],
  ['materialSales','sales',false], ['residueTransfers','residue_transfers',false],
  ['auditLogs','audit_logs',false], ['bankTransactions','bank_transactions',false], ['pointTransactions','point_transactions',false]
 ] as const;
@@ -18,6 +18,7 @@ const generated=(col:string,key:string)=>col+" text GENERATED ALWAYS AS (payload
 const number=(key:string)=>"((payload->>'"+key+"')::numeric)";
 const fk=(col:string,target:string)=>"FOREIGN KEY(tenant_id,"+col+") REFERENCES "+table(target)+"(tenant_id,id) DEFERRABLE INITIALLY DEFERRED";
 const checks:Record<string,string[]>={
+ opening_reviews:[generated('household_id','householdId'),fk('household_id','households'),"CHECK(household_id IS NOT NULL AND (payload->>'bankRp')::numeric>=0 AND (payload->>'points')::numeric>=0 AND payload->>'status' IN ('PENDING','APPROVED','REJECTED') AND (payload->>'status'='PENDING' OR (payload ? 'decidedBy' AND payload->>'proposedBy'<>payload->>'decidedBy')))"],
  reward_movements:[generated('reward_id','rewardId'),generated('redemption_id','redemptionId'),fk('reward_id','reward_catalog'),fk('redemption_id','redemptions'),"CHECK(reward_id IS NOT NULL AND (payload->>'stockAfter')::numeric>=0 AND payload->>'kind' IN ('OPENING','RESTOCK','REDEEM','REFUND') AND ((payload->>'kind'='OPENING' AND (payload->>'delta')::numeric>=0 AND redemption_id IS NULL) OR (payload->>'kind'='RESTOCK' AND (payload->>'delta')::numeric>0 AND redemption_id IS NULL) OR (payload->>'kind'='REDEEM' AND (payload->>'delta')::numeric=-1 AND redemption_id IS NOT NULL) OR (payload->>'kind'='REFUND' AND (payload->>'delta')::numeric=1 AND redemption_id IS NOT NULL)))"],
  pickup_evidence:[generated('pickup_id','pickupId'),generated('household_id','householdId'),fk('pickup_id','pickups'),fk('household_id','households'),"CHECK(pickup_id IS NOT NULL AND household_id IS NOT NULL AND (payload ? 'photoJpeg' OR (payload ? 'latitude' AND payload ? 'longitude')))"],
  price_changes:[generated('material_id','materialId'),fk('material_id','materials'),"CHECK(material_id IS NOT NULL AND payload->>'status' IN ('PENDING','APPROVED','REJECTED'))"],
@@ -95,6 +96,7 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_active_maintenance_unique ON societ_v2_maintenance_records(tenant_id,vehicle_id) WHERE payload->>'status'='IN_PROGRESS'");
  await client.query("ALTER TABLE societ_v2_cashflow ADD COLUMN IF NOT EXISTS reversal_of text GENERATED ALWAYS AS (payload->>'reversalOf') STORED");
  await client.query("DO $migration$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='societ_cash_reversal_fk' AND conrelid='societ_v2_cashflow'::regclass) THEN ALTER TABLE societ_v2_cashflow ADD CONSTRAINT societ_cash_reversal_fk FOREIGN KEY(tenant_id,reversal_of) REFERENCES societ_v2_cashflow(tenant_id,id) DEFERRABLE INITIALLY DEFERRED; END IF; END; $migration$");
+ await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_opening_review_once ON societ_v2_opening_reviews(tenant_id,household_id) WHERE payload->>'status' IN ('PENDING','APPROVED')");
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS societ_cash_reversal_once ON societ_v2_cashflow(tenant_id,reversal_of) WHERE reversal_of IS NOT NULL');
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_reward_redemption_movement_once ON societ_v2_reward_movements(tenant_id,redemption_id,(payload->>'kind')) WHERE redemption_id IS NOT NULL");
  await client.query('CREATE INDEX IF NOT EXISTS societ_pickup_evidence_idx ON societ_v2_pickup_evidence(tenant_id,pickup_id)');

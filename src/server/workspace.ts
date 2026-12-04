@@ -21,6 +21,7 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  include('Pengepul','/offtakers',()=>repo.getOfftakers());
  include('Penjualan','/offtakers/sales',()=>repo.getMaterialSales());
  include('Kas','/finance/cashflow',()=>repo.getCashflow());
+ if(['TPS_MANAGER','SUPER_ADMIN','TREASURER'].includes(u.role))include('Saldo awal','/finance/opening-reviews',()=>repo.getOpeningReviews());
  include('Audit','/audit-logs',()=>repo.getAuditLogs());
  include('Reward','/rewards/catalog',()=>repo.getRewardCatalog());
  include('Mutasi reward','/rewards/stock-movements',()=>repo.getRewardMovements());

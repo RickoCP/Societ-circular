@@ -69,6 +69,8 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /rewards/catalog':[{name:required,category:one('SEED','FERTILIZER','GARDEN_KIT','GROCERY'),pointsRequired:positiveInt,stock:integer,description:str,imageUrl:str},['name','category','pointsRequired','stock','description','imageUrl']],
  'POST /rewards/catalog/:id/restock':[{quantity:positiveInt,reason:required},['quantity','reason']],
  'POST /rewards/redemptions/:id/cancel':[{reason:required},['reason']],
+ 'POST /finance/opening-reviews':[{householdId:id,bankRp:integer,points:integer,reference:required,reason:required},['householdId','bankRp','points','reference','reason']],
+ 'POST /finance/opening-reviews/:id/decide':[{decision:one('APPROVED','REJECTED'),reason:required},['decision','reason']],
  'POST /finance/cashflow/:id/reverse':[{reason:required},['reason']],
  'POST /rewards/redemptions':[{householdId:id,rewardId:id},['householdId','rewardId']],
  'POST /rewards/redemptions/:id/transition':[{status:one('READY_FOR_PICKUP','COLLECTED')},['status']],
@@ -97,7 +99,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
 };
 function pattern(path:string){
  return path.replace(/^\/(price-changes|maintenance)\/[^/]+(?=\/|$)/,'/$1/:id').replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
-  .replace(/^\/(offtakers|rewards\/catalog|rewards\/redemptions|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
+  .replace(/^\/(offtakers|rewards\/catalog|rewards\/redemptions|finance\/cashflow|finance\/opening-reviews|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
 }
 export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){
   if(!['POST','PATCH'].includes(req.method)){next();return;}

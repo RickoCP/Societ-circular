@@ -8,7 +8,7 @@ import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts
 import {planStops} from '../domain/routePlanning.ts';
 import {jakartaDate,eligibleForRoutine} from '../domain/serviceRoutine.ts';
 import {completedPickupCounts} from '../domain/operationalProjection.ts';
-import {cashReversal,rewardStockAfter,rewardRefund} from '../domain/ledgerCorrections.ts';
+import {cashReversal,rewardStockAfter,rewardRefund,validateOpeningDifference} from '../domain/ledgerCorrections.ts';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -122,6 +122,7 @@ export class Tps3rDatabaseRepository {
   private safetyChecks=new Map<string,import('../types/index.ts').SafetyCheck>();
   private pickupEvidence=new Map<string,import('../types/index.ts').PickupEvidence>();
   private rewardMovements=new Map<string,import('../types/index.ts').RewardStockMovement>();
+  private openingReviews=new Map<string,import('../types/index.ts').OpeningBalanceReview>();
 
   constructor(private seedDemo = true) {
     if (seedDemo) this.seed();
@@ -129,7 +130,7 @@ export class Tps3rDatabaseRepository {
 
   // Transitional persistence adapter: each tenant owns an independently locked snapshot.
   // Only explicitly declared collections are serialized; no user-provided property names.
-  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements'] as const;
+  private static readonly mapKeys = ['households','pickupRequests','routes','vehicles','collectors','materials','inventory','batches','offtakers','catalog','redemptions','complaints','weighings','cashflow','subscriptionInvoices','priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements','openingReviews'] as const;
   private static readonly arrayKeys = ['materialSales','residueTransfers','auditLogs','bankTransactions','pointTransactions'] as const;
   public exportState(): Record<string, unknown> {
     const state: Record<string, unknown> = {};
@@ -141,7 +142,7 @@ export class Tps3rDatabaseRepository {
   public static fromState(state: Record<string, any>): Tps3rDatabaseRepository {
     const repo = new Tps3rDatabaseRepository(false);
     for (const key of this.mapKeys) {
-      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements'].includes(key)&&state[key]===undefined)continue;
+      if(['priceChanges','maintenanceRecords','safetyChecks','pickupEvidence','rewardMovements','openingReviews'].includes(key)&&state[key]===undefined)continue;
       if (!Array.isArray(state[key])) throw new Error('Invalid repository snapshot: '+key);
       (repo as any)[key] = new Map(state[key]);
     }
@@ -1656,6 +1657,30 @@ export class Tps3rDatabaseRepository {
   // --- NORTH STAR METRICS ---
   // Read-only reconciliation: nonzero differences are findings, not auto-adjustments.
   // For imported data, a reviewed opening ledger is required before reconciliation can pass.
+  public getOpeningReviews(){return Array.from(this.openingReviews.values());}
+  private householdLedgerDifference(id:string){
+    const h=this.households.get(id);if(!h)throw new Error('Warga tidak ditemukan');
+    const bank=this.bankTransactions.filter(x=>x.householdId===id&&!x.voided).reduce((s,x)=>s+x.amountRp,0);
+    const points=this.pointTransactions.filter(x=>x.householdId===id).reduce((s,x)=>s+x.pointsChange,0);
+    return {h,bankDifference:h.bankBalance-bank,pointDifference:h.greenPoints-points};
+  }
+  public proposeOpening(input:{householdId:string;bankRp:number;points:number;reference:string;reason:string},actorId:string,actor:string,role:UserRole){
+    const {h,bankDifference,pointDifference}=this.householdLedgerDifference(input.householdId);
+    if(!input.reference.trim()||!input.reason.trim()||this.getOpeningReviews().some(x=>x.householdId===h.id&&x.status!=='REJECTED'))throw new Error('Pengajuan saldo awal tidak valid atau sudah tersedia');
+    validateOpeningDifference(bankDifference,pointDifference,input.bankRp,input.points);
+    const review:import('../types/index.ts').OpeningBalanceReview={...input,id:'opening_'+randomUUID(),householdName:h.headName,status:'PENDING',proposedBy:actorId,proposedAt:new Date().toISOString()};
+    this.openingReviews.set(review.id,review);this.recordAudit(actor,role,'OPENING_PROPOSE','OpeningBalanceReview',review.id);return review;
+  }
+  public decideOpening(id:string,decision:'APPROVED'|'REJECTED',reason:string,actorId:string,actor:string,role:UserRole){
+    const x=this.openingReviews.get(id);
+    if(!x||x.status!=='PENDING'||x.proposedBy===actorId||!reason.trim())throw new Error('Perlu pemeriksa berbeda dan pengajuan aktif');
+    if(decision==='APPROVED'){
+      const {bankDifference,pointDifference}=this.householdLedgerDifference(x.householdId);
+      validateOpeningDifference(bankDifference,pointDifference,x.bankRp,x.points);
+    }
+    x.status=decision;x.decidedBy=actorId;x.decidedAt=new Date().toISOString();x.decisionNotes=reason.trim();
+    this.recordAudit(actor,role,'OPENING_'+decision,'OpeningBalanceReview',id);return x;
+  }
   public reconcileLedgers() {
     const money=new Map<string,number>(),points=new Map<string,number>(),stock=new Map<string,number>();
     const add=(map:Map<string,number>,key:string,value:number)=>map.set(key,(map.get(key)||0)+value);
@@ -1664,6 +1689,7 @@ export class Tps3rDatabaseRepository {
       if(tx.type==='DEPOSIT')add(stock,tx.materialId,tx.netWeightKg);
     }
     for(const tx of this.pointTransactions)add(points,tx.householdId,tx.pointsChange);
+    for(const x of this.openingReviews.values())if(x.status==='APPROVED'){add(money,x.householdId,x.bankRp);add(points,x.householdId,x.points);}
     for(const sale of this.materialSales)add(stock,sale.materialId,-sale.weightKg);
     const h=Array.from(this.households.values()).flatMap(x=>{
       const bankDifference=x.bankBalance-(money.get(x.id)||0),pointDifference=x.greenPoints-(points.get(x.id)||0);
@@ -1689,7 +1715,18 @@ export class Tps3rDatabaseRepository {
     const bankLiabilities=Array.from(this.households.values()).reduce((s,h)=>s+h.bankBalance,0);
     const cashBalance=cash.reduce((s,c)=>s+(c.type==='INCOME'?c.amountRp:-c.amountRp),0);
     const orphanedCash=cash.filter(c=>['BANK_WITHDRAWAL','BANK_WITHDRAWAL_REVERSAL'].includes(c.category)&&!this.bankTransactions.some(t=>t.type==='WITHDRAWAL'&&t.id===c.referenceNo)||c.category==='SUBSCRIPTION_IURAN'&&!Array.from(this.subscriptionInvoices.values()).some(i=>i.status==='PAID'&&i.invoiceNo===c.referenceNo)||c.category==='RECYCLABLE_SALE'&&!this.materialSales.some(s=>s.id===c.referenceNo)).map(c=>c.id);
-    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length||(!this.seedDemo&&withdrawals.length)),households:h,materials:m,invoices,sales,orphanedCash,withdrawals,bankLiabilities,cashBalance,outstandingReceivables,scope:'all recorded transactions; opening balances require separate review'};
+    const rewardStock=this.getRewardCatalog().flatMap(item=>{
+      const moves=this.getRewardMovements().filter(x=>x.rewardId===item.id);
+      if(!moves.some(x=>x.kind==='OPENING'))return [];
+      const difference=item.stock-moves.reduce((n,x)=>n+x.delta,0);
+      return difference?[{rewardId:item.id,difference}]:[];
+    });
+    const unreviewedRewardStock=this.getRewardCatalog().filter(item=>!this.getRewardMovements().some(x=>x.rewardId===item.id&&x.kind==='OPENING')).map(x=>x.id);
+    const cashReversals=cash.filter(x=>x.reversalOf).flatMap(x=>{
+      const original=cash.find(c=>c.id===x.reversalOf);
+      return !original||original.reversalOf||original.type===x.type||original.category!==x.category||original.amountRp!==x.amountRp||cash.filter(c=>c.reversalOf===x.reversalOf).length!==1?[{cashflowId:x.id,originalId:x.reversalOf}]:[];
+    });
+    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length||rewardStock.length||cashReversals.length||(!this.seedDemo&&(withdrawals.length||unreviewedRewardStock.length))),households:h,materials:m,invoices,sales,orphanedCash,withdrawals,rewardStock,unreviewedRewardStock,cashReversals,bankLiabilities,cashBalance,outstandingReceivables,approvedOpeningBalances:this.getOpeningReviews().filter(x=>x.status==='APPROVED').length,scope:'recorded transactions and reviewed household opening balances; historic stock and cash discrepancies still require review'};
   }
 
   public getMassBalance(){

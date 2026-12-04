@@ -428,3 +428,5 @@ export interface PickupEvidence {
 }
 
 export interface RewardStockMovement {id:string;rewardId:string;rewardName:string;delta:number;stockAfter:number;kind:'OPENING'|'RESTOCK'|'REDEEM'|'REFUND';redemptionId?:string;reason:string;actorName:string;timestamp:string}
+
+export interface OpeningBalanceReview {id:string;householdId:string;householdName:string;bankRp:number;points:number;reference:string;reason:string;status:'PENDING'|'APPROVED'|'REJECTED';proposedBy:string;proposedAt:string;decidedBy?:string;decidedAt?:string;decisionNotes?:string}

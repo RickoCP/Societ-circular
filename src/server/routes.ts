@@ -748,6 +748,13 @@ apiRouter.post('/operations/routine',authorizeRoles('TPS_MANAGER'),(req:Authenti
  try{res.json(req.repository!.runServiceRoutine(req.body.weeklyDay,req.user!.name,req.user!.role));}catch{res.status(400).json({error:'Rutinitas gagal; periksa hari layanan dan data tenant'});}
 });
 apiRouter.get('/analytics/mass-balance',authorizeRoles('TPS_MANAGER','TPS_OPERATOR','VILLAGE_ADMIN'),(req:AuthenticatedRequest,res:Response)=>res.json(req.repository!.getMassBalance()));
+apiRouter.get('/finance/opening-reviews',authorizeRoles('TREASURER','TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>res.json({reviews:req.repository!.getOpeningReviews()}));
+apiRouter.post('/finance/opening-reviews',authorizeRoles('TREASURER','TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({review:req.repository!.proposeOpening(req.body,req.user!.id,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Saldo awal tidak sesuai selisih ledger atau pengajuan sudah ada'});}
+});
+apiRouter.post('/finance/opening-reviews/:id/decide',authorizeRoles('TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({review:req.repository!.decideOpening(req.params.id,req.body.decision,req.body.reason,req.user!.id,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Pengajuan perlu pemeriksa berbeda atau selisih telah berubah'});}
+});
 apiRouter.get('/finance/reconciliation',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>res.json({reconciliation:req.repository!.reconcileLedgers()}));
 
 apiRouter.use((_req, res) => { res.status(404).json({error:'Endpoint tidak ditemukan'}); });

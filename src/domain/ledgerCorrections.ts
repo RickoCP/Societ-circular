@@ -13,3 +13,6 @@ export function rewardRefund(stock:number,balance:number,points:number,status:st
  if(!['PENDING','READY_FOR_PICKUP'].includes(status)||!Number.isSafeInteger(points)||points<=0||!Number.isSafeInteger(balance)||balance<0||!Number.isSafeInteger(balance+points))throw new Error('Penukaran tidak dapat dibatalkan');
  return {stock:rewardStockAfter(stock,1),balance:balance+points};
 }
+export function validateOpeningDifference(bankDifference:number,pointDifference:number,claimedBank:number,claimedPoints:number){
+ if(![bankDifference,pointDifference,claimedBank,claimedPoints].every(v=>Number.isSafeInteger(v)&&v>=0)||claimedBank!==bankDifference||claimedPoints!==pointDifference||!(claimedBank||claimedPoints))throw new Error('Saldo awal tidak sesuai selisih ledger; diperlukan investigasi');
+}
