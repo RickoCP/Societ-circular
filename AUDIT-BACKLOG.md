@@ -49,3 +49,5 @@ In-app attention center and bank withdrawal cash linkage added. Push notificatio
 Routine endpoint, external scheduler script and per-weighing mass balance implemented. Deployed scheduler and provider-backed push delivery, independently verified GPS and evidence retention, full database normalization, legacy UI parity, production backup/restore and full CI/browser validation remain open.
 
 V5 canonicalizes allocation relations, strengthens current-scope replay/session checks and fleet integrity, and adds a keyboard-accessible map list. Remaining entities still use hybrid payload storage. Full migrations, rollback rehearsal, CI, dependency resolution, and UI parity remain open.
+
+Split CI into independent dependency-free domain/repository suite and full integration workflow; added public material field projection, derived collector statistics and pickup edit UI. This reduces verification dependencies but does not resolve unavailable GitHub runner logs or replace full runtime validation.

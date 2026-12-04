@@ -1,3 +1,4 @@
+import {projectMaterialCatalog} from '../domain/operationalProjection.ts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -269,7 +270,7 @@ apiRouter.delete(
 
 // 6. Bank Sampah: Materials, Transactions & Wallet
 apiRouter.get('/materials', (req: AuthenticatedRequest, res: Response) => {
-  res.json({ materials: req.repository!.getMaterials() });
+  res.json({ materials: projectMaterialCatalog(req.repository!.getMaterials(),req.user!.role) });
 });
 
 apiRouter.post(

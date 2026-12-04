@@ -86,6 +86,7 @@ async function main(){
    assert.equal((await call('/pickups/'+pick.id+'/evidence','GET',undefined,b)).status,404);
    assert.equal((await call('/pickups/'+pick.id+'/evidence','POST',{capturedAt:new Date().toISOString(),latitude:999,longitude:107.1,accuracyMeters:20,notes:'invalid'},a,randomUUID())).status,400);
    await post('/pickups/'+pick.id+'/verify',{rating:'EXCELLENT'},a,200);
+   assert.equal((await call('/collectors','GET',undefined,a)).body.collectors.find((x:any)=>x.id===collector.id).completedTodayCount,1);
    const routeAfter=(await call('/routes','GET',undefined,a)).body.routes.find((x:any)=>x.id===route.id);
    assert.equal(routeAfter.status,'IN_PROGRESS');assert.equal(routeAfter.completedStops,1);
    await post('/pickups/'+pick.id+'/transition',{status:'DELIVERED_TO_TPS'},a,200);
@@ -111,6 +112,9 @@ async function main(){
    const reward=(await post('/rewards/catalog',{name:'Bibit',category:'SEED',pointsRequired:10,stock:2,description:'Test',imageUrl:''})).reward;
    await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken);
    const material=(await post('/materials',{code:'TEST',name:'PET',category:'PLASTIC',purchasePricePerKg:1000,sellingPricePerKg:2000})).material;
+   const publicMaterial=(await call('/materials','GET',undefined,citizenToken)).body.materials.find((x:any)=>x.id===material.id);
+   assert.equal(publicMaterial.purchasePricePerKg,1000);assert.equal(publicMaterial.stockKg,undefined);assert.equal(publicMaterial.sellingPricePerKg,undefined);
+   assert.equal((await call('/workspace','GET',undefined,citizenToken)).body.data.Material.find((x:any)=>x.id===material.id).stockKg,undefined);
    const deposit=(await post('/waste-bank/transactions',{householdId:hh,materialId:material.id,grossWeightKg:5,deductionKg:0})).transaction;
    assert.equal((await call('/materials/'+material.id,'PATCH',{purchasePricePerKg:1500},a,randomUUID())).status,400);
    const operatorEmail='bank'+suffix+'@example.invalid';

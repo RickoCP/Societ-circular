@@ -58,7 +58,7 @@ export function LivePortal(){
    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
  },[]);
  async function syncPending(){
-   if(!token||!owner||!navigator.onLine||syncLock.current)return;
+   if(!token||!owner||!navigator.onLine||syncLock.current||requestKey)return;
    syncLock.current=true;setSyncing(true);
    try{
      const rows=await listPending(owner);
@@ -91,6 +91,7 @@ export function LivePortal(){
  async function submitPickup(body:PendingPickup['body'],path='/pickups'):Promise<boolean>{
    if(!offlineConsent)return mutate(path,body);
    if(busy||syncLock.current||!owner||sessionRef.current!==token)return false;
+   if(requestKey){setMessage('Konfirmasi transaksi sebelumnya sebelum membuat antrean baru.');return false;}
    setBusy(true);setMessage('');
    try{
      const rows=await listPending(owner);
@@ -118,7 +119,7 @@ export function LivePortal(){
    const account=path==='/accounts'||path.startsWith('/accounts/');
    // Do not persist a password or its fingerprint in UI retry state.
    const signature=account?'':method+path+JSON.stringify(body);
-   if(!account&&requestKey&&requestKey.signature!==signature){setBusy(false);setMessage('Masih ada transaksi dengan hasil belum pasti. Ulangi input sebelumnya sebelum memulai transaksi lain.');return false;}
+   if(requestKey&&(account||requestKey.signature!==signature)){setBusy(false);setMessage('Masih ada transaksi dengan hasil belum pasti. Ulangi input sebelumnya sebelum memulai transaksi lain.');return false;}
    const key=requestKey?.signature===signature?requestKey.key:crypto.randomUUID();
    if(!account)setRequestKey({signature,key,path,method,body});
    try{await request(path,method,method==='DELETE'?undefined:body,account?undefined:key);if(sessionRef.current!==token)return false;setRequestKey(null);setMessage('Data tersimpan di server.');await refresh();return true;}

@@ -1,3 +1,4 @@
+import {projectMaterialCatalog} from '../domain/operationalProjection.ts';
 import type {Principal} from './authMiddleware.ts';
 import type {Tps3rDatabaseRepository} from '../db/repository.ts';
 import {canRead} from '../domain/readAccess.ts';
@@ -7,7 +8,7 @@ export function buildWorkspace(repo:Tps3rDatabaseRepository,u:Principal){
  const own=(id:string)=>!u.householdId||u.householdId===id;
  include('Warga','/households',()=>repo.getHouseholds().filter(h=>own(h.id)));
  include('Penjemputan','/pickups',()=>repo.getPickupRequests().filter(p=>own(p.householdId)&&(u.role!=='COLLECTOR'||p.assignedCollectorId===u.collectorId)));
- include('Material','/materials',()=>repo.getMaterials());
+ include('Material','/materials',()=>projectMaterialCatalog(repo.getMaterials(),u.role));
  include('Bank sampah','/waste-bank/transactions',()=>repo.getWasteBankTransactions().filter(t=>own(t.householdId)));
  include('Iuran','/finance/subscriptions',()=>repo.getSubscriptionInvoices().filter(t=>own(t.householdId)));
  include('Pengaduan','/complaints',()=>repo.getComplaints().filter(t=>own(t.householdId)));

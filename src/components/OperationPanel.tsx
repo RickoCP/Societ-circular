@@ -56,6 +56,7 @@ const actions:Action[]=[
  {label:'Tambah reward',path:'/rewards/catalog',roles:bank,fields:[text('name','Nama reward'),choice('category','Kategori',['SEED','FERTILIZER','GARDEN_KIT','GROCERY']),n('pointsRequired','Poin dibutuhkan',1,'1'),n('stock','Stok',0,'1'),text('description','Deskripsi'),{key:'imageUrl',label:'URL gambar',optional:true,initial:''}]},
  {label:'Tukar Green Point',path:'/rewards/redemptions',roles:[...bank,...citizen],fields:[select('householdId','Nasabah','Warga',active),select('rewardId','Reward','Reward',r=>Number(r.stock)>0)]},
  {label:'Status penukaran reward',path:'/rewards/redemptions/:id/transition',roles:bank,fields:[id('Penukaran',status('PENDING','READY_FOR_PICKUP')),choice('status','Status',['READY_FOR_PICKUP','COLLECTED'])]},
+ {label:'Perbarui laporan pickup',path:'/pickups/:id',method:'PATCH',roles:[...ops,...citizen],fields:[id('Penjemputan',status('REPORTED','SCHEDULED')),n('bagCount','Jumlah kantong',1,'1'),n('estVolumeLiters','Perkiraan volume liter',1),text('notes','Catatan',true)]},
  {label:'Batalkan laporan warga',path:'/pickups/:id',method:'DELETE',roles:[...ops,...citizen],fields:[id('Penjemputan',status('REPORTED','SCHEDULED'))]}
 ];
 const accountRoles=['FIELD_COORDINATOR','COLLECTOR','TPS_OPERATOR','WASTE_BANK_OPERATOR','TREASURER','CITIZEN','BUSINESS_PARTNER'];

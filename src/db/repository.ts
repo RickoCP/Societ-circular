@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts';
 import {planStops} from '../domain/routePlanning.ts';
 import {jakartaDate,eligibleForRoutine} from '../domain/serviceRoutine.ts';
+import {completedPickupCounts} from '../domain/operationalProjection.ts';
 import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
@@ -154,7 +155,7 @@ export class Tps3rDatabaseRepository {
   private seed() {
     INITIAL_HOUSEHOLDS.forEach((h) => this.households.set(h.id, { ...h }));
     INITIAL_PICKUP_REQUESTS.forEach((p) => this.pickupRequests.set(p.id, { ...p }));
-    this.routes.set(INITIAL_ROUTE.id, { ...INITIAL_ROUTE });
+    this.routes.set(INITIAL_ROUTE.id, structuredClone(INITIAL_ROUTE));
     INITIAL_VEHICLES.forEach((v) => this.vehicles.set(v.id, { ...v }));
     INITIAL_COLLECTORS.forEach((c) => this.collectors.set(c.id, { ...c }));
     INITIAL_MATERIALS.forEach((m) => this.materials.set(m.id, { ...m }));
@@ -694,7 +695,9 @@ export class Tps3rDatabaseRepository {
 
   // --- COLLECTORS CRUD ---
   public getCollectors(): Collector[] {
-    return Array.from(this.collectors.values());
+    if(this.seedDemo)return Array.from(this.collectors.values());
+    const counts=completedPickupCounts(Array.from(this.pickupRequests.values()));
+    return Array.from(this.collectors.values(),c=>({...c,completedTodayCount:counts.get(c.id)||0}));
   }
 
   public createCollector(
