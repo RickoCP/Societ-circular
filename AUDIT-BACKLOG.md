@@ -53,3 +53,5 @@ V5 canonicalizes allocation relations, strengthens current-scope replay/session 
 Split CI into independent dependency-free domain/repository suite and full integration workflow; added public material field projection, derived collector statistics and pickup edit UI. This reduces verification dependencies but does not resolve unavailable GitHub runner logs or replace full runtime validation.
 
 Reward replenishment/refund ledger, manual cash reversal and dual-actor reviewed household opening balance workflow implemented. Existing historic reward stock without opening records, negative differences, historical material FIFO and missing cash entries still require investigation. Full API and database validation remain outstanding. Per operator instruction, no GitHub Actions status lookup is performed while billing is limited.
+
+Optional weight-based route capacity check, measured-overload audit, explicit intake source and more operational master-data edit forms implemented. Full road routing and real on-road weight tracking remain separate work. External push delivery and historic material/cash/reward opening reconciliation remain open.

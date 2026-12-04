@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {allocateStock,grams,type StockSource} from '../domain/stockAllocation.ts';
-import {planStops} from '../domain/routePlanning.ts';
+import {planStops,assessRouteCapacity} from '../domain/routePlanning.ts';
 import {jakartaDate,eligibleForRoutine} from '../domain/serviceRoutine.ts';
 import {completedPickupCounts} from '../domain/operationalProjection.ts';
 import {cashReversal,rewardStockAfter,rewardRefund,validateOpeningDifference} from '../domain/ledgerCorrections.ts';
@@ -595,7 +595,7 @@ export class Tps3rDatabaseRepository {
     else route.status='IN_PROGRESS';
   }
 
-  public createRoute(input:{name:string;zone:string;date:string;collectorId:string;vehicleId:string;pickupIds:string[];ordering?:'MANUAL'|'OPTIMIZED'},actor:string,role:UserRole):Route{
+  public createRoute(input:{name:string;zone:string;date:string;collectorId:string;vehicleId:string;pickupIds:string[];ordering?:'MANUAL'|'OPTIMIZED';estimatedLoadKg?:number},actor:string,role:UserRole):Route{
     const c=this.collectors.get(input.collectorId),v=this.vehicles.get(input.vehicleId);
     if(!c?.active||!v||!['PRESENT','ON_DUTY'].includes(c.attendanceStatus)||!['AVAILABLE','ASSIGNED','ON_ROUTE'].includes(v.status)||v.currentLoadKg>=v.capacityKg)throw new Error('Petugas atau kendaraan tidak tersedia');
     if(c.vehicleId&&c.vehicleId!==v.id)throw new Error('Armada tidak sesuai petugas');
@@ -603,13 +603,14 @@ export class Tps3rDatabaseRepository {
     if(!input.pickupIds.length||input.pickupIds.length>100||new Set(input.pickupIds).size!==input.pickupIds.length)throw new Error('Daftar pickup tidak valid');
     const pickups=input.pickupIds.map(id=>this.pickupRequests.get(id));
     if(pickups.some(p=>!p||!['REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED'].includes(p.status)||p.wasteType==='B3_SPECIAL'||(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED')))throw new Error('Pickup tidak tersedia');
+    const capacity=assessRouteCapacity(v.capacityKg,v.currentLoadKg,input.estimatedLoadKg);
     const planning=planStops(pickups as PickupRequest[],v,input.ordering==='OPTIMIZED');
     const requests=planning.ordered;
     if(requests.some(p=>p.wasteType!==requests[0].wasteType))throw new Error('Satu rute untuk satu jenis sampah');
     if(requests.some(p=>p.status==='ASSIGNED'&&(p.assignedCollectorId!==c.id||p.assignedVehicleId!==v.id)))throw new Error('Pickup telah ditugaskan ke petugas/armada lain');
     if(Array.from(this.pickupRequests.values()).some(p=>!input.pickupIds.includes(p.id)&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status)&&(p.assignedCollectorId===c.id||p.assignedVehicleId===v.id)))throw new Error('Masih ada pickup aktif di luar rute');
     const id='route_'+randomUUID();
-    const route:Route={id,tpsId:v.tpsId,name:input.name,zone:input.zone,wasteType:requests[0].wasteType,collectorId:c.id,collectorName:c.name,vehicleId:v.id,vehiclePlate:v.plateNumber,status:'PLANNED',date:input.date,totalStops:requests.length,completedStops:0,estDistanceKm:planning.estimatedStraightLineKm??0,distanceEstimateType:planning.estimatedStraightLineKm===null?'UNAVAILABLE':'STRAIGHT_LINE',stops:requests.map((p,i)=>({id:'stop_'+randomUUID(),routeId:id,householdId:p.householdId,pickupRequestId:p.id,sequence:i+1,status:'PENDING',householdCode:p.householdCode,headName:p.headName,address:p.address,wasteType:p.wasteType,bagCount:p.bagCount,lat:p.lat,lng:p.lng,priorityScore:planning.scores[p.id]}))};
+    const route:Route={...capacity,id,tpsId:v.tpsId,name:input.name,zone:input.zone,wasteType:requests[0].wasteType,collectorId:c.id,collectorName:c.name,vehicleId:v.id,vehiclePlate:v.plateNumber,status:'PLANNED',date:input.date,totalStops:requests.length,completedStops:0,estDistanceKm:planning.estimatedStraightLineKm??0,distanceEstimateType:planning.estimatedStraightLineKm===null?'UNAVAILABLE':'STRAIGHT_LINE',stops:requests.map((p,i)=>({id:'stop_'+randomUUID(),routeId:id,householdId:p.householdId,pickupRequestId:p.id,sequence:i+1,status:'PENDING',householdCode:p.householdCode,headName:p.headName,address:p.address,wasteType:p.wasteType,bagCount:p.bagCount,lat:p.lat,lng:p.lng,priorityScore:planning.scores[p.id]}))};
     this.routes.set(id,route);
     for(const p of requests){p.status='ASSIGNED';p.assignedCollectorId=c.id;p.assignedVehicleId=v.id;p.assignedRouteId=id;p.scheduledDate=input.date;p.failedReason=undefined;p.failedNotes=undefined;}
     c.activeRouteId=id;c.attendanceStatus='ON_DUTY';v.status='ASSIGNED';
@@ -1133,6 +1134,7 @@ export class Tps3rDatabaseRepository {
     const off = this.offtakers.get(params.offtakerId);
     const mat = this.materials.get(params.materialId);
     if (!off || !mat || off.contractStatus!=='ACTIVE') throw new Error('Offtaker aktif atau Material tidak valid');
+    if(!this.seedDemo&&!off.materialsAccepted.some(x=>[mat.code,mat.category,mat.name].some(v=>v.trim().toLowerCase()===x.trim().toLowerCase())))throw new Error('Material tidak tercantum dalam kontrak pengepul');
     if (Array.from(this.inventory.values()).some(v=>v.materialCode===mat.code && v.currentStockKg<params.weightKg)) throw new Error('Stok inventaris tidak mencukupi');
     if (mat.stockKg < params.weightKg) throw new Error('Stok gudang tidak mencukupi');
     if (!Number.isFinite(params.weightKg) || !Number.isSafeInteger(params.salePricePerKg) || params.weightKg <= 0 || params.salePricePerKg <= 0) throw new Error('Kuantitas atau harga tidak valid');
@@ -1247,6 +1249,9 @@ export class Tps3rDatabaseRepository {
     }
     const record: WeighingRecord = {
       routeId:route?.id,
+      sourceType:route?'ROUTE':'MANUAL_INTAKE',
+      capacityAtDispatchKg:route?.remainingCapacityKg,
+      capacityExceeded:route?.remainingCapacityKg===undefined?undefined:netKg>route.remainingCapacityKg,
       id: `wgh_${randomUUID()}`,
       tpsId: 'tps_001',
       vehiclePlate: params.vehiclePlate,
@@ -1262,6 +1267,7 @@ export class Tps3rDatabaseRepository {
 
     this.weighings.set(record.id, record);
     if(route)for(const stop of route.stops){const p=this.pickupRequests.get(stop.pickupRequestId);if(p?.status==='DELIVERED_TO_TPS')p.status='WEIGHED';}
+    if(record.capacityExceeded)this.recordAudit(operatorName,'TPS_OPERATOR','CAPACITY_EXCEEDED','WeighingRecord',record.id+' : '+netKg+' kg melebihi estimasi kapasitas tersedia '+record.capacityAtDispatchKg+' kg');
     this.recordAudit(
       operatorName,
       'TPS_OPERATOR',

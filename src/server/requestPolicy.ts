@@ -55,7 +55,7 @@ const cash={type:one('INCOME','EXPENSE'),category:one('SUBSCRIPTION_IURAN','RECY
 const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /households':[household,['headName','address','rt','rw']], 'PATCH /households/:id':[household,[]],
  'POST /pickups':[{...pickup,householdId:id},['householdId','wasteType','bagCount','estVolumeLiters']], 'PATCH /pickups/:id':[pickup,[]],
- 'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id),ordering:one('MANUAL','OPTIMIZED')},['name','zone','date','collectorId','vehicleId','pickupIds']],
+ 'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id),ordering:one('MANUAL','OPTIMIZED'),estimatedLoadKg:positive},['name','zone','date','collectorId','vehicleId','pickupIds']],
  'POST /finance/subscriptions/generate':[{period:required},['period']],
  'POST /pickups/:id/schedule':[{date},['date']],
  'POST /operations/routine':[{weeklyDay:v=>integer(v)&&Number(v)>=1&&Number(v)<=7},['weeklyDay']],

@@ -23,3 +23,12 @@ export function planStops<T extends Candidate>(stops:T[],origin:Location,optimiz
  }
  return {ordered,scores,estimatedStraightLineKm:missing?null:Math.round(total*100)/100,originKnown:validLocation(origin)};
 }
+
+// Optional coordinator estimate is explicitly not an actual scale reading.
+export function assessRouteCapacity(capacityKg:number,currentLoadKg:number,estimatedLoadKg?:number){
+ if(!Number.isFinite(capacityKg)||capacityKg<=0||!Number.isFinite(currentLoadKg)||currentLoadKg<0||currentLoadKg>=capacityKg)throw new Error('Kapasitas armada tidak tersedia');
+ const remainingCapacityKg=capacityKg-currentLoadKg;
+ if(estimatedLoadKg===undefined)return {remainingCapacityKg,capacityAssessment:'UNESTIMATED' as const};
+ if(!Number.isFinite(estimatedLoadKg)||estimatedLoadKg<=0||estimatedLoadKg>remainingCapacityKg)throw new Error('Perkiraan muatan melebihi kapasitas armada');
+ return {remainingCapacityKg,estimatedLoadKg,capacityAssessment:'ESTIMATED_WITHIN_LIMIT' as const};
+}

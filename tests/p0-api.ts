@@ -75,7 +75,10 @@ async function main(){
    await post('/maintenance/'+maintenance.id+'/transition',{status:'IN_PROGRESS',notes:'Service'},a,200);
    await post('/maintenance/'+maintenance.id+'/transition',{status:'COMPLETED',notes:'Done'},a,200);
    const pick=(await post('/pickups',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken)).request;
-   const route=(await post('/routes',{name:'Test route',zone:'Test',date:'2026-12-04',collectorId:collector.id,vehicleId:vehicle.id,pickupIds:[pick.id]})).route;
+   const routeBody={name:'Test route',zone:'Test',date:'2026-12-04',collectorId:collector.id,vehicleId:vehicle.id,pickupIds:[pick.id]};
+   assert.equal((await call('/routes','POST',{...routeBody,estimatedLoadKg:251},a,randomUUID())).status,409);
+   const route=(await post('/routes',{...routeBody,estimatedLoadKg:25})).route;
+   assert.equal(route.capacityAssessment,'ESTIMATED_WITHIN_LIMIT');
    assert.equal(route.totalStops,1);
    assert.equal((await call('/pickups','POST',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken,randomUUID())).status,400);
    await post('/pickups/'+pick.id+'/transition',{status:'ON_ROUTE'},a,200);
@@ -94,6 +97,7 @@ async function main(){
    assert.equal(closedRoute.status,'COMPLETED');assert.equal(closedRoute.stops.length,1);
    const weighBody={routeId:route.id,vehiclePlate:vehicle.plateNumber,collectorName:collector.name,routeZone:'Test',wasteType:'ORGANIC',grossKg:120,tareKg:100};
    const weighing=(await post('/tps/weighing',weighBody)).record;
+   assert.equal(weighing.sourceType,'ROUTE');assert.equal(weighing.capacityExceeded,false);
    assert.equal((await call('/tps/weighing','POST',weighBody,a,randomUUID())).status,400);
    const batch=(await post('/tps/batches',{sourceWeighingId:weighing.id,method:'COMPOST_AEROBIC',inputKg:20,notes:'Test'})).batch;
    assert.equal((await call('/tps/batches','POST',{sourceWeighingId:weighing.id,method:'COMPOST_AEROBIC',inputKg:1,notes:'Overflow'},a,randomUUID())).status,400);
@@ -181,6 +185,19 @@ async function main(){
    assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,200);
    await post('/pickups/'+retryPickup.id+'/assign',{collectorId:secondCollector.id,vehicleId:secondVehicle.id},a,200);
    assert.equal((await call('/pickups/'+retryPickup.id+'/fail','POST',failBody,collectorToken,failKey)).status,403);
+   // Synthetic historical wallet discrepancy, no adjustment to the real wallet.
+   const historical=(await post('/households',{...body,headName:'Synthetic historical'})).household;
+   await pg.query("UPDATE societ_v2_households SET payload=payload||jsonb_build_object('bankBalance',5000,'greenPoints',10) WHERE tenant_id=$1 AND id=$2",[tenant1,historical.id]);
+   const treasurerEmail='treasurer'+suffix+'@example.invalid';
+   await post('/accounts',{name:'Treasurer',email:treasurerEmail,role:'TREASURER',password});
+   const treasurer=await login(treasurerEmail,password);
+   const openingInput={householdId:historical.id,bankRp:5000,points:10,reference:'Synthetic historic ledger',reason:'Synthetic verified opening'};
+   assert.equal((await call('/finance/opening-reviews','POST',{...openingInput,bankRp:5001},treasurer,randomUUID())).status,409);
+   const opening=(await post('/finance/opening-reviews',openingInput,treasurer)).review;
+   assert.equal((await call('/finance/opening-reviews/'+opening.id+'/decide','POST',{decision:'APPROVED',reason:'Self'},treasurer,randomUUID())).status,403);
+   await post('/finance/opening-reviews/'+opening.id+'/decide',{decision:'APPROVED',reason:'Synthetic review'},a,200);
+   const historicalWallet=(await call('/households/'+historical.id,'GET',undefined,a)).body.household;
+   assert.equal(historicalWallet.bankBalance,5000);assert.equal(historicalWallet.greenPoints,10);
    const ledger=await call('/finance/reconciliation','GET',undefined,a);
    assert.equal(ledger.status,200);assert.equal(ledger.body.reconciliation.balanced,true,JSON.stringify(ledger.body));
    assert.equal((await call('/accounts/'+account.id,'PATCH',{active:false},a)).status,200);

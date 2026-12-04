@@ -162,6 +162,9 @@ export interface Route {
   stops: RouteStop[];
   estDistanceKm: number;
   distanceEstimateType?: 'STRAIGHT_LINE'|'UNAVAILABLE';
+  estimatedLoadKg?:number;
+  remainingCapacityKg?:number;
+  capacityAssessment?:'UNESTIMATED'|'ESTIMATED_WITHIN_LIMIT';
 }
 
 export interface Vehicle {
@@ -320,6 +323,9 @@ export interface InventoryItem {
 
 export interface WeighingRecord {
   routeId?: string;
+  sourceType?:'ROUTE'|'MANUAL_INTAKE';
+  capacityExceeded?:boolean;
+  capacityAtDispatchKg?:number;
   id: string;
   tpsId: string;
   vehiclePlate: string;
