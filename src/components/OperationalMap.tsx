@@ -24,6 +24,7 @@ export function OperationalMap({households,pickups,role}:{households:Row[];picku
   return [...grouped.values()];
  },[households,pickups,filter]);
  const visible=points.filter(valid);
+ const activeSelection=selected?points.find(p=>String(p.householdId||p.id)===String(selected.householdId||selected.id)):undefined;
  useEffect(()=>{
   if(!container.current)return;
   const map=L.map(container.current,{attributionControl:true,zoomControl:true});
@@ -58,6 +59,7 @@ export function OperationalMap({households,pickups,role}:{households:Row[];picku
  <label className="flex gap-2 text-xs items-center"><input type="checkbox" checked={tiles} onChange={e=>setTiles(e.target.checked)}/> Tampilkan peta dasar OpenStreetMap (area peta akan diminta dari layanan eksternal).</label>
  <div ref={container} aria-label="Peta lokasi pengambilan sampah" className="h-72 rounded-xl bg-slate-100 z-0"/>
  <p className="text-xs text-slate-600">{visible.length} lokasi valid · {points.length-visible.length} lokasi tanpa koordinat valid. Warna berasal dari status server, bukan antrean lokal.</p>
- {selected&&<div className="border rounded-lg p-3 text-sm"><strong>{String(selected.headName||selected.householdCode||'Lokasi')}</strong><p>{String(selected.address||'')}</p><p>{labels[String(selected.slaStatus)]||'Tidak diketahui'} · {String(selected.ageHours??0)} jam</p><button className="underline mt-2" onClick={()=>setSelected(null)}>Tutup detail</button></div>}
+ <details className="border rounded-lg p-3 text-sm"><summary>Daftar lokasi dan status ({points.length})</summary><div className="max-h-72 overflow-y-auto space-y-1 mt-2">{points.map((p,i)=><button key={String(p.householdId||p.id||i)} type="button" className="block w-full text-left rounded border p-3" onClick={()=>{setSelected(p);if(valid(p))mapRef.current?.setView([Number(p.lat),Number(p.lng)],16);}}>{String(p.headName||p.householdCode||'Lokasi')} · {labels[String(p.slaStatus)]||'Tidak diketahui'} · {String(p.ageHours??0)} jam {!valid(p)&&' · Koordinat belum valid'}</button>)}</div></details>
+ {activeSelection&&<div className="border rounded-lg p-3 text-sm"><strong>{String(activeSelection.headName||activeSelection.householdCode||'Lokasi')}</strong><p>{String(activeSelection.address||'')}</p><p>{labels[String(activeSelection.slaStatus)]||'Tidak diketahui'} · {String(activeSelection.ageHours??0)} jam</p><button className="underline mt-2" onClick={()=>setSelected(null)}>Tutup detail</button></div>}
  </section>;
 }

@@ -646,10 +646,11 @@ export class Tps3rDatabaseRepository {
     actorRole: UserRole = 'FIELD_COORDINATOR'
   ): Vehicle {
     if(!this.seedDemo&&Array.from(this.vehicles.values()).some(v=>v.plateNumber.toUpperCase()===params.plateNumber.trim().toUpperCase()))throw new Error('Nomor polisi sudah terdaftar');
+    if(!this.seedDemo&&((params.currentLoadKg||0)!==0||!Number.isFinite(params.capacityKg)||params.capacityKg<=0))throw new Error('Armada baru wajib kosong dan kapasitas valid');
     const vehicle: Vehicle = {
       id: `veh_${randomUUID()}`,
       tpsId: 'tps_001',
-      plateNumber: params.plateNumber,
+      plateNumber: params.plateNumber.trim().toUpperCase(),
       name: params.name,
       type: params.type,
       capacityKg: params.capacityKg,
@@ -674,7 +675,7 @@ export class Tps3rDatabaseRepository {
   ): Vehicle {
     const existing = this.vehicles.get(id);
     if (!existing) throw new Error('Armada tidak ditemukan');
-    const updated: Vehicle = { ...existing, ...patch };
+    const updated: Vehicle = { ...existing, ...patch,plateNumber:(patch.plateNumber??existing.plateNumber).trim().toUpperCase() };
     if(!this.seedDemo&&(updated.currentLoadKg>updated.capacityKg||Array.from(this.vehicles.values()).some(v=>v.id!==id&&v.plateNumber.toUpperCase()===updated.plateNumber.trim().toUpperCase())))throw new Error('Kapasitas atau nomor polisi tidak valid');
     if(!this.seedDemo&&patch.status&&patch.status!=='MAINTENANCE'&&Array.from(this.maintenanceRecords.values()).some(m=>m.vehicleId===id&&m.status==='IN_PROGRESS'))throw new Error('Maintenance masih berjalan');
     if(!this.seedDemo&&patch.status==='AVAILABLE'&&Array.from(this.pickupRequests.values()).some(p=>p.assignedVehicleId===id&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status)))throw new Error('Armada masih memiliki pickup aktif');
@@ -701,15 +702,16 @@ export class Tps3rDatabaseRepository {
     actorName = 'Koordinator Lapangan',
     actorRole: UserRole = 'FIELD_COORDINATOR'
   ): Collector {
+    if(params.vehicleId&&!this.vehicles.has(params.vehicleId))throw new Error('Armada tidak ditemukan');
     const collector: Collector = {
       id: `col_${randomUUID()}`,
       name: params.name,
       phone: params.phone,
       tpsId: 'tps_001',
       vehicleId: params.vehicleId,
-      rating: params.rating ?? 4.8,
+      rating: this.seedDemo?(params.rating??4.8):0,
       active: params.active ?? true,
-      completedTodayCount: params.completedTodayCount ?? 0,
+      completedTodayCount: this.seedDemo?(params.completedTodayCount??0):0,
       attendanceStatus: params.attendanceStatus || 'PRESENT',
     };
     this.collectors.set(collector.id, collector);
@@ -726,6 +728,7 @@ export class Tps3rDatabaseRepository {
     const existing = this.collectors.get(id);
     if (!existing) throw new Error('Petugas tidak ditemukan');
     const updated: Collector = { ...existing, ...patch };
+    if(updated.vehicleId&&!this.vehicles.has(updated.vehicleId))throw new Error('Armada tidak ditemukan');
     if(!this.seedDemo&&Array.from(this.pickupRequests.values()).some(p=>p.assignedCollectorId===id&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status))&&(updated.active===false||['LEAVE','OFF'].includes(updated.attendanceStatus)||updated.vehicleId!==existing.vehicleId))throw new Error('Petugas masih memiliki pickup aktif');
     this.collectors.set(id, updated);
     this.recordAudit(actorName, actorRole, 'UPDATE_COLLECTOR', 'Collector', `Memperbarui petugas ${updated.name} (status: ${updated.attendanceStatus})`);

@@ -59,6 +59,8 @@ async function main(){
    const otherWorkspace=(await call('/workspace','GET',undefined,b)).body;
    assert.equal(otherWorkspace.data.Warga.length,0);
    const vehicle=(await post('/vehicles',{plateNumber:'TEST-'+suffix,name:'Armada',type:'Pick-up',capacityKg:250})).vehicle;
+   assert.equal((await call('/vehicles','POST',{plateNumber:'TEST-LOADED',name:'Invalid',type:'Pick-up',capacityKg:250,currentLoadKg:50},a,randomUUID())).status,400);
+   assert.equal((await call('/collectors','POST',{name:'Invalid',phone:'-',vehicleId:'missing'},a,randomUUID())).status,400);
    const collector=(await post('/collectors',{name:'Driver',phone:'-',vehicleId:vehicle.id})).collector;
    const check=(await post('/safety-checks',{collectorId:collector.id,gloves:true,mask:true,boots:true,vest:true,tools:true,notes:'Test'})).check;
    assert.equal(check.passed,true);

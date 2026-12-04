@@ -110,7 +110,7 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
     res.status(400).json({error:'Field tidak valid atau tidak diizinkan'});return;
   }
   if(!isDemoMode() && route==='/offtakers/sales' && req.method==='POST' && !body.paymentMode){res.status(400).json({error:'Pilih pembayaran tunai atau piutang'});return;}
-  if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body))){
+  if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body)||(body.lat===0&&body.lng===0))){
     res.status(400).json({error:'Koordinat rumah wajib dikonfirmasi'});return;
   }
   if(!isDemoMode()&&req.method==='PATCH'&&route==='/households/:id'&&req.user?.role==='TREASURER'&&Object.keys(body).some(k=>k!=='subscriptionPlan')){res.status(403).json({error:'Bendahara hanya dapat mengubah paket iuran'});return;}
@@ -120,6 +120,7 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
   if(!isDemoMode() && req.method==='POST' && route==='/finance/cashflow' && ['SUBSCRIPTION_IURAN','RECYCLABLE_SALE','BANK_WITHDRAWAL','BANK_WITHDRAWAL_REVERSAL'].includes(body.category)){
     res.status(400).json({error:'Gunakan transaksi iuran atau penjualan untuk mutasi otomatis'});return;
   }
+  if(!isDemoMode()&&route.startsWith('/collectors')&&('rating' in body||'completedTodayCount' in body)){res.status(400).json({error:'Statistik petugas dihitung dari aktivitas'});return;}
   if(!isDemoMode() && (('stockKg' in body && req.method==='PATCH') || ('currentLoadKg' in body && req.method==='PATCH'))){
     res.status(400).json({error:'Gunakan transaksi pergerakan stok atau muatan'});return;
   }

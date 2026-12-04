@@ -12,7 +12,7 @@ import {buildWorkspace} from './workspace.ts';
 import { authenticateToken, authorizeRoles, login, logout } from './authMiddleware.ts';
 import type { AuthenticatedRequest } from './authMiddleware.ts';
 
-export const apiRouter = Router();
+export const apiRouter = Router({caseSensitive:true,strict:true});
 
 // 1. Health & Status
 apiRouter.get('/health', (_req, res) => {
