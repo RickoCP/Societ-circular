@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {projectPickups,pickupId,type QueueItem} from '../src/services/pickupProjection.ts';
+const rows=[{id:'p1',status:'ASSIGNED'},{id:'p2',status:'ARRIVED'}];
+const q=(key:string,path:string,body:Record<string,unknown>,error?:string):QueueItem=>({key,path,body,error,createdAt:0});
+const sequence=[q('1','/pickups/p1/transition',{status:'ON_ROUTE'}),q('2','/pickups/p1/transition',{status:'ARRIVED'}),q('3','/pickups/p1/verify',{rating:'GOOD'}),q('4','/pickups/p1/transition',{status:'DELIVERED_TO_TPS'})];
+assert.equal(projectPickups(rows,sequence)[0].status,'DELIVERED_TO_TPS');
+assert.equal(rows[0].status,'ASSIGNED');
+const conflict=projectPickups(rows,[{...sequence[0],error:'Rejected'},...sequence.slice(1),q('5','/pickups/p2/verify',{rating:'GOOD'})]);
+assert.equal(conflict[0].status,'ASSIGNED');assert.equal(conflict[0].localConflict,true);
+assert.equal(conflict[1].status,'COLLECTED');
+assert.equal(pickupId('/finance/cashflow'),undefined);
+assert.equal(projectPickups(rows,[q('6','/pickups/p1/verify',{})])[0].localConflict,true);
+console.log('Pickup projection assertions passed');

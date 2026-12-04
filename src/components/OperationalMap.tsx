@@ -12,8 +12,10 @@ export function OperationalMap({households,pickups,role}:{households:Row[];picku
  const points=useMemo(()=>{
   const grouped=new Map<string,Row>();
   for(const h of households)if(h.active!==false)grouped.set(String(h.id),{...h,slaStatus:'NO_REQUEST'});
-  for(const p of pickups){
-   if(p.status==='CANCELLED'||filter!=='ALL'&&p.wasteType!==filter)continue;
+  const latest=new Map<string,Row>();
+  for(const p of pickups){if(p.status==='CANCELLED')continue;const key=String(p.householdId)+'|'+String(p.wasteType);const old=latest.get(key);if(!old||String(p.reportedAt||'')>String(old.reportedAt||''))latest.set(key,p);}
+  for(const p of latest.values()){
+   if(filter!=='ALL'&&p.wasteType!==filter)continue;
    const key=String(p.householdId),previous=grouped.get(key);
    // Latest completed record is not allowed to hide a more urgent active report.
    const rank=priority[String(p.slaStatus)]||0,old=priority[String(previous?.slaStatus)]||0;

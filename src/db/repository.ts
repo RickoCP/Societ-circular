@@ -541,6 +541,10 @@ export class Tps3rDatabaseRepository {
     if(c.vehicleId&&c.vehicleId!==v.id)throw new Error('Armada tidak sesuai penugasan petugas');
     if(Array.from(this.pickupRequests.values()).some(q=>q.id!==p.id&&['ASSIGNED','ON_ROUTE','ARRIVED'].includes(q.status)&&((q.assignedVehicleId===v.id&&q.assignedCollectorId!==c.id)||(q.assignedCollectorId===c.id&&q.assignedVehicleId!==v.id))))throw new Error('Armada atau petugas telah ditugaskan');
     if(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED')throw new Error('Pickup sudah berada dalam rute aktif');
+    if(!this.seedDemo){
+      this.createRoute({name:'Pickup '+p.householdCode,zone:this.households.get(p.householdId)?.zone||'Operasional',date:p.scheduledDate,collectorId:c.id,vehicleId:v.id,pickupIds:[p.id]},actorName,actorRole);
+      return p;
+    }
     p.status='ASSIGNED';p.assignedCollectorId=c.id;p.assignedVehicleId=v.id;p.assignedRouteId=undefined;p.failedReason=undefined;p.failedNotes=undefined;
     this.recordAudit(actorName,actorRole,'ASSIGN_PICKUP','PickupRequest',p.id+' -> '+c.id+'/'+v.id);
     return p;
@@ -578,7 +582,7 @@ export class Tps3rDatabaseRepository {
     const requests=pickups as PickupRequest[];
     if(requests.some(p=>p.wasteType!==requests[0].wasteType))throw new Error('Satu rute untuk satu jenis sampah');
     if(requests.some(p=>p.status==='ASSIGNED'&&(p.assignedCollectorId!==c.id||p.assignedVehicleId!==v.id)))throw new Error('Pickup telah ditugaskan ke petugas/armada lain');
-    if(Array.from(this.pickupRequests.values()).some(p=>!input.pickupIds.includes(p.id)&&['ASSIGNED','ON_ROUTE','ARRIVED'].includes(p.status)&&(p.assignedCollectorId===c.id||p.assignedVehicleId===v.id)))throw new Error('Masih ada pickup aktif di luar rute');
+    if(Array.from(this.pickupRequests.values()).some(p=>!input.pickupIds.includes(p.id)&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status)&&(p.assignedCollectorId===c.id||p.assignedVehicleId===v.id)))throw new Error('Masih ada pickup aktif di luar rute');
     const id='route_'+randomUUID();
     const route:Route={id,tpsId:v.tpsId,name:input.name,zone:input.zone,wasteType:requests[0].wasteType,collectorId:c.id,collectorName:c.name,vehicleId:v.id,vehiclePlate:v.plateNumber,status:'PLANNED',date:input.date,totalStops:requests.length,completedStops:0,estDistanceKm:0,stops:requests.map((p,i)=>({id:'stop_'+randomUUID(),routeId:id,householdId:p.householdId,pickupRequestId:p.id,sequence:i+1,status:'PENDING',householdCode:p.householdCode,headName:p.headName,address:p.address,wasteType:p.wasteType,bagCount:p.bagCount,lat:p.lat,lng:p.lng,priorityScore:0}))};
     this.routes.set(id,route);
@@ -700,6 +704,7 @@ export class Tps3rDatabaseRepository {
     const existing = this.collectors.get(id);
     if (!existing) throw new Error('Petugas tidak ditemukan');
     const updated: Collector = { ...existing, ...patch };
+    if(!this.seedDemo&&Array.from(this.pickupRequests.values()).some(p=>p.assignedCollectorId===id&&['ASSIGNED','ON_ROUTE','ARRIVED','COLLECTED'].includes(p.status))&&(updated.active===false||['LEAVE','OFF'].includes(updated.attendanceStatus)||updated.vehicleId!==existing.vehicleId))throw new Error('Petugas masih memiliki pickup aktif');
     this.collectors.set(id, updated);
     this.recordAudit(actorName, actorRole, 'UPDATE_COLLECTOR', 'Collector', `Memperbarui petugas ${updated.name} (status: ${updated.attendanceStatus})`);
     return updated;
@@ -1144,6 +1149,7 @@ export class Tps3rDatabaseRepository {
       if(source.wasteType!==kind||!Number.isFinite(params.inputKg)||params.inputKg<=0)throw new Error('Jenis atau berat batch tidak valid');
       const allocated=Array.from(this.batches.values()).filter(b=>b.sourceWeighingId===source.id).reduce((sum,b)=>sum+b.inputKg,0);
       if(allocated+params.inputKg>source.netKg+1e-8)throw new Error('Berat batch melebihi stok penimbangan');
+      if(kind==='RESIDUE'){const raw=Array.from(this.weighings.values()).filter(w=>w.wasteType==='RESIDUE').reduce((s,w)=>s+w.netKg,0);const used=Array.from(this.batches.values()).filter(b=>b.method==='RESIDUE_BALING').reduce((s,b)=>s+b.inputKg,0);const sent=this.residueTransfers.reduce((s,t)=>s+t.weightKg,0);if(params.inputKg>raw-used-sent+1e-8)throw new Error('Stok residu mentah tidak cukup; transfer terdahulu perlu rekonsiliasi');}
     }
     const code = `BATCH-${params.method.replace('_', '-')}-${randomUUID().slice(0,12)}`;
     const newBatch: ProcessingBatch = {
