@@ -93,6 +93,8 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_pending_price_unique ON societ_v2_price_changes(tenant_id,material_id) WHERE payload->>'status'='PENDING'");
  await client.query("CREATE UNIQUE INDEX IF NOT EXISTS societ_active_maintenance_unique ON societ_v2_maintenance_records(tenant_id,vehicle_id) WHERE payload->>'status'='IN_PROGRESS'");
  await client.query('CREATE INDEX IF NOT EXISTS societ_pickup_evidence_idx ON societ_v2_pickup_evidence(tenant_id,pickup_id)');
+ await client.query('ALTER TABLE societ_sale_allocations ADD COLUMN IF NOT EXISTS allocation_order integer NOT NULL DEFAULT 0 CHECK(allocation_order>=0)');
+ await client.query('ALTER TABLE societ_residue_allocations ADD COLUMN IF NOT EXISTS allocation_order integer NOT NULL DEFAULT 0 CHECK(allocation_order>=0)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_sale_alloc_deposit_idx ON societ_sale_allocations(tenant_id,deposit_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_residue_alloc_source_idx ON societ_residue_allocations(tenant_id,source_key)');
 }
@@ -113,6 +115,7 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
  for(const entry of collections){
   const rows=rowsFor(state,entry),name=table(entry[1]);
   if(entry[0]==='routes')for(const row of rows){const {stops:_,...payload}=row.payload;row.payload=payload as Entity;}
+  if(entry[0]==='materialSales'||entry[0]==='residueTransfers')for(const row of rows){const {allocations,...payload}=row.payload;row.payload={...payload,allocationRecorded:Array.isArray(allocations)} as Entity;}
   await client.query('INSERT INTO '+name+' (tenant_id,id,ordinal,payload) SELECT $1,id,ordinal,payload FROM jsonb_to_recordset($2::jsonb) AS x(id text,ordinal integer,payload jsonb) ON CONFLICT(tenant_id,id) DO UPDATE SET ordinal=EXCLUDED.ordinal,payload=EXCLUDED.payload WHERE ('+name+'.ordinal,'+name+'.payload) IS DISTINCT FROM (EXCLUDED.ordinal,EXCLUDED.payload)',[tenant,JSON.stringify(rows)]);
   await client.query('DELETE FROM '+name+' WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,rows.map(r=>r.id)]);
  }
@@ -128,23 +131,27 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
  FROM jsonb_to_recordset($2::jsonb) AS x(id text,route_id text,household_id text,pickup_id text,sequence integer,status text,payload jsonb)
  ON CONFLICT(tenant_id,id) DO UPDATE SET route_id=EXCLUDED.route_id,household_id=EXCLUDED.household_id,pickup_id=EXCLUDED.pickup_id,sequence=EXCLUDED.sequence,status=EXCLUDED.status,payload=EXCLUDED.payload`,[tenant,JSON.stringify(stops)]);
  await client.query('DELETE FROM societ_v3_route_stops WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,stops.map(s=>s.id)]);
- // Source relation mirrors are written within the same transaction as the original entity.
+ // Canonical allocation relations. JSON payload stores only whether a source record exists.
  const saleAllocations=rowsFor(state,collections.find(e=>e[0]==='materialSales')!).flatMap(row=>{
   if(!Array.isArray(row.payload.allocations))return [];
-  return row.payload.allocations.map(a=>({sale_id:row.id,deposit_id:a.sourceId,weight_grams:grams(a.weightKg),cost_rp:a.costRp}));
+  return row.payload.allocations.map((a,allocation_order)=>({sale_id:row.id,deposit_id:a.sourceId,weight_grams:grams(a.weightKg),cost_rp:a.costRp,allocation_order}));
  });
  const residueAllocations=rowsFor(state,collections.find(e=>e[0]==='residueTransfers')!).flatMap(row=>{
   if(!Array.isArray(row.payload.allocations))return [];
-  return row.payload.allocations.map(a=>({transfer_id:row.id,source_key:a.sourceId,weighing_id:String(a.sourceId).startsWith('weighing:')?String(a.sourceId).slice(9):null,batch_id:String(a.sourceId).startsWith('batch:')?String(a.sourceId).slice(6):null,weight_grams:grams(a.weightKg)}));
+  return row.payload.allocations.map((a,allocation_order)=>({allocation_order,transfer_id:row.id,source_key:a.sourceId,weighing_id:String(a.sourceId).startsWith('weighing:')?String(a.sourceId).slice(9):null,batch_id:String(a.sourceId).startsWith('batch:')?String(a.sourceId).slice(6):null,weight_grams:grams(a.weightKg)}));
  });
- await client.query('DELETE FROM societ_sale_allocations WHERE tenant_id=$1',[tenant]);
- await client.query(`INSERT INTO societ_sale_allocations(tenant_id,sale_id,deposit_id,weight_grams,cost_rp)
- SELECT $1,sale_id,deposit_id,weight_grams,cost_rp FROM jsonb_to_recordset($2::jsonb) AS x(sale_id text,deposit_id text,weight_grams bigint,cost_rp bigint)`,[tenant,JSON.stringify(saleAllocations)]);
- await client.query('DELETE FROM societ_residue_allocations WHERE tenant_id=$1',[tenant]);
- await client.query(`INSERT INTO societ_residue_allocations(tenant_id,transfer_id,source_key,weighing_id,batch_id,weight_grams)
- SELECT $1,transfer_id,source_key,weighing_id,batch_id,weight_grams FROM jsonb_to_recordset($2::jsonb) AS x(transfer_id text,source_key text,weighing_id text,batch_id text,weight_grams bigint)`,[tenant,JSON.stringify(residueAllocations)]);
+ await client.query(`INSERT INTO societ_sale_allocations(tenant_id,sale_id,deposit_id,weight_grams,cost_rp,allocation_order)
+ SELECT $1,sale_id,deposit_id,weight_grams,cost_rp,allocation_order FROM jsonb_to_recordset($2::jsonb) AS x(sale_id text,deposit_id text,weight_grams bigint,cost_rp bigint,allocation_order integer)
+ ON CONFLICT(tenant_id,sale_id,deposit_id) DO UPDATE SET weight_grams=EXCLUDED.weight_grams,cost_rp=EXCLUDED.cost_rp,allocation_order=EXCLUDED.allocation_order
+ WHERE (societ_sale_allocations.weight_grams,societ_sale_allocations.cost_rp,societ_sale_allocations.allocation_order) IS DISTINCT FROM (EXCLUDED.weight_grams,EXCLUDED.cost_rp,EXCLUDED.allocation_order)`,[tenant,JSON.stringify(saleAllocations)]);
+ await client.query(`DELETE FROM societ_sale_allocations a WHERE tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS x(sale_id text,deposit_id text) WHERE (a.sale_id,a.deposit_id)=(x.sale_id,x.deposit_id))`,[tenant,JSON.stringify(saleAllocations)]);
+ await client.query(`INSERT INTO societ_residue_allocations(tenant_id,transfer_id,source_key,weighing_id,batch_id,weight_grams,allocation_order)
+ SELECT $1,transfer_id,source_key,weighing_id,batch_id,weight_grams,allocation_order FROM jsonb_to_recordset($2::jsonb) AS x(transfer_id text,source_key text,weighing_id text,batch_id text,weight_grams bigint,allocation_order integer)
+ ON CONFLICT(tenant_id,transfer_id,source_key) DO UPDATE SET weight_grams=EXCLUDED.weight_grams,allocation_order=EXCLUDED.allocation_order
+ WHERE (societ_residue_allocations.weight_grams,societ_residue_allocations.allocation_order) IS DISTINCT FROM (EXCLUDED.weight_grams,EXCLUDED.allocation_order)`,[tenant,JSON.stringify(residueAllocations)]);
+ await client.query(`DELETE FROM societ_residue_allocations a WHERE tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS x(transfer_id text,source_key text) WHERE (a.transfer_id,a.source_key)=(x.transfer_id,x.source_key))`,[tenant,JSON.stringify(residueAllocations)]);
  // The original tenant row remains the lock and migration marker, no duplicate entity data.
- await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=4,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
+ await client.query('UPDATE societ_tenant_state SET state=$2::jsonb,entity_version=5,updated_at=now() WHERE tenant_id=$1',[tenant,JSON.stringify({processedIdempotencyKeys:state.processedIdempotencyKeys??[]})]);
 }
 export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entity_version:number;state:Record<string,unknown>}){
  if(row.entity_version===0){
@@ -153,7 +160,7 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
   await saveEntities(client,tenant,repo.exportState());
   return repo;
  }
- if(![2,3,4].includes(row.entity_version))throw new Error('Unsupported entity store version');
+ if(![2,3,4,5].includes(row.entity_version))throw new Error('Unsupported entity store version');
  const state:Record<string,unknown>={processedIdempotencyKeys:row.state.processedIdempotencyKeys??[]};
  for(const [key,name,isMap] of collections){
   const result=await client.query('SELECT id,payload FROM '+table(name)+' WHERE tenant_id=$1 ORDER BY ordinal,id',[tenant]);
@@ -165,7 +172,17 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
   for(const stop of rows.rows){const list=grouped.get(stop.route_id)||[];list.push(stop.payload);grouped.set(stop.route_id,list);}
   for(const [id,payload] of state.routes as [string,Record<string,unknown>][])payload.stops=grouped.get(id)||[];
  }
+ if(row.entity_version>=5){
+  const sales=await client.query('SELECT sale_id,deposit_id,weight_grams,cost_rp FROM societ_sale_allocations WHERE tenant_id=$1 ORDER BY allocation_order,deposit_id',[tenant]);
+  const residues=await client.query('SELECT transfer_id,source_key,weight_grams FROM societ_residue_allocations WHERE tenant_id=$1 ORDER BY allocation_order,source_key',[tenant]);
+  const groupedSales=new Map<string,{sourceId:string;weightKg:number;costRp:number}[]>();
+  const groupedResidue=new Map<string,{sourceId:string;weightKg:number}[]>();
+  for(const x of sales.rows){const list=groupedSales.get(x.sale_id)||[];list.push({sourceId:x.deposit_id,weightKg:Number(x.weight_grams)/1000,costRp:Number(x.cost_rp)});groupedSales.set(x.sale_id,list);}
+  for(const x of residues.rows){const list=groupedResidue.get(x.transfer_id)||[];list.push({sourceId:x.source_key,weightKg:Number(x.weight_grams)/1000});groupedResidue.set(x.transfer_id,list);}
+  for(const x of state.materialSales as Entity[]){if(x.allocationRecorded===true){const list=groupedSales.get(x.id)||[];if(list.reduce((n,a)=>n+grams(a.weightKg),0)!==grams(Number(x.weightKg))||list.reduce((n,a)=>n+a.costRp,0)!==Number(x.cogsRp))throw new Error('Sale allocation mismatch');x.allocations=list;}else if(groupedSales.has(x.id))throw new Error('Unexpected sale allocation');delete x.allocationRecorded;}
+  for(const x of state.residueTransfers as Entity[]){if(x.allocationRecorded===true){const list=groupedResidue.get(x.id)||[];if(list.reduce((n,a)=>n+grams(a.weightKg),0)!==grams(Number(x.weightKg)))throw new Error('Residue allocation mismatch');x.allocations=list;}else if(groupedResidue.has(x.id))throw new Error('Unexpected residue allocation');delete x.allocationRecorded;}
+ }
  const repo=Tps3rDatabaseRepository.fromState(state);
- if(row.entity_version<4)await saveEntities(client,tenant,repo.exportState());
+ if(row.entity_version<5)await saveEntities(client,tenant,repo.exportState());
  return repo;
 }

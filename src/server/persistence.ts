@@ -34,7 +34,7 @@ export async function initPersistence() {
 export async function checkPersistence() {
   if (isDemoMode()) return 'demo-memory';
   await databasePool().query('SELECT 1 FROM societ_tenant_state LIMIT 1');
-  return 'postgresql-entity-store-v4';
+  return 'postgresql-entity-store-v5';
 }
 // Each write is serialized within its tenant and acknowledged only after commit.
 // Reads and writes never load another tenant's state.
