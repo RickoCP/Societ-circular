@@ -80,6 +80,8 @@ const cash={type:one('INCOME','EXPENSE'),category:one('SUBSCRIPTION_IURAN','RECY
 const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /households':[household,['headName','address','rt','rw']], 'PATCH /households/:id':[household,[]],
  'POST /pickups':[{...pickup,householdId:id},['householdId','wasteType','bagCount','estVolumeLiters']], 'PATCH /pickups/:id':[pickup,[]],
+ 'POST /routes':[{name:required,zone:required,date,collectorId:id,vehicleId:id,pickupIds:list(id)},['name','zone','date','collectorId','vehicleId','pickupIds']],
+ 'POST /finance/subscriptions/generate':[{period:required},['period']],
  'POST /pickups/:id/assign':[{collectorId:id,vehicleId:id},['collectorId','vehicleId']],
  'POST /pickups/:id/transition':[{status:one('ON_ROUTE','ARRIVED','DELIVERED_TO_TPS','WEIGHED','PROCESSED')},['status']],
  'POST /rewards/catalog':[{name:required,category:one('SEED','FERTILIZER','GARDEN_KIT','GROCERY'),pointsRequired:positiveInt,stock:integer,description:str,imageUrl:str},['name','category','pointsRequired','stock','description','imageUrl']],

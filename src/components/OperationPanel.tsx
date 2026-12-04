@@ -1,6 +1,6 @@
 import {useState,type FormEvent} from 'react';
 type Row=Record<string,unknown>;
-type Field={key:string;label:string;type?:'number'|'password'|'date'|'email'|'list'|'bool';options?:string[];source?:string;optional?:boolean;min?:number;step?:string;filter?:(row:Row)=>boolean;initial?:string};
+type Field={key:string;label:string;type?:'number'|'password'|'date'|'email'|'list'|'bool'|'multiselect';options?:string[];source?:string;optional?:boolean;min?:number;step?:string;filter?:(row:Row)=>boolean;initial?:string};
 type Action={label:string;path:string;roles:string[];method?:'POST'|'PATCH'|'DELETE';fields:Field[];offline?:boolean};
 const root=['SUPER_ADMIN','TPS_MANAGER'],ops=[...root,'FIELD_COORDINATOR'],bank=[...root,'WASTE_BANK_OPERATOR'],money=[...root,'TREASURER'],tps=[...root,'TPS_OPERATOR'],people=[...root,'FIELD_COORDINATOR','VILLAGE_ADMIN'],collector=[...ops,'COLLECTOR'];
 const citizen=['CITIZEN','BUSINESS_PARTNER'];
@@ -22,6 +22,7 @@ const actions:Action[]=[
  {label:'Tambah petugas',path:'/collectors',roles:ops,fields:[text('name','Nama'),text('phone','Telepon'),{...select('vehicleId','Armada','Armada'),optional:true}]},
  {label:'Status armada',path:'/vehicles/:id',method:'PATCH',roles:ops,fields:[id('Armada'),choice('status','Status',['AVAILABLE','ASSIGNED','ON_ROUTE','FULL','MAINTENANCE','BROKEN'])]},
  {label:'Absensi petugas',path:'/collectors/:id',method:'PATCH',roles:ops,fields:[id('Petugas'),choice('attendanceStatus','Kehadiran',['PRESENT','ON_DUTY','LEAVE','OFF'])]},
+ {label:'Buat rute pengangkutan',path:'/routes',roles:ops,fields:[text('name','Nama rute'),text('zone','Zona'),{key:'date',label:'Tanggal',type:'date'},select('collectorId','Petugas','Petugas',active),select('vehicleId','Armada','Armada',r=>!['FULL','MAINTENANCE','BROKEN'].includes(String(r.status))),{key:'pickupIds',label:'Pilih pickup satu jenis sampah (urutan daftar)',type:'multiselect',source:'Penjemputan',filter:r=>status('REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED')(r)&&r.wasteType!=='B3_SPECIAL'}]},
  {label:'Tugaskan pickup',path:'/pickups/:id/assign',roles:ops,fields:[id('Penjemputan',r=>status('REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED')(r)&&r.wasteType!=='B3_SPECIAL'),select('collectorId','Petugas','Petugas',active),select('vehicleId','Kendaraan','Armada',r=>!['FULL','MAINTENANCE','BROKEN'].includes(String(r.status)))]},
  {label:'Mulai perjalanan',path:'/pickups/:id/transition',roles:collector,offline:true,fields:[id('Penjemputan',status('ASSIGNED')),choice('status','Status',['ON_ROUTE'])]},
  {label:'Tiba di rumah',path:'/pickups/:id/transition',roles:collector,offline:true,fields:[id('Penjemputan',status('ON_ROUTE')),choice('status','Status',['ARRIVED'])]},
@@ -41,6 +42,7 @@ const actions:Action[]=[
  {label:'Panen batch',path:'/tps/batches/:id/harvest',roles:tps,fields:[id('Batch',r=>r.status!=='HARVESTED'),n('outputKg','Hasil kg'),n('residueKg','Residu kg')]},
  {label:'Pengiriman residu',path:'/tps/residue-transfer',roles:tps,fields:[n('weightKg','Berat kg',0.01),text('vehiclePlate','Nomor polisi'),text('destinationTpa','Tujuan TPA'),text('notes','Catatan',true)]},
  {label:'Catat mutasi kas',path:'/finance/cashflow',roles:money,fields:[choice('type','Jenis',['INCOME','EXPENSE']),choice('category','Kategori',['COMPOST_SALE','MAGGOT_SALE','SALARY','FUEL_MAINTENANCE','ELECTRICITY_UTILITY','OPERATIONAL_OTHER']),text('title','Uraian'),n('amountRp','Nominal Rp',1,'1'),{key:'date',label:'Tanggal',type:'date'}]},
+ {label:'Terbitkan tagihan bulanan',path:'/finance/subscriptions/generate',roles:money,fields:[text('period','Periode YYYY-MM')]},
  {label:'Bayar iuran',path:'/finance/subscriptions',roles:money,fields:[select('householdId','Warga','Warga',active),text('period','Periode YYYY-MM')]},
  {label:'Tangani pengaduan',path:'/complaints/:id',method:'PATCH',roles:people,fields:[id('Pengaduan',r=>r.status!=='CLOSED'),choice('status','Status',['ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED']),text('assignedStaff','Petugas',true),text('resolutionNotes','Catatan',true)]},
  {label:'Tambah reward',path:'/rewards/catalog',roles:bank,fields:[text('name','Nama reward'),choice('category','Kategori',['SEED','FERTILIZER','GARDEN_KIT','GROCERY']),n('pointsRequired','Poin dibutuhkan',1,'1'),n('stock','Stok',0,'1'),text('description','Deskripsi'),{key:'imageUrl',label:'URL gambar',optional:true,initial:''}]},
@@ -60,6 +62,7 @@ function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data
   const form=e.currentTarget,raw=new FormData(form),body:Record<string,unknown>={};
   let path=action.path;
   for(const field of fields){
+   if(field.type==='multiselect'){body[field.key]=raw.getAll(field.key).map(String);continue;}
    const value=String(raw.get(field.key)??'');
    if(field.key==='_id'){path=path.replace(':id',encodeURIComponent(value));continue;}
    if(field.optional&&!value){if(field.key==='imageUrl')body[field.key]='';continue;}
@@ -72,7 +75,7 @@ function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data
  }
  return <form onSubmit={send} className="border rounded-xl p-4 space-y-3"><h3 className="font-semibold">{action.label}</h3>
  {fields.map(f=><label className="block text-sm" key={f.key}>{f.label}
- {f.options||f.source||f.type==='bool'?<select className={input} name={f.key} required={!f.optional} defaultValue={f.key==='role'?'FIELD_COORDINATOR':f.options?.length===1?f.options[0]:''} onChange={f.key==='role'?e=>setRole(e.target.value):undefined}>
+ {f.type==='multiselect'?<select multiple size={6} name={f.key} className={input} required>{(data[f.source||'']||[]).filter(f.filter||(()=>true)).map(r=><option key={String(r.id)} value={String(r.id)}>{rowLabel(r)}</option>)}</select>:f.options||f.source||f.type==='bool'?<select className={input} name={f.key} required={!f.optional} defaultValue={f.key==='role'?'FIELD_COORDINATOR':f.options?.length===1?f.options[0]:''} onChange={f.key==='role'?e=>setRole(e.target.value):undefined}>
  {f.options?.length!==1&&<option value="">{f.optional?'Tidak dipilih':'Pilih'}</option>}
  {f.source?(data[f.source]||[]).filter(f.filter||(()=>true)).map(r=><option key={String(r.id)} value={String(r.id)}>{rowLabel(r)}</option>):(f.options||['true','false']).map(v=><option key={v} value={v}>{v}</option>)}</select>:
  <input className={input} name={f.key} type={f.type==='list'?'text':f.type||'text'} required={!f.optional} min={f.min} step={f.step} minLength={f.type==='password'?12:undefined} autoComplete={f.type==='password'?'new-password':undefined} defaultValue={f.initial}/>}

@@ -57,10 +57,17 @@ async function main(){
    const vehicle=(await post('/vehicles',{plateNumber:'TEST-'+suffix,name:'Armada',type:'Pick-up',capacityKg:250})).vehicle;
    const collector=(await post('/collectors',{name:'Driver',phone:'-',vehicleId:vehicle.id})).collector;
    const pick=(await post('/pickups',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken)).request;
-   await post('/pickups/'+pick.id+'/assign',{collectorId:collector.id,vehicleId:vehicle.id},a,200);
+   const route=(await post('/routes',{name:'Test route',zone:'Test',date:'2026-12-04',collectorId:collector.id,vehicleId:vehicle.id,pickupIds:[pick.id]})).route;
+   assert.equal(route.totalStops,1);
+   assert.equal((await call('/pickups','POST',{householdId:hh,wasteType:'ORGANIC',bagCount:1,estVolumeLiters:10},citizenToken,randomUUID())).status,400);
    await post('/pickups/'+pick.id+'/transition',{status:'ON_ROUTE'},a,200);
    await post('/pickups/'+pick.id+'/transition',{status:'ARRIVED'},a,200);
    await post('/pickups/'+pick.id+'/verify',{rating:'EXCELLENT'},a,200);
+   const routeAfter=(await call('/routes','GET',undefined,a)).body.routes.find((x:any)=>x.id===route.id);
+   assert.equal(routeAfter.status,'COMPLETED');assert.equal(routeAfter.completedStops,1);
+   const invoice=(await call('/finance/subscriptions','GET',undefined,a)).body.invoices[0];
+   await post('/finance/subscriptions/generate',{period:invoice.period},a,200);
+   await post('/finance/subscriptions',{householdId:hh,period:invoice.period});
    const reward=(await post('/rewards/catalog',{name:'Bibit',category:'SEED',pointsRequired:10,stock:2,description:'Test',imageUrl:''})).reward;
    await post('/rewards/redemptions',{householdId:hh,rewardId:reward.id},citizenToken);
    const material=(await post('/materials',{code:'TEST',name:'PET',category:'PLASTIC',purchasePricePerKg:1000,sellingPricePerKg:2000})).material;

@@ -214,3 +214,13 @@ export function computeOfftakerSaleMargin(
   const margin = totalSale - totalCogs;
   return { totalSale, totalCogs, margin };
 }
+
+/** Operational SLA: organic 24h, recyclable 168h; actual reported age remains visible. */
+export function calculatePickupDeadlineStatus(pickup: Pick<PickupRequest,'reportedAt'|'status'|'slaDeadline'>,now=Date.now()):{ageHours:number;slaStatus:SlaStatus}{
+ const terminal=calculateSlaStatus(pickup.reportedAt,pickup.status,now);
+ if(['COLLECTED','FAILED','NO_REQUEST'].includes(terminal.slaStatus))return terminal;
+ const start=Date.parse(pickup.reportedAt),deadline=Date.parse(pickup.slaDeadline);
+ if(!Number.isFinite(start)||!Number.isFinite(deadline)||deadline<=start)return terminal;
+ const ratio=Math.max(0,now-start)/(deadline-start);
+ return {ageHours:terminal.ageHours,slaStatus:ratio>=1?'BREACH':ratio>=0.85?'CRITICAL':ratio>=0.65?'WARNING':'NORMAL'};
+}

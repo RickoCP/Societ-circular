@@ -672,6 +672,12 @@ apiRouter.get('/analytics/metrics', (req: AuthenticatedRequest, res: Response) =
 });
 
 
+apiRouter.post('/routes',authorizeRoles('TPS_MANAGER','FIELD_COORDINATOR'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.status(201).json({route:req.repository!.createRoute(req.body,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Rute, jenis sampah, petugas atau armada tidak valid'});}
+});
+apiRouter.post('/finance/subscriptions/generate',authorizeRoles('TPS_MANAGER','TREASURER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json(req.repository!.generateInvoices(req.body.period,req.user!.name,req.user!.role));}catch{res.status(400).json({error:'Periode tagihan tidak valid'});}
+});
 apiRouter.get('/routes',(req:AuthenticatedRequest,res:Response)=>res.json({routes:req.repository!.getRoutes().filter(x=>req.user!.role!=='COLLECTOR'||x.collectorId===req.user!.collectorId)}));
 apiRouter.get('/inventory',(req:AuthenticatedRequest,res:Response)=>res.json({inventory:req.repository!.getInventory()}));
 apiRouter.get('/rewards/catalog',(req:AuthenticatedRequest,res:Response)=>res.json({catalog:req.repository!.getRewardCatalog()}));

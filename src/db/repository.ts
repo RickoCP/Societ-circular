@@ -8,6 +8,7 @@ import {
   calculateDiversionRate,
   calculateGreenPointsEarned,
   calculateSlaStatus,
+  calculatePickupDeadlineStatus,
   computeNetWeight,
   computeOfftakerSaleMargin,
 } from '../domain/rules.ts';
@@ -112,7 +113,7 @@ export class Tps3rDatabaseRepository {
   private pointTransactions: GreenPointTransaction[] = [];
   private processedIdempotencyKeys: Set<string> = new Set();
 
-  constructor(seedDemo = true) {
+  constructor(private seedDemo = true) {
     if (seedDemo) this.seed();
   }
 
@@ -324,7 +325,7 @@ export class Tps3rDatabaseRepository {
   // --- PICKUP REQUESTS ---
   public getPickupRequests(_tenantId = this.defaultTenantId): PickupRequest[] {
     return Array.from(this.pickupRequests.values()).map((req) => {
-      const { ageHours, slaStatus } = calculateSlaStatus(req.reportedAt, req.status);
+      const { ageHours, slaStatus } = this.seedDemo ? calculateSlaStatus(req.reportedAt, req.status) : calculatePickupDeadlineStatus(req);
       return { ...req, ageHours, slaStatus };
     });
   }
@@ -346,7 +347,7 @@ export class Tps3rDatabaseRepository {
 
     const newReqId = `req_${randomUUID()}`;
     const nowIso = new Date().toISOString();
-    const scheduled = nowIso.split('T')[0];
+    const scheduled = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(nowIso));
     const slaDeadline = new Date(Date.now() + (params.wasteType === 'RECYCLABLE' ? 168 : 24) * 3600 * 1000).toISOString();
 
     const newReq: PickupRequest = {
@@ -371,6 +372,7 @@ export class Tps3rDatabaseRepository {
       slaStatus: 'NORMAL',
     };
 
+    if(!this.seedDemo && Array.from(this.pickupRequests.values()).some(p=>p.householdId===hh.id&&p.wasteType===params.wasteType&&!['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED'].includes(p.status)))throw new Error('Masih ada laporan aktif untuk jenis sampah ini');
     this.pickupRequests.set(newReq.id, newReq);
     hh.currentPickupRequestId = newReq.id;
 
@@ -397,6 +399,10 @@ export class Tps3rDatabaseRepository {
       throw new Error('Hanya permintaan berstatus REPORTED atau SCHEDULED yang dapat diubah');
     }
     const updated: PickupRequest = { ...existing, ...patch };
+    if(patch.wasteType&&patch.wasteType!==existing.wasteType){
+      if(!this.seedDemo&&Array.from(this.pickupRequests.values()).some(p=>p.id!==existing.id&&p.householdId===existing.householdId&&p.wasteType===patch.wasteType&&!['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED'].includes(p.status)))throw new Error('Laporan aktif untuk jenis tersebut sudah ada');
+      updated.slaDeadline=new Date(Date.parse(existing.reportedAt)+(patch.wasteType==='RECYCLABLE'?168:24)*3600000).toISOString();
+    }
     this.pickupRequests.set(requestId, updated);
     this.recordAudit(actorName, actorRole, 'UPDATE_PICKUP_REQUEST', 'PickupRequest', `Mengubah request ${updated.id} (${updated.wasteType}, ${updated.bagCount} kantong)`);
     return updated;
@@ -433,7 +439,10 @@ export class Tps3rDatabaseRepository {
     if (!req) throw new Error('Request tidak ditemukan');
     if (['COLLECTED','DELIVERED_TO_TPS','WEIGHED','PROCESSED','CANCELLED'].includes(req.status)) throw new Error('Request sudah diselesaikan sebelumnya (Idempotent)');
 
+    if(req.wasteType==='B3_SPECIAL')throw new Error('B3 memerlukan proses pengelolaan khusus');
+    if(!this.seedDemo&&req.status!=='ARRIVED')throw new Error('Petugas harus tiba sebelum verifikasi');
     const hh = this.households.get(req.householdId);
+    if(!hh)throw new Error('Warga tidak ditemukan');
     const nowIso = new Date().toISOString();
 
     let earnedPoints = 0;
@@ -444,7 +453,7 @@ export class Tps3rDatabaseRepository {
       earnedPoints = result.points;
       deltaScore = result.wasteScoreDelta;
 
-      if (hh && earnedPoints > 0) {
+      if (hh) {
         hh.greenPoints += earnedPoints;
         hh.wasteScore = Math.min(100, Math.max(0, hh.wasteScore + deltaScore));
         hh.tier =
@@ -465,12 +474,13 @@ export class Tps3rDatabaseRepository {
       }
     }
 
-    if (req.wasteType==='B3_SPECIAL') throw new Error('B3 memerlukan proses pengelolaan khusus');
     req.status = 'COLLECTED';
     req.slaStatus = 'COLLECTED';
     req.collectedAt = nowIso;
     req.sortingRating = rating;
     req.contaminations = contaminations;
+    if(_notes)req.notes=[req.notes,_notes].filter(Boolean).join('\n');
+    this.updateRouteStop(req,'COMPLETED');
 
     this.recordAudit(
       collectorName,
@@ -493,16 +503,15 @@ export class Tps3rDatabaseRepository {
     req.failedReason = reason;
     req.failedNotes = notes;
 
-    const ticketNo = `WASTE-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(
-      1000 + Math.random() * 9000
-    )}`;
+    this.updateRouteStop(req,'FAILED');
+    const ticketNo = `WASTE-${randomUUID()}`;
     const newTicket: ComplaintTicket = {
       id: `comp_${randomUUID()}`,
       ticketNo,
       householdId: req.householdId,
       householdName: req.headName,
       householdAddress: req.address,
-      phone: req.householdId,
+      phone: this.households.get(req.householdId)?.phone || '-',
       category: 'MISSED_PICKUP',
       description: `[AUTO-ESCALATION] Pickup Gagal: ${reason}. Catatan: ${notes}`,
       status: 'OPEN',
@@ -530,6 +539,7 @@ export class Tps3rDatabaseRepository {
     if(!c?.active||!['PRESENT','ON_DUTY'].includes(c.attendanceStatus)||!v||['FULL','MAINTENANCE','BROKEN'].includes(v.status)||v.currentLoadKg>=v.capacityKg)throw new Error('Petugas atau kendaraan tidak tersedia');
     if(c.vehicleId&&c.vehicleId!==v.id)throw new Error('Armada tidak sesuai penugasan petugas');
     if(Array.from(this.pickupRequests.values()).some(q=>q.id!==p.id&&['ASSIGNED','ON_ROUTE','ARRIVED'].includes(q.status)&&((q.assignedVehicleId===v.id&&q.assignedCollectorId!==c.id)||(q.assignedCollectorId===c.id&&q.assignedVehicleId!==v.id))))throw new Error('Armada atau petugas telah ditugaskan');
+    if(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED')throw new Error('Pickup sudah berada dalam rute aktif');
     p.status='ASSIGNED';p.assignedCollectorId=c.id;p.assignedVehicleId=v.id;p.assignedRouteId=undefined;p.failedReason=undefined;p.failedNotes=undefined;
     this.recordAudit(actorName,actorRole,'ASSIGN_PICKUP','PickupRequest',p.id+' -> '+c.id+'/'+v.id);
     return p;
@@ -541,7 +551,38 @@ export class Tps3rDatabaseRepository {
     if(!p||!allowed[p.status]?.includes(status))throw new Error('Transisi pickup tidak valid');
     if(['ON_ROUTE','ARRIVED','DELIVERED_TO_TPS'].includes(status)&&!['COLLECTOR','FIELD_COORDINATOR','TPS_MANAGER','SUPER_ADMIN'].includes(actorRole))throw new Error('Akses ditolak');
     if(['WEIGHED','PROCESSED'].includes(status)&&!['TPS_OPERATOR','TPS_MANAGER','SUPER_ADMIN'].includes(actorRole))throw new Error('Akses ditolak');
-    p.status=status;this.recordAudit(actorName,actorRole,'PICKUP_TRANSITION','PickupRequest',p.id+' -> '+status);return p;
+    p.status=status;if(status==='ARRIVED')this.updateRouteStop(p,'ARRIVED');this.recordAudit(actorName,actorRole,'PICKUP_TRANSITION','PickupRequest',p.id+' -> '+status);return p;
+  }
+
+  private updateRouteStop(p:PickupRequest,status:'ARRIVED'|'COMPLETED'|'FAILED'){
+    if(!p.assignedRouteId)return;
+    const route=this.routes.get(p.assignedRouteId);
+    if(!route)return;
+    const stop=route.stops.find(s=>s.pickupRequestId===p.id);
+    if(stop)stop.status=status;
+    route.completedStops=route.stops.filter(s=>s.status==='COMPLETED').length;
+    if(route.stops.every(s=>['COMPLETED','FAILED'].includes(s.status))){route.status='COMPLETED';const c=this.collectors.get(route.collectorId);if(c?.activeRouteId===route.id){c.activeRouteId=undefined;if(c.attendanceStatus==='ON_DUTY')c.attendanceStatus='PRESENT';}const v=this.vehicles.get(route.vehicleId);if(v&&['ASSIGNED','ON_ROUTE'].includes(v.status))v.status='AVAILABLE';}
+    else route.status='IN_PROGRESS';
+  }
+
+  public createRoute(input:{name:string;zone:string;date:string;collectorId:string;vehicleId:string;pickupIds:string[]},actor:string,role:UserRole):Route{
+    const c=this.collectors.get(input.collectorId),v=this.vehicles.get(input.vehicleId);
+    if(!c?.active||!v||!['PRESENT','ON_DUTY'].includes(c.attendanceStatus)||!['AVAILABLE','ASSIGNED','ON_ROUTE'].includes(v.status)||v.currentLoadKg>=v.capacityKg)throw new Error('Petugas atau kendaraan tidak tersedia');
+    if(c.vehicleId&&c.vehicleId!==v.id)throw new Error('Armada tidak sesuai petugas');
+    if(Array.from(this.routes.values()).some(x=>x.status!=='COMPLETED'&&(x.collectorId===c.id||x.vehicleId===v.id)))throw new Error('Rute aktif sudah tersedia');
+    if(!input.pickupIds.length||input.pickupIds.length>100||new Set(input.pickupIds).size!==input.pickupIds.length)throw new Error('Daftar pickup tidak valid');
+    const pickups=input.pickupIds.map(id=>this.pickupRequests.get(id));
+    if(pickups.some(p=>!p||!['REPORTED','SCHEDULED','RESCHEDULED','FAILED_PICKUP','ASSIGNED'].includes(p.status)||p.wasteType==='B3_SPECIAL'||(p.assignedRouteId&&this.routes.get(p.assignedRouteId)?.status!=='COMPLETED')))throw new Error('Pickup tidak tersedia');
+    const requests=pickups as PickupRequest[];
+    if(requests.some(p=>p.wasteType!==requests[0].wasteType))throw new Error('Satu rute untuk satu jenis sampah');
+    if(requests.some(p=>p.status==='ASSIGNED'&&(p.assignedCollectorId!==c.id||p.assignedVehicleId!==v.id)))throw new Error('Pickup telah ditugaskan ke petugas/armada lain');
+    if(Array.from(this.pickupRequests.values()).some(p=>!input.pickupIds.includes(p.id)&&['ASSIGNED','ON_ROUTE','ARRIVED'].includes(p.status)&&(p.assignedCollectorId===c.id||p.assignedVehicleId===v.id)))throw new Error('Masih ada pickup aktif di luar rute');
+    const id='route_'+randomUUID();
+    const route:Route={id,tpsId:v.tpsId,name:input.name,zone:input.zone,wasteType:requests[0].wasteType,collectorId:c.id,collectorName:c.name,vehicleId:v.id,vehiclePlate:v.plateNumber,status:'PLANNED',date:input.date,totalStops:requests.length,completedStops:0,estDistanceKm:0,stops:requests.map((p,i)=>({id:'stop_'+randomUUID(),routeId:id,householdId:p.householdId,pickupRequestId:p.id,sequence:i+1,status:'PENDING',householdCode:p.householdCode,headName:p.headName,address:p.address,wasteType:p.wasteType,bagCount:p.bagCount,lat:p.lat,lng:p.lng,priorityScore:0}))};
+    this.routes.set(id,route);
+    for(const p of requests){p.status='ASSIGNED';p.assignedCollectorId=c.id;p.assignedVehicleId=v.id;p.assignedRouteId=id;p.scheduledDate=input.date;p.failedReason=undefined;p.failedNotes=undefined;}
+    c.activeRouteId=id;c.attendanceStatus='ON_DUTY';v.status='ASSIGNED';
+    this.recordAudit(actor,role,'CREATE_ROUTE','Route',id+' ('+requests.length+' stops)');return route;
   }
 
   public getRoutes(){return Array.from(this.routes.values());}
@@ -893,7 +934,7 @@ export class Tps3rDatabaseRepository {
 
   public withdrawBankBalance(householdId: string, amountRp: number, operatorName = 'Bendahara'): boolean {
     const hh = this.households.get(householdId);
-    if (!hh || !Number.isSafeInteger(amountRp) || hh.bankBalance < amountRp || amountRp <= 0) return false;
+    if (!hh || !hh.active || !Number.isSafeInteger(amountRp) || hh.bankBalance < amountRp || amountRp <= 0) return false;
 
     hh.bankBalance -= amountRp;
 
@@ -1217,6 +1258,19 @@ export class Tps3rDatabaseRepository {
     return true;
   }
 
+  public generateInvoices(period:string,actor:string,role:UserRole){
+    const key=invoicePeriodKey(period);
+    if(key>invoicePeriodKey(currentInvoicePeriod()))throw new Error('Periode masa depan belum dapat ditagih');
+    let created=0;
+    for(const hh of this.households.values()){
+      if(!hh.active)continue;
+      const id='inv_'+hh.id+'_'+key;
+      if(this.subscriptionInvoices.has(id))continue;
+      this.subscriptionInvoices.set(id,{id,invoiceNo:'INV-'+key+'-'+hh.id,householdId:hh.id,householdCode:hh.code,headName:hh.headName,rt:hh.rt,rw:hh.rw,plan:hh.subscriptionPlan,period:key.slice(0,4)+'-'+key.slice(4),amountRp:getSubscriptionFee(hh.subscriptionPlan),status:'UNPAID'});
+      created++;
+    }
+    this.recordAudit(actor,role,'GENERATE_INVOICES','SubscriptionInvoice',key+' : '+created);return {created,period:key.slice(0,4)+'-'+key.slice(4)};
+  }
   public getSubscriptionInvoices(): SubscriptionInvoice[] {
     return Array.from(this.subscriptionInvoices.values());
   }
@@ -1232,6 +1286,7 @@ export class Tps3rDatabaseRepository {
     const periodKey = invoicePeriodKey(period);
     const key = `inv_${hh.id}_${periodKey}`;
     const existing = this.subscriptionInvoices.get(key);
+    if(!this.seedDemo&&!existing)throw new Error('Tagihan belum diterbitkan');
     const fee = existing?.amountRp ?? getSubscriptionFee(hh.subscriptionPlan);
     if (existing && existing.status === 'PAID') {
       throw new Error('Tagihan periode ini sudah lunas');
