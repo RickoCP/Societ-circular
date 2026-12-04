@@ -986,6 +986,8 @@ export class Tps3rDatabaseRepository {
       materialId: string;
       weightKg: number;
       salePricePerKg: number;
+      paymentMode?: 'CASH' | 'CREDIT';
+      paymentReference?: string;
     },
     actorName = 'Manager TPS'
   ): MaterialSale {
@@ -1025,6 +1027,9 @@ export class Tps3rDatabaseRepository {
 
     const sale: MaterialSale = {
       allocations,
+      paymentStatus:params.paymentMode==='CREDIT'?'UNPAID':'PAID',
+      paidAt:params.paymentMode==='CREDIT'?undefined:new Date().toISOString(),
+      paymentReference:params.paymentMode==='CREDIT'?undefined:params.paymentReference,
       id: `sls_${randomUUID()}`,
       offtakerId: off.id,
       offtakerName: off.companyName,
@@ -1049,7 +1054,7 @@ export class Tps3rDatabaseRepository {
       date: new Date().toISOString().split('T')[0],
       referenceNo: sale.id,
     };
-    this.cashflow.set(cf.id, cf);
+    if(sale.paymentStatus==='PAID')this.cashflow.set(cf.id, cf);
 
     this.recordAudit(
       actorName,
@@ -1060,6 +1065,16 @@ export class Tps3rDatabaseRepository {
     );
 
     return sale;
+  }
+
+  public settleMaterialSale(id:string,reference:string,actorName:string,actorRole:UserRole):MaterialSale{
+    const sale=this.materialSales.find(s=>s.id===id);
+    if(!sale||sale.paymentStatus!=='UNPAID')throw new Error('Piutang tidak ditemukan atau sudah lunas');
+    if(!reference.trim()||reference.length>200)throw new Error('Referensi pembayaran wajib diisi');
+    if(Array.from(this.cashflow.values()).some(c=>c.category==='RECYCLABLE_SALE'&&c.referenceNo===id))throw new Error('Pembayaran telah tercatat');
+    sale.paymentStatus='PAID';sale.paidAt=new Date().toISOString();sale.paymentReference=reference.trim();
+    this.addCashflowEntry({type:'INCOME',category:'RECYCLABLE_SALE',title:'Pelunasan '+sale.materialName+' - '+sale.offtakerName,amountRp:sale.totalSaleRp,date:sale.paidAt.slice(0,10),referenceNo:id},actorName,actorRole);
+    this.recordAudit(actorName,actorRole,'SETTLE_MATERIAL_SALE','MaterialSale',id);return sale;
   }
 
   // --- TRUCK SCALE WEIGHING & BATCHES ---
@@ -1513,9 +1528,11 @@ export class Tps3rDatabaseRepository {
     const cash=Array.from(this.cashflow.values());
     const referenceAmount=(ref:string,category:CashflowEntry['category'])=>cash.filter(c=>c.type==='INCOME'&&c.category===category&&c.referenceNo===ref).reduce((s,c)=>s+c.amountRp,0);
     const invoices=Array.from(this.subscriptionInvoices.values()).filter(i=>i.status==='PAID'&&referenceAmount(i.invoiceNo,'SUBSCRIPTION_IURAN')!==i.amountRp).map(i=>({invoiceId:i.id,difference:i.amountRp-referenceAmount(i.invoiceNo,'SUBSCRIPTION_IURAN')}));
-    const sales=this.materialSales.filter(x=>referenceAmount(x.id,'RECYCLABLE_SALE')!==x.totalSaleRp).map(x=>({saleId:x.id,difference:x.totalSaleRp-referenceAmount(x.id,'RECYCLABLE_SALE')}));
+    const expectedSale=(x:MaterialSale)=>x.paymentStatus==='UNPAID'?0:x.totalSaleRp;
+    const sales=this.materialSales.filter(x=>referenceAmount(x.id,'RECYCLABLE_SALE')!==expectedSale(x)).map(x=>({saleId:x.id,difference:expectedSale(x)-referenceAmount(x.id,'RECYCLABLE_SALE')}));
+    const outstandingReceivables=this.materialSales.filter(x=>x.paymentStatus==='UNPAID').reduce((s,x)=>s+x.totalSaleRp,0);
     const orphanedCash=cash.filter(c=>c.category==='SUBSCRIPTION_IURAN'&&!Array.from(this.subscriptionInvoices.values()).some(i=>i.status==='PAID'&&i.invoiceNo===c.referenceNo)||c.category==='RECYCLABLE_SALE'&&!this.materialSales.some(s=>s.id===c.referenceNo)).map(c=>c.id);
-    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length),households:h,materials:m,invoices,sales,orphanedCash,scope:'all recorded transactions; opening balances require separate review'};
+    return {balanced:!(h.length||m.length||invoices.length||sales.length||orphanedCash.length),households:h,materials:m,invoices,sales,orphanedCash,outstandingReceivables,scope:'all recorded transactions; opening balances require separate review'};
   }
 
   public getDiversionMetrics() {

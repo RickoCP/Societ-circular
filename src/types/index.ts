@@ -270,6 +270,9 @@ export interface Offtaker {
 }
 
 export interface MaterialSale {
+  paymentStatus?: 'PAID' | 'UNPAID';
+  paidAt?: string;
+  paymentReference?: string;
   allocations?: {sourceId:string;weightKg:number;costRp?:number}[];
   id: string;
   offtakerId: string;

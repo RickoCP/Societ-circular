@@ -417,9 +417,9 @@ apiRouter.post(
   authorizeRoles('TPS_MANAGER', 'TREASURER', 'WASTE_BANK_OPERATOR'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { offtakerId, materialId, weightKg, salePricePerKg } = req.body;
+      const { offtakerId, materialId, weightKg, salePricePerKg, paymentMode, paymentReference } = req.body;
       const sale = req.repository!.sellMaterialToOfftaker(
-        { offtakerId, materialId, weightKg, salePricePerKg },
+        { offtakerId, materialId, weightKg, salePricePerKg, paymentMode, paymentReference },
         req.user?.name
       );
       res.status(201).json({ success: true, sale });
@@ -428,6 +428,10 @@ apiRouter.post(
     }
   }
 );
+
+apiRouter.post('/offtakers/sales/:id/settle',authorizeRoles('TREASURER','TPS_MANAGER'),(req:AuthenticatedRequest,res:Response)=>{
+ try{res.json({sale:req.repository!.settleMaterialSale(req.params.id,req.body.reference,req.user!.name,req.user!.role)});}catch{res.status(409).json({error:'Piutang tidak tersedia atau sudah lunas'});}
+});
 
 // 8. TPS Weighing Scale, Processing Batches & Residue Transfers
 apiRouter.get('/tps/weighing', (req: AuthenticatedRequest, res: Response) => {

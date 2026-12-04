@@ -88,8 +88,13 @@ async function main(){
    const deposit=(await post('/waste-bank/transactions',{householdId:hh,materialId:material.id,grossWeightKg:5,deductionKg:0})).transaction;
    assert.equal((await call('/materials/'+material.id,'PATCH',{purchasePricePerKg:1500},a,randomUUID())).status,200);
    const off=(await post('/offtakers',{name:'Buyer',companyName:'Test Buyer',phone:'-',materialsAccepted:['PET'],paymentTerm:'CASH',contractStatus:'ACTIVE'})).offtaker;
-   const sale=(await post('/offtakers/sales',{offtakerId:off.id,materialId:material.id,weightKg:2,salePricePerKg:2000})).sale;
+   const sale=(await post('/offtakers/sales',{offtakerId:off.id,materialId:material.id,weightKg:2,salePricePerKg:2000,paymentMode:'CREDIT'})).sale;
    assert.equal(sale.cogsRp,2000);assert.equal(sale.allocations[0].sourceId,deposit.id);
+   assert.equal(sale.paymentStatus,'UNPAID');
+   assert.equal((await call('/finance/reconciliation','GET',undefined,a)).body.reconciliation.outstandingReceivables,4000);
+   assert.equal((await call('/finance/cashflow','GET',undefined,a)).body.cashflow.some((c:any)=>c.referenceNo===sale.id),false);
+   await post('/offtakers/sales/'+sale.id+'/settle',{reference:'TEST-RECEIPT'},a,200);
+   assert.equal((await call('/offtakers/sales/'+sale.id+'/settle','POST',{reference:'DUPLICATE'},a,randomUUID())).status,409);
    assert.equal((await call('/waste-bank/transactions/'+deposit.id+'/void','POST',{},a,randomUUID())).status,400);
    await post('/waste-bank/withdraw',{householdId:hh,amountRp:2000},a,200);
    const ledger=await call('/finance/reconciliation','GET',undefined,a);

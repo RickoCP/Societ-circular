@@ -96,7 +96,8 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /waste-bank/transactions/:id/void':[{},[]],
  'POST /waste-bank/withdraw':[{householdId:id,amountRp:positiveInt},['householdId','amountRp']],
  'POST /offtakers':[off,['name','companyName','phone','materialsAccepted','paymentTerm','contractStatus']], 'PATCH /offtakers/:id':[off,[]],
- 'POST /offtakers/sales':[{offtakerId:id,materialId:id,weightKg:positive,salePricePerKg:positiveInt},['offtakerId','materialId','weightKg','salePricePerKg']],
+ 'POST /offtakers/sales':[{offtakerId:id,materialId:id,weightKg:positive,salePricePerKg:positiveInt,paymentMode:one('CASH','CREDIT'),paymentReference:str},['offtakerId','materialId','weightKg','salePricePerKg']],
+ 'POST /offtakers/sales/:id/settle':[{reference:required},['reference']],
  'POST /tps/weighing':[{...weighing,routeId:id},Object.keys(weighing)], 'PATCH /tps/weighing/:id':[weighing,[]],
  'POST /tps/batches':[{method:batch,inputKg:positive,notes:str,sourceWeighingId:id},['method','inputKg','notes']],
  'PATCH /tps/batches/:id':[{method:batch,inputKg:positive,estimatedFinishDate:date,notes:str},[]],
@@ -109,7 +110,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'PATCH /complaints/:id/resolve':[{resolutionNotes:required,assignedStaff:str},['resolutionNotes']]
 };
 function pattern(path:string){
- return path.replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
+ return path.replace(/^\/offtakers\/sales\/[^/]+\/settle$/,'/offtakers/sales/:id/settle').replace(/^\/(households|pickups|vehicles|collectors|materials|complaints)\/[^/]+(?=\/|$)/,'/$1/:id')
   .replace(/^\/(offtakers|rewards\/redemptions|finance\/cashflow|tps\/weighing|tps\/batches|waste-bank\/transactions)\/(?!sales(?:\/|$))[^/]+(?=\/|$)/,'/$1/:id');
 }
 export function validateMutation(req:AuthenticatedRequest,res:Response,next:NextFunction){
@@ -125,6 +126,7 @@ export function validateMutation(req:AuthenticatedRequest,res:Response,next:Next
   if(bad||needed.some(k=>!Object.prototype.hasOwnProperty.call(body,k))||(req.method==='PATCH'&&!Object.keys(body).length)){
     res.status(400).json({error:'Field tidak valid atau tidak diizinkan'});return;
   }
+  if(!isDemoMode() && route==='/offtakers/sales' && req.method==='POST' && !body.paymentMode){res.status(400).json({error:'Pilih pembayaran tunai atau piutang'});return;}
   if(!isDemoMode() && route==='/households' && req.method==='POST' && (!('lat' in body)||!('lng' in body))){
     res.status(400).json({error:'Koordinat rumah wajib dikonfirmasi'});return;
   }
