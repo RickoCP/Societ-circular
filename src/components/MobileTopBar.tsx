@@ -39,7 +39,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = () => {
 
         <button
           onClick={() => setShowAuthModal(true)}
-          className="p-0.5 rounded-full border-2 border-emerald-400/75 cursor-pointer overflow-hidden relative shadow-sm hover:scale-105 transition min-w-[44px] min-h-[44px] flex items-center justify-center"
+          className="mobile-profile p-0.5 rounded-full border-2 border-emerald-400/75 cursor-pointer overflow-hidden relative shadow-sm hover:scale-105 transition min-w-[44px] min-h-[44px] flex items-center justify-center"
           title={isAuthenticated ? `${currentUser.name} (${currentUser.roleLabel})` : 'Masuk / Daftar'}
           aria-label="Profil Pengguna & Ganti Peran"
         >

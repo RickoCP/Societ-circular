@@ -134,7 +134,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             onClick={() => setActiveTab(item.id)}
             aria-current={isActive ? 'page' : undefined}
             aria-label={item.label}
-            className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition cursor-pointer relative min-w-0 min-h-[48px] ${
+            className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition cursor-pointer relative min-w-0 min-h-[44px] ${
               isActive ? 'text-[#047857] font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'
             }`}
           >
@@ -150,7 +150,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 </span>
               )}
             </div>
-            <span className="text-[11px] mt-0.5 tracking-tight leading-tight text-center max-w-full break-words">{item.label}</span>
+            <span className="text-[10px] mt-0.5 tracking-tight leading-tight text-center max-w-full break-words">{item.label}</span>
           </button>
         );
       })}
@@ -162,7 +162,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         aria-expanded={isMenuOpen}
         aria-haspopup="dialog"
         aria-controls={isMenuOpen ? 'mobile-menu-drawer' : undefined}
-        className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition cursor-pointer min-w-0 min-h-[48px] ${
+        className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition cursor-pointer min-w-0 min-h-[44px] ${
           isOtherActive ? 'text-[#047857] font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'
         }`}
         title="Buka Menu Lainnya"
@@ -175,7 +175,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             </span>
           )}
         </div>
-        <span className="text-[11px] mt-0.5 tracking-tight leading-tight text-center">Menu Lain</span>
+        <span className="text-[10px] mt-0.5 tracking-tight leading-tight text-center">Menu Lain</span>
       </button>
     </nav>
   );

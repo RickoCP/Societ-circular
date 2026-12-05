@@ -804,7 +804,7 @@ export const FleetAndStaffView: React.FC = () => {
                       type="button"
                       onClick={() => setDetailVehicle(v)}
                       aria-label={`Lihat detail ${v.name}`}
-                      className="w-[64px] h-[58px] sm:w-[92px] sm:h-[82px] rounded-xl bg-[#F7FBFA] border border-[#EAF1EE] p-1.5 flex items-center justify-center shrink-0 cursor-pointer hover:bg-[#EFF7F4] transition"
+                      className="w-[52px] h-[48px] sm:w-[92px] sm:h-[82px] rounded-xl bg-[#F7FBFA] border border-[#EAF1EE] p-1.5 flex items-center justify-center shrink-0 cursor-pointer hover:bg-[#EFF7F4] transition"
                     >
                       <VehicleIllustration vehicle={v} />
                     </button>

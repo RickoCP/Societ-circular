@@ -130,7 +130,7 @@ const RewardThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) =
 
   if (failed || !src) {
     return (
-      <div className="w-[64px] h-[64px] sm:w-[84px] sm:h-[84px] rounded-xl bg-gradient-to-br from-[#d7f7e6] to-[#ecfdf5] border border-emerald-200/70 flex flex-col items-center justify-center text-[#047857] shrink-0">
+      <div className="w-[52px] h-[52px] sm:w-[84px] sm:h-[84px] rounded-xl bg-gradient-to-br from-[#d7f7e6] to-[#ecfdf5] border border-emerald-200/70 flex flex-col items-center justify-center text-[#047857] shrink-0">
         <Sprout className="w-7 h-7 stroke-[1.8]" />
       </div>
     );
@@ -142,7 +142,7 @@ const RewardThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) =
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="w-[64px] h-[64px] sm:w-[84px] sm:h-[84px] rounded-xl object-cover shrink-0 bg-emerald-50 border border-slate-100"
+      className="w-[52px] h-[52px] sm:w-[84px] sm:h-[84px] rounded-xl object-cover shrink-0 bg-emerald-50 border border-slate-100"
     />
   );
 };

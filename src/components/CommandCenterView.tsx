@@ -810,7 +810,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
           onSelectHousehold={(node) => setSelectedHouseholdId(node.id)}
           showHeatmap={showHeatmap}
           onNavigateToCollector={onNavigateToCollector}
-          className="w-full h-[260px] sm:h-[420px] lg:h-[480px]"
+          className="w-full h-[220px] sm:h-[420px] lg:h-[480px]"
         />
       </div>
 

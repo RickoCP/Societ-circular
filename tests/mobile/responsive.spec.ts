@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { CURRENT_USER_SESSIONS } from '../../src/mock/seedData';
 
 const modules = [
   ['Command Center', 'Command Center'],
@@ -63,3 +64,41 @@ for (const width of [320, 360, 390, 768, 1280]) {
     }
   });
 }
+
+test.describe('compact collector layout on a mobile touch viewport', () => {
+  test.use({ viewport: { width: 393, height: 690 }, isMobile: true, hasTouch: true });
+
+  test('keeps pickup actions above the map and compact navigation', async ({ page, baseURL }) => {
+    await page.addInitScript(user => {
+      localStorage.setItem('tps3r_management_state_v1_current_user', JSON.stringify(user));
+    }, CURRENT_USER_SESSIONS.COLLECTOR);
+    await page.route('**/*', route => route.request().url().startsWith(baseURL!) ? route.continue() : route.abort());
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Petugas', exact: true })).toBeVisible();
+    const height = async (selector: string) => (await page.locator(selector).boundingBox())!.height;
+    expect(await height('.mobile-topbar')).toBeLessThanOrEqual(52);
+    expect(await height('.mobile-nav')).toBeLessThanOrEqual(52);
+    expect(await height('.collector-route-summary')).toBeLessThanOrEqual(155);
+    expect(await height('.collector-stop-queue')).toBeLessThanOrEqual(100);
+    expect((await page.locator('.collector-stop-detail').boundingBox())!.y).toBeLessThan(390);
+    const dots = await page.locator('.collector-stop-button').evaluateAll(items =>
+      items.map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })));
+    for (const dot of dots) {
+      expect(dot.width).toBeGreaterThanOrEqual(44);
+      expect(dot.height).toBeGreaterThanOrEqual(44);
+    }
+    const action = page.getByRole('button', { name: 'Scan QR & Ambil', exact: true });
+    await expect(action).toBeVisible();
+    const actionBox = (await action.boundingBox())!;
+    expect(actionBox.y + actionBox.height).toBeLessThan((await page.locator('.mobile-nav').boundingBox())!.y);
+    await assertNoPageOverflow(page, 'collector');
+
+    await page.locator('#mobile-menu-trigger').click();
+    const drawer = page.locator('.mobile-drawer');
+    await expect(drawer).toBeVisible();
+    expect((await drawer.boundingBox())!.width).toBeLessThanOrEqual(288);
+    await expect(drawer.getByRole('button', { name: 'Ganti Peran' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+  });
+});

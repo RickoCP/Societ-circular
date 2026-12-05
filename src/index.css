@@ -157,75 +157,148 @@
   }
 }
 
-/* Mobile density: scale spacing tokens (not the document or browser zoom).
-   Keep small labels legible and restore desktop sizing outside the mobile shell. */
+/* Compact mobile density. Scale the design tokens, not the page with zoom or
+   transforms: browser zoom remains available and desktop styles are untouched. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 @media (max-width: 767px) {
   .compact-workspace {
-    --spacing: .21875rem;
-    --text-2xl: 1.25rem;
-    --text-2xl--line-height: 1.35;
-    --text-3xl: 1.5rem;
-    --text-3xl--line-height: 1.25;
+    --spacing: .17rem;
+    --text-xs: .6875rem;
+    --text-xs--line-height: 1.3;
+    --text-sm: .75rem;
+    --text-sm--line-height: 1.35;
+    --text-base: .8125rem;
+    --text-base--line-height: 1.4;
+    --text-lg: .9375rem;
+    --text-lg--line-height: 1.3;
+    --text-xl: 1.0625rem;
+    --text-xl--line-height: 1.25;
+    --text-2xl: 1.1875rem;
+    --text-2xl--line-height: 1.25;
+    --text-3xl: 1.375rem;
+    --text-3xl--line-height: 1.2;
+    --text-4xl: 1.625rem;
+    --text-4xl--line-height: 1.2;
+    --radius-lg: .375rem;
+    --radius-xl: .5rem;
+    --radius-2xl: .75rem;
+    --radius-3xl: 1rem;
+    font-size: .8125rem;
+    line-height: 1.4;
     min-width: 0;
     overflow-wrap: anywhere;
   }
 
-  .compact-workspace .mobile-topbar {
-    padding-top: max(.375rem, env(safe-area-inset-top));
-  }
+  /* Older mockup components use fixed pixel type; normalize those alongside
+     the shared Tailwind tokens. Metadata already at 9–11px is not reduced. */
+  .compact-workspace :is([class~="text-[11.5px]"], [class~="text-[12px]"]) { font-size: .6875rem; }
+  .compact-workspace :is([class~="text-[12.5px]"], [class~="text-[13px]"], [class~="text-[13.5px]"], [class~="text-[14px]"]) { font-size: .75rem; }
+  .compact-workspace :is([class~="text-[14.5px]"], [class~="text-[15px]"], [class~="text-[15.5px]"]) { font-size: .8125rem; }
+  .compact-workspace :is([class~="text-[16px]"], [class~="text-[17px]"]) { font-size: .875rem; }
+  .compact-workspace :is([class~="text-[18px]"], [class~="text-[19px]"]) { font-size: .9375rem; }
+  .compact-workspace :is([class~="text-[20px]"], [class~="text-[21px]"], [class~="text-[22px]"]) { font-size: 1.0625rem; }
+  .compact-workspace :is([class~="text-[23px]"], [class~="text-[24px]"], [class~="text-[25px]"], [class~="text-[26px]"]) { font-size: 1.1875rem; }
+  .compact-workspace :is([class~="text-[27px]"], [class~="text-[28px]"], [class~="text-[30px]"]) { font-size: 1.375rem; }
+  .compact-workspace :is([class~="text-[32px]"], [class~="text-[34px]"], [class~="text-[36px]"]) { font-size: 1.5rem; }
+  .compact-workspace main h1 { font-size: 1.125rem; line-height: 1.2; }
+  .compact-workspace :is([class~="rounded-[18px]"], [class~="rounded-[20px]"], [class~="rounded-[22px]"]) { border-radius: .875rem; }
+  .compact-workspace [class~="rounded-[24px]"] { border-radius: 1rem; }
 
+  .compact-workspace .mobile-topbar {
+    padding-top: max(2px, env(safe-area-inset-top));
+    padding-bottom: 2px;
+  }
+  .compact-workspace .mobile-profile {
+    border: 0;
+    box-shadow: none;
+  }
+  .compact-workspace .mobile-profile > :is(img, div) {
+    width: 30px;
+    height: 30px;
+    border: 1px solid #34d399;
+  }
   .compact-workspace .mobile-drawer {
+    width: min(82vw, 288px);
+    max-width: 100%;
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
     overscroll-behavior: contain;
   }
-
+  .compact-workspace .mobile-drawer nav {
+    flex: 0 0 auto;
+  }
+  .compact-workspace .mobile-drawer nav button {
+    min-height: 40px;
+  }
   .compact-workspace .mobile-nav {
-    padding-bottom: max(.25rem, env(safe-area-inset-bottom));
+    padding-top: 1px;
+    padding-bottom: max(1px, env(safe-area-inset-bottom));
   }
-
+  .compact-workspace .mobile-nav button {
+    min-height: 44px;
+  }
+  .compact-workspace .mobile-nav svg {
+    width: 17px;
+    height: 17px;
+  }
   .compact-workspace .mobile-footer {
-    margin-bottom: calc(64px + env(safe-area-inset-bottom));
+    margin-bottom: calc(50px + env(safe-area-inset-bottom));
   }
 
-  /* Explicit touch targets for the main controls, even with denser spacing. */
+  /* Smaller visual controls, with comfortable primary touch hitboxes. */
   .compact-workspace :is(button, a)[aria-label][class*="w-11"],
-  .compact-workspace :is(button, a)[aria-label][class*="w-10"],
-  .compact-workspace button:is([class*="min-h-[32px]"], [class*="min-h-[34px]"], [class*="min-h-[36px]"], [class*="min-h-[38px]"], [class*="min-h-[40px]"], [class*="min-h-[42px]"]),
+  .compact-workspace :is(button, a)[aria-label][class*="w-10"] {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .compact-workspace button:is([class~="min-h-[32px]"], [class~="min-h-[34px]"], [class~="min-h-[36px]"], [class~="min-h-[38px]"], [class~="min-h-[40px]"], [class~="min-h-[42px]"]),
   .compact-workspace [role="tab"] {
+    min-height: 38px;
+  }
+  .compact-workspace button:is([class~="min-h-[46px]"], [class~="min-h-[48px]"], [class~="min-h-[50px]"], [class~="min-h-[52px]"]) {
     min-height: 44px;
   }
 
-  .compact-workspace :is(button, a)[aria-label][class*="w-11"],
-  .compact-workspace :is(button, a)[aria-label][class*="w-10"] {
-    min-width: 44px;
-  }
-
-  /* Form text stays at 16px to avoid iOS auto-zoom on focus. */
+  /* iOS does not auto-zoom focused form controls at 16px. */
   .compact-workspace :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     min-width: 0;
     max-width: 100%;
     font-size: 1rem;
   }
-
-  .compact-workspace input[class*="text-[22px]"] {
-    font-size: 1.25rem;
+  .compact-workspace input[class~="text-[22px]"] {
+    font-size: 1.125rem;
   }
-
   .compact-workspace :is(input:not([type="checkbox"]):not([type="radio"]), select) {
-    min-height: 40px;
+    min-height: 36px;
   }
-
   .compact-workspace .grid > :not([class*="min-w-"]) {
     min-width: 0;
   }
-
   .compact-workspace :is(.overflow-x-auto, .overflow-auto) {
     max-width: 100%;
   }
-
   .compact-workspace img:not(.leaflet-container img) {
     max-width: 100%;
+  }
+
+  .compact-workspace .collector-stop-button {
+    width: 44px;
+    height: 44px;
+  }
+  .compact-workspace .collector-stop-dot {
+    width: 33px;
+    height: 33px;
+  }
+  .compact-workspace .collector-stop-detail .collector-primary-actions button {
+    min-height: 44px;
+  }
+  .compact-workspace .collector-stop-detail .collector-info-value {
+    white-space: normal;
+    overflow: visible;
   }
 }
 
@@ -233,8 +306,8 @@
   .compact-workspace [role="tablist"] [role="tab"] {
     flex-direction: column;
     gap: 2px;
-    padding-inline: 3px;
-    font-size: 12px;
+    padding-inline: 2px;
+    font-size: .6875rem;
     white-space: normal;
     text-align: center;
     line-height: 1.2;

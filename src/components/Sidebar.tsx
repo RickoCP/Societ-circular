@@ -230,7 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       className={`bg-gradient-to-b from-[#043627] via-[#03261E] to-[#041918] text-white flex flex-col shrink-0 border-r border-[#0E4334] ${
         isMobileDrawer
-          ? 'mobile-drawer w-[90vw] max-w-[320px] h-full overflow-y-auto custom-scroll shadow-2xl'
+          ? 'mobile-drawer w-[82vw] max-w-[288px] h-full overflow-y-auto custom-scroll shadow-2xl'
           : 'hidden md:flex md:w-[272px] lg:w-[288px] h-screen sticky top-0 overflow-y-auto custom-scroll z-30'
       }`}
     >

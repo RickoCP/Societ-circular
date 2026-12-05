@@ -477,7 +477,7 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
     <div className="flex flex-col">
       {/* Map Viewport */}
       <div className={`relative isolate z-0 overflow-hidden bg-[#e8ecef] ${className}`}>
-        <div ref={mapContainerRef} className="w-full h-full min-h-[290px] z-0" />
+        <div ref={mapContainerRef} className="w-full h-full min-h-[220px] sm:min-h-[290px] z-0" />
 
         {/* Right Floating Map Controls Stack (Clean Light Buttons) */}
         <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">

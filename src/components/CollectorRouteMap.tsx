@@ -201,7 +201,7 @@ export const CollectorRouteMap: React.FC<CollectorRouteMapProps> = ({
     <div
       className={`relative isolate z-0 rounded-2xl overflow-hidden border border-slate-200/80 bg-[#e8ecef] ${className}`}
     >
-      <div ref={mapContainerRef} className="w-full h-full min-h-[180px]" />
+      <div ref={mapContainerRef} className="w-full h-full min-h-[150px] sm:min-h-[180px]" />
 
       {/* Clean White Floating Recenter Control */}
       <button

@@ -380,7 +380,7 @@ export const CollectorMobileView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="collector-workspace space-y-3 md:space-y-5">
       {/* Feedback Toast */}
       {toastMsg && (
         <div className="bg-[#028056] text-white px-4 py-3 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-lg animate-fadeIn">
@@ -440,9 +440,9 @@ export const CollectorMobileView: React.FC = () => {
       {/* Main Responsive Grid: Single column on mobile matching mockup; 12-col split on desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
         {/* Left Column on Desktop (Hero Route Card + Stop Queue + Desktop CTAs) */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 flex flex-col gap-3 lg:gap-4">
           {/* Dark Forest-Green Hero Route Card */}
-          <section className="rounded-[22px] bg-gradient-to-br from-[#02382b] via-[#033e30] to-[#022a20] text-white p-4 sm:p-5 shadow-[0_10px_24px_rgba(2,44,34,0.16)]">
+          <section className="collector-route-summary rounded-[22px] bg-gradient-to-br from-[#02382b] via-[#033e30] to-[#022a20] text-white p-4 sm:p-5 shadow-[0_10px_24px_rgba(2,44,34,0.16)]">
             <div className="flex items-stretch justify-between gap-3">
               {/* Left: Route Identity */}
               <div className="min-w-0 flex-1">
@@ -465,7 +465,7 @@ export const CollectorMobileView: React.FC = () => {
               <div className="w-px bg-white/15 self-stretch shrink-0 my-0.5" />
 
               {/* Right: Stop Progress */}
-              <div className="w-[88px] sm:w-[126px] shrink-0 flex flex-col justify-between">
+              <div className="w-[72px] sm:w-[126px] shrink-0 flex flex-col justify-between">
                 <span className="text-[12px] text-emerald-100/80 font-medium">Progress stop</span>
                 <div className="text-[28px] sm:text-[30px] font-extrabold text-[#00DF82] leading-none tracking-tight tabular-nums mt-1">
                   {completedStopsCount}/{route.stops.length}
@@ -480,7 +480,7 @@ export const CollectorMobileView: React.FC = () => {
             </div>
 
             {/* Vehicle Load Bar Sub-Panel */}
-            <div className="mt-4 rounded-2xl bg-white/[0.06] border border-white/10 px-3.5 py-3">
+            <div className="mt-3 md:mt-4 rounded-2xl bg-white/[0.06] border border-white/10 px-3.5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[13.5px] font-bold text-white tabular-nums">
                   <Truck className="w-4 h-4 text-[#FACC15] shrink-0" />
@@ -508,7 +508,7 @@ export const CollectorMobileView: React.FC = () => {
           </section>
 
           {/* Titik Penjemputan Card */}
-          <section className="bg-white rounded-[20px] border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.04)] p-4">
+          <section className="collector-stop-queue bg-white rounded-[20px] border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.04)] p-3 md:p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <MapPin className="w-[18px] h-[18px] text-[#047857] shrink-0" />
@@ -521,7 +521,7 @@ export const CollectorMobileView: React.FC = () => {
               </span>
             </div>
 
-            <div className="mt-3.5 flex items-center justify-between gap-2 overflow-x-auto pb-1">
+            <div className="mt-2 md:mt-3.5 flex items-center justify-between gap-1 overflow-x-auto pb-1">
               {route.stops.map((stop, idx) => {
                 const isActive = activeStopIndex === idx;
                 const isCompleted = stop.status === 'COMPLETED';
@@ -545,9 +545,10 @@ export const CollectorMobileView: React.FC = () => {
                     title={`Stop #${stop.sequence} • ${stop.headName}`}
                     aria-label={`Pilih Stop #${stop.sequence} ${stop.headName}`}
                     aria-pressed={isActive}
-                    className={`relative w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-full flex items-center justify-center font-extrabold text-[15px] tabular-nums transition-all cursor-pointer shrink-0 ${circleClass}`}
+                    className="collector-stop-button relative w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-full flex items-center justify-center font-extrabold text-[15px] tabular-nums transition-all cursor-pointer shrink-0"
                   >
-                    <span>#{stop.sequence}</span>
+                    <span className={`collector-stop-dot relative w-full h-full rounded-full flex items-center justify-center ${circleClass}`}>
+                      <span>#{stop.sequence}</span>
 
                     {isCompleted && (
                       <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#047857] text-white border-2 border-white flex items-center justify-center shadow-xs">
@@ -560,6 +561,7 @@ export const CollectorMobileView: React.FC = () => {
                         <X className="w-3 h-3 stroke-[3]" />
                       </span>
                     )}
+                    </span>
                   </button>
                 );
               })}
@@ -608,9 +610,9 @@ export const CollectorMobileView: React.FC = () => {
         </div>
 
         {/* Right Column on Desktop / Primary Card on Mobile: Active Stop Detail + Peta Rute */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 flex flex-col gap-3 lg:gap-4">
           {currentStop && (
-            <section className="bg-white rounded-[22px] border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] p-4 sm:p-5">
+            <section className="collector-stop-detail bg-white rounded-[22px] border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] p-4 sm:p-5">
               {/* Stop Meta & Status Row */}
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[12px] font-bold tracking-wide uppercase text-slate-500 tabular-nums truncate">
@@ -658,7 +660,7 @@ export const CollectorMobileView: React.FC = () => {
                     <span className="block text-[11.5px] text-slate-500 font-medium leading-tight">
                       Jumlah Sampah
                     </span>
-                    <span className="block text-[13.5px] sm:text-[15px] font-extrabold text-slate-950 tabular-nums leading-snug mt-0.5 truncate">
+                    <span className="collector-info-value block text-[13.5px] sm:text-[15px] font-extrabold text-slate-950 tabular-nums leading-snug mt-0.5 truncate">
                       {currentStop.bagCount} kantong (~{estimatedLiters} L)
                     </span>
                   </div>
@@ -670,7 +672,7 @@ export const CollectorMobileView: React.FC = () => {
                     <span className="block text-[11.5px] text-slate-500 font-medium leading-tight">
                       GPS simulasi
                     </span>
-                    <span className="block text-[13.5px] sm:text-[15px] font-extrabold text-slate-950 tabular-nums leading-snug mt-0.5 truncate">
+                    <span className="collector-info-value block text-[13.5px] sm:text-[15px] font-extrabold text-slate-950 tabular-nums leading-snug mt-0.5 truncate">
                       Berjarak {distanceMeters} m
                     </span>
                   </div>
@@ -686,6 +688,9 @@ export const CollectorMobileView: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Keep the collection actions within easy reach on mobile, before the map. */}
+              <div className="collector-primary-actions lg:hidden mt-3">{renderActionButtons()}</div>
 
               {/* Embedded Peta Rute Section */}
               <div className="mt-4 pt-4 border-t border-slate-100">
@@ -722,7 +727,7 @@ export const CollectorMobileView: React.FC = () => {
                     <CollectorRouteMap
                       currentStop={currentStop}
                       simulateNearGps={simulateNearGps}
-                      className="h-48 sm:h-56 lg:h-72 w-full"
+                      className="h-[150px] sm:h-56 lg:h-72 w-full"
                     />
                   </div>
                 )}
@@ -730,8 +735,7 @@ export const CollectorMobileView: React.FC = () => {
             </section>
           )}
 
-          {/* Mobile Primary CTA Row (positioned directly below the active stop card) */}
-          <div className="lg:hidden">{renderActionButtons()}</div>
+          {!currentStop && <div className="lg:hidden">{renderActionButtons()}</div>}
         </div>
       </div>
 
