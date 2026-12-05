@@ -320,7 +320,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
       {/* 1. Clean Page Title & Greeting Header */}
       <div className="flex items-start justify-between gap-4 pt-0.5">
         <div>
-          <h1 className="text-[24px] sm:text-[28px] font-extrabold text-[#111827] tracking-tight leading-tight">
+          <h1 className="text-[21px] sm:text-[28px] font-extrabold text-[#111827] tracking-tight leading-tight">
             Command Center
           </h1>
           <div className="flex items-center gap-2.5 mt-1">
@@ -379,7 +379,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
         <div className="lg:col-span-6 bg-gradient-to-br from-[#02382B] via-[#033F31] to-[#054A3A] text-white rounded-[22px] px-4 py-4 sm:px-5 sm:py-5 shadow-[0_10px_24px_rgba(2,56,43,0.16)] flex items-center gap-3.5 sm:gap-5">
           {/* Left: Donut Ring + Label */}
           <div className="flex items-center gap-3 shrink-0">
-            <div className="relative w-[82px] h-[82px] sm:w-[88px] sm:h-[88px] shrink-0">
+            <div className="relative w-[68px] h-[68px] sm:w-[88px] sm:h-[88px] shrink-0">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 84 84" aria-hidden="true">
                 <circle
                   cx="42"
@@ -810,7 +810,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
           onSelectHousehold={(node) => setSelectedHouseholdId(node.id)}
           showHeatmap={showHeatmap}
           onNavigateToCollector={onNavigateToCollector}
-          className="w-full h-[300px] sm:h-[420px] lg:h-[480px]"
+          className="w-full h-[260px] sm:h-[420px] lg:h-[480px]"
         />
       </div>
 

@@ -230,7 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       className={`bg-gradient-to-b from-[#043627] via-[#03261E] to-[#041918] text-white flex flex-col shrink-0 border-r border-[#0E4334] ${
         isMobileDrawer
-          ? 'w-[84vw] max-w-[330px] h-full overflow-y-auto custom-scroll shadow-2xl'
+          ? 'mobile-drawer w-[90vw] max-w-[320px] h-full overflow-y-auto custom-scroll shadow-2xl'
           : 'hidden md:flex md:w-[272px] lg:w-[288px] h-screen sticky top-0 overflow-y-auto custom-scroll z-30'
       }`}
     >
@@ -252,7 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onCloseMobileDrawer}
-            className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/10 text-[#B4D8CA] hover:text-white cursor-pointer transition shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center hover:bg-white/10 text-[#B4D8CA] hover:text-white cursor-pointer transition shrink-0"
             aria-label="Tutup Menu"
           >
             <X className="w-5 h-5" />
@@ -306,7 +306,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleNavClick(item.id)}
-                    className={`w-full min-h-[42px] flex items-center justify-between px-3 py-2 rounded-2xl text-[13.5px] transition cursor-pointer group text-left ${
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-2xl text-[13.5px] transition cursor-pointer group text-left ${
                       isActive
                         ? 'bg-[#10EB84] text-[#03261C] font-extrabold shadow-[0_4px_14px_rgba(16,235,132,0.26)]'
                         : 'text-[#E6F4EE] hover:bg-white/[0.06] font-semibold'
@@ -318,7 +319,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           isActive ? 'text-[#03261C] stroke-[2.2]' : 'text-[#B5DCD0] group-hover:text-[#2CF29B]'
                         }`}
                       />
-                      <span className="truncate">{item.label}</span>
+                      <span className="leading-snug">{item.label}</span>
                     </div>
 
                     {item.badge && (
@@ -359,6 +360,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setDemoExpanded((prev) => !prev)}
+                aria-expanded={demoExpanded}
                 className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
               >
                 <Workflow className="w-4.5 h-4.5 text-[#C3E8DA] shrink-0" />
@@ -391,6 +393,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => setDemoExpanded((prev) => !prev)}
+                aria-expanded={demoExpanded}
                   aria-label="Buka daftar skenario simulasi"
                   className="p-1 text-[#9CC7B7] hover:text-white rounded-lg hover:bg-white/10 cursor-pointer transition"
                 >

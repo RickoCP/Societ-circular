@@ -130,7 +130,7 @@ const RewardThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) =
 
   if (failed || !src) {
     return (
-      <div className="w-[84px] h-[84px] rounded-xl bg-gradient-to-br from-[#d7f7e6] to-[#ecfdf5] border border-emerald-200/70 flex flex-col items-center justify-center text-[#047857] shrink-0">
+      <div className="w-[64px] h-[64px] sm:w-[84px] sm:h-[84px] rounded-xl bg-gradient-to-br from-[#d7f7e6] to-[#ecfdf5] border border-emerald-200/70 flex flex-col items-center justify-center text-[#047857] shrink-0">
         <Sprout className="w-7 h-7 stroke-[1.8]" />
       </div>
     );
@@ -142,7 +142,7 @@ const RewardThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) =
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="w-[84px] h-[84px] rounded-xl object-cover shrink-0 bg-emerald-50 border border-slate-100"
+      className="w-[64px] h-[64px] sm:w-[84px] sm:h-[84px] rounded-xl object-cover shrink-0 bg-emerald-50 border border-slate-100"
     />
   );
 };
@@ -405,7 +405,7 @@ export const CitizenPortalView: React.FC = () => {
       {/* Page Header Row */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-          <h1 className="text-[28px] sm:text-[32px] font-extrabold text-slate-950 tracking-tight leading-none">
+          <h1 className="text-[22px] sm:text-[32px] font-extrabold text-slate-950 tracking-tight leading-none">
             Warga
           </h1>
           {isSupervisor ? (
@@ -472,7 +472,7 @@ export const CitizenPortalView: React.FC = () => {
               {/* Left: Resident Identity */}
               <div className="flex-1 min-w-0 flex flex-col justify-between">
                 <div>
-                  <h2 className="text-[22px] sm:text-[25px] font-extrabold text-white tracking-tight leading-tight truncate">
+                  <h2 className="text-[19px] sm:text-[25px] font-extrabold text-white tracking-tight leading-tight truncate">
                     {currentHousehold.headName}
                   </h2>
                   <div className="flex items-center flex-wrap gap-1.5 text-[13px] text-emerald-100/80 font-medium mt-1 tabular-nums">
@@ -504,7 +504,7 @@ export const CitizenPortalView: React.FC = () => {
               <div className="w-px bg-white/15 self-stretch shrink-0 my-0.5" />
 
               {/* Right: Gold Score Emblem & QR Rumah Button */}
-              <div className="w-[114px] sm:w-[126px] shrink-0 flex flex-col items-center justify-between gap-2.5">
+              <div className="w-[96px] sm:w-[126px] shrink-0 flex flex-col items-center justify-between gap-2.5">
                 {/* Circular Tier Score Wreath SVG */}
                 <div
                   className="relative w-[86px] h-[84px] flex items-center justify-center"
@@ -743,7 +743,7 @@ export const CitizenPortalView: React.FC = () => {
                     <Leaf className="w-4 h-4 text-[#047857] shrink-0" />
                     <span className="truncate">Green Points</span>
                   </div>
-                  <div className="mt-1.5 text-[22px] sm:text-[25px] font-extrabold text-slate-950 tracking-tight leading-tight tabular-nums">
+                  <div className="mt-1.5 text-[19px] sm:text-[25px] font-extrabold text-slate-950 tracking-tight leading-tight tabular-nums">
                     {currentHousehold.greenPoints} poin
                   </div>
                 </div>
@@ -767,7 +767,7 @@ export const CitizenPortalView: React.FC = () => {
                     <Wallet className="w-4 h-4 text-[#047857] shrink-0" />
                     <span className="truncate">Saldo Bank Sampah</span>
                   </div>
-                  <div className="mt-1.5 text-[22px] sm:text-[25px] font-extrabold text-slate-950 tracking-tight leading-tight tabular-nums">
+                  <div className="mt-1.5 text-[19px] sm:text-[25px] font-extrabold text-slate-950 tracking-tight leading-tight tabular-nums">
                     Rp{currentHousehold.bankBalance.toLocaleString('id-ID')}
                   </div>
                 </div>
@@ -839,7 +839,7 @@ export const CitizenPortalView: React.FC = () => {
               <div
                 key={item.id}
                 className={`bg-white rounded-2xl border border-slate-200/85 p-2.5 flex items-center gap-3 hover:border-emerald-300 transition ${
-                  showAllRewards ? '' : 'min-w-[242px] sm:min-w-[260px] lg:min-w-0 snap-start'
+                  showAllRewards ? '' : 'min-w-[210px] sm:min-w-[260px] lg:min-w-0 snap-start'
                 }`}
               >
                 <RewardThumbnail src={item.imageUrl} alt={item.name} />
@@ -884,7 +884,7 @@ export const CitizenPortalView: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowScheduleModal(true)}
-          className="bg-white hover:bg-slate-50 active:scale-[0.99] rounded-2xl border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-2 text-left transition cursor-pointer min-h-[68px]"
+          className="bg-white hover:bg-slate-50 active:scale-[0.99] rounded-2xl border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-2 text-left transition cursor-pointer min-h-[56px] sm:min-h-[68px]"
         >
           <div className="flex items-center gap-3 min-w-0">
             <Calendar className="w-6 h-6 text-[#028056] shrink-0 stroke-[1.9]" />
@@ -903,7 +903,7 @@ export const CitizenPortalView: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowComplaintModal(true)}
-          className="bg-white hover:bg-rose-50/60 active:scale-[0.99] rounded-2xl border-2 border-[#ef4444]/85 shadow-[0_1px_4px_rgba(220,38,38,0.06)] px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-2 text-left transition cursor-pointer min-h-[68px]"
+          className="bg-white hover:bg-rose-50/60 active:scale-[0.99] rounded-2xl border-2 border-[#ef4444]/85 shadow-[0_1px_4px_rgba(220,38,38,0.06)] px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-2 text-left transition cursor-pointer min-h-[56px] sm:min-h-[68px]"
         >
           <div className="flex items-center gap-3 min-w-0">
             <AlertTriangle className="w-6 h-6 text-[#dc2626] shrink-0 stroke-[2]" />

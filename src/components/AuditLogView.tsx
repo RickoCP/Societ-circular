@@ -287,7 +287,7 @@ export const AuditLogView: React.FC = () => {
           <History className="w-5 h-5" />
         </div>
         <div className="min-w-0">
-          <h1 className="text-[22px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight leading-tight">
+          <h1 className="text-[20px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight leading-tight">
             Jejak Audit Sistem
           </h1>
           <p className="text-xs sm:text-sm text-[#546B62] mt-0.5">
@@ -626,7 +626,7 @@ export const AuditLogView: React.FC = () => {
                             <h3 className="text-[15px] font-extrabold text-[#0E1E19] leading-snug">
                               {getFriendlyActionTitle(log.action)}
                             </h3>
-                            <p className="text-xs font-semibold text-[#334B43] mt-0.5 truncate">
+                            <p className="text-xs font-semibold text-[#334B43] mt-0.5 break-words sm:truncate">
                               {log.actorName} · <span className="font-normal text-[#647B72]">{roleLabel}</span>
                             </p>
                           </div>

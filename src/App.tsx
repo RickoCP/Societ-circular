@@ -42,11 +42,46 @@ function MainLayout() {
   }, [currentUser.role, activeTab]);
 
   const safeTab=isRoleAllowedMenu(currentUser.role,activeTab)?activeTab:getDefaultTabForRole(currentUser.role);
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [safeTab]);
+
+  useEffect(() => {
+    if (!isMobileSidebarOpen) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const drawer = document.getElementById('mobile-menu-drawer');
+    drawer?.querySelector<HTMLElement>('button')?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsMobileSidebarOpen(false);
+      if (event.key === 'Tab' && drawer) {
+        const controls = Array.from(drawer.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex="0"]')).filter(el => el.getClientRects().length > 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!first || !last) return;
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    };
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const handleResize = () => { if (desktop.matches) setIsMobileSidebarOpen(false); };
+    document.addEventListener('keydown', close);
+    desktop.addEventListener('change', handleResize);
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener('keydown', close);
+      desktop.removeEventListener('change', handleResize);
+      if (!document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        const target = previous && previous !== document.body ? previous : document.getElementById('mobile-menu-trigger');
+        target?.focus({ preventScroll: true });
+      }
+    };
+  }, [isMobileSidebarOpen, setIsMobileSidebarOpen]);
   return (
-    <div className="min-h-screen bg-[#f3f6f8] flex flex-col md:flex-row font-sans antialiased text-slate-900">
+    <div className="compact-workspace min-h-screen bg-[#f3f6f8] flex flex-col md:flex-row font-sans antialiased text-slate-900">
       {/* Offline Status Alert Banner */}
       {!isOnline && (
-        <div className="fixed top-0 left-0 right-0 z-50 bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg">
+        <div className="relative w-full md:fixed md:top-0 md:left-0 md:right-0 z-50 bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg">
           <WifiOff className="w-4 h-4 animate-bounce" />
           <span>Mode demo offline: perubahan tersimpan hanya pada browser ini, tidak disinkronkan.</span>
         </div>
@@ -64,7 +99,7 @@ function MainLayout() {
             onClick={() => setIsMobileSidebarOpen(false)}
           />
           {/* Drawer Sidebar */}
-          <div className="relative z-10 animate-slideRight">
+          <div id="mobile-menu-drawer" role="dialog" aria-modal="true" aria-label="Menu aplikasi" className="relative z-10 h-full animate-slideRight">
             <Sidebar
               activeTab={activeTab}
               setActiveTab={setActiveTab}
@@ -76,12 +111,12 @@ function MainLayout() {
       )}
 
       {/* Main Content Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0" inert={isMobileSidebarOpen || undefined}>
         {/* Mobile Sticky Top Bar (No hamburger menu button as requested) */}
         <MobileTopBar />
 
         {/* Active Module Content View */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-4 md:pb-8 min-w-0">
           {safeTab === 'command-center' && (
             <CommandCenterView onNavigateToCollector={() => setActiveTab('collector')} />
           )}
@@ -98,7 +133,7 @@ function MainLayout() {
         </main>
 
         {/* System Footer */}
-        <footer className="bg-white border-t border-slate-200 py-4 mt-auto mb-16 md:mb-0">
+        <footer className="bg-white border-t border-slate-200 py-3 md:py-4 mt-auto mobile-footer">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
             <div className="flex items-center gap-2 justify-center sm:justify-start">
               <span className="font-semibold text-slate-700">SocieT Circular</span>
@@ -113,9 +148,10 @@ function MainLayout() {
 
         {/* Mobile Fixed Bottom Nav Bar (md:hidden) */}
         <MobileBottomNav
-          activeTab={activeTab}
+          activeTab={safeTab}
           setActiveTab={setActiveTab}
           onOpenMenu={() => setIsMobileSidebarOpen(true)}
+          isMenuOpen={isMobileSidebarOpen}
         />
       </div>
 

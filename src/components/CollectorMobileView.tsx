@@ -272,7 +272,7 @@ export const CollectorMobileView: React.FC = () => {
         <button
           type="button"
           onClick={handleStartTrip}
-          className="w-full min-h-[52px] py-3.5 px-4 rounded-2xl bg-[#028056] hover:bg-[#026946] active:scale-[0.99] text-white font-bold text-[15px] shadow-[0_6px_16px_rgba(2,128,86,0.22)] flex items-center justify-center gap-2 transition cursor-pointer"
+          className="w-full min-h-[44px] sm:min-h-[52px] py-3.5 px-4 rounded-2xl bg-[#028056] hover:bg-[#026946] active:scale-[0.99] text-white font-bold text-[15px] shadow-[0_6px_16px_rgba(2,128,86,0.22)] flex items-center justify-center gap-2 transition cursor-pointer"
         >
           <Navigation className="w-5 h-5" />
           <span>Mulai Perjalanan Rute</span>
@@ -337,7 +337,7 @@ export const CollectorMobileView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowQrModal(true)}
-            className="min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-[#028056] hover:bg-[#026946] active:scale-[0.99] text-white font-bold text-[14px] sm:text-[15px] shadow-[0_6px_16px_rgba(2,128,86,0.22)] flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] sm:min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-[#028056] hover:bg-[#026946] active:scale-[0.99] text-white font-bold text-[14px] sm:text-[15px] shadow-[0_6px_16px_rgba(2,128,86,0.22)] flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
           >
             <QrCode className="w-5 h-5 shrink-0" />
             <span>Scan QR &amp; Ambil</span>
@@ -346,7 +346,7 @@ export const CollectorMobileView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowFailedModal(true)}
-            className="min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] text-[#dc2626] border-2 border-[#ef4444]/85 font-bold text-[14px] sm:text-[15px] shadow-xs flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] sm:min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] text-[#dc2626] border-2 border-[#ef4444]/85 font-bold text-[14px] sm:text-[15px] shadow-xs flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
           >
             <AlertTriangle className="w-5 h-5 shrink-0" />
             <span>Pickup Gagal</span>
@@ -361,7 +361,7 @@ export const CollectorMobileView: React.FC = () => {
         <button
           type="button"
           onClick={handleArrive}
-          className="min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-[#028056] hover:bg-[#026946] active:scale-[0.99] text-white font-bold text-[14px] sm:text-[15px] shadow-[0_6px_16px_rgba(2,128,86,0.22)] flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+          className="min-h-[44px] sm:min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-[#028056] hover:bg-[#026946] active:scale-[0.99] text-white font-bold text-[14px] sm:text-[15px] shadow-[0_6px_16px_rgba(2,128,86,0.22)] flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
         >
           <MapPin className="w-5 h-5 shrink-0" />
           <span>Sudah Tiba</span>
@@ -370,7 +370,7 @@ export const CollectorMobileView: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowFailedModal(true)}
-          className="min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] text-[#dc2626] border-2 border-[#ef4444]/85 font-bold text-[14px] sm:text-[15px] shadow-xs flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+          className="min-h-[44px] sm:min-h-[52px] py-3.5 px-3 sm:px-4 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] text-[#dc2626] border-2 border-[#ef4444]/85 font-bold text-[14px] sm:text-[15px] shadow-xs flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
         >
           <AlertTriangle className="w-5 h-5 shrink-0" />
           <span>Pickup Gagal</span>
@@ -403,7 +403,7 @@ export const CollectorMobileView: React.FC = () => {
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-[28px] sm:text-[32px] font-extrabold text-slate-950 tracking-tight leading-none">
+            <h1 className="text-[22px] sm:text-[32px] font-extrabold text-slate-950 tracking-tight leading-none">
               Petugas
             </h1>
             <span
@@ -465,7 +465,7 @@ export const CollectorMobileView: React.FC = () => {
               <div className="w-px bg-white/15 self-stretch shrink-0 my-0.5" />
 
               {/* Right: Stop Progress */}
-              <div className="w-[108px] sm:w-[126px] shrink-0 flex flex-col justify-between">
+              <div className="w-[88px] sm:w-[126px] shrink-0 flex flex-col justify-between">
                 <span className="text-[12px] text-emerald-100/80 font-medium">Progress stop</span>
                 <div className="text-[28px] sm:text-[30px] font-extrabold text-[#00DF82] leading-none tracking-tight tabular-nums mt-1">
                   {completedStopsCount}/{route.stops.length}
@@ -630,7 +630,7 @@ export const CollectorMobileView: React.FC = () => {
               {/* Household Name, Address & Waste Type Tag */}
               <div className="mt-2 flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[22px] sm:text-[24px] font-extrabold text-slate-950 tracking-tight leading-snug">
+                  <h2 className="text-[19px] sm:text-[24px] font-extrabold text-slate-950 tracking-tight leading-snug">
                     {currentStop.headName}
                   </h2>
                   <p className="mt-1 flex items-start gap-1.5 text-[13.5px] text-slate-600 font-medium leading-snug">

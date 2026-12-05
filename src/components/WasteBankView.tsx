@@ -495,13 +495,13 @@ export const WasteBankView: React.FC = () => {
       )}
 
       {/* Header Row */}
-      <div className="flex items-start justify-between gap-2.5">
+      <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-2xl bg-[#fef3c7] text-[#d97706] flex items-center justify-center shrink-0">
             <Coins className="w-6 h-6 stroke-[2]" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-[24px] sm:text-[30px] font-extrabold text-slate-950 tracking-tight leading-none truncate">
+            <h1 className="text-[20px] sm:text-[30px] font-extrabold text-slate-950 tracking-tight leading-none truncate">
               Bank Sampah
             </h1>
             <p className="text-[13.5px] text-slate-500 font-medium mt-1 truncate">

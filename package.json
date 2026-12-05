@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "routine:run": "node scripts/run-service-routine.mjs",
     "test:domain": "node scripts/verify-domain.mjs",
-    "push:run": "node --import tsx scripts/run-push-worker.ts"
+    "push:run": "node --import tsx scripts/run-push-worker.ts",
+    "test:mobile": "playwright test --config=playwright.mobile.config.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

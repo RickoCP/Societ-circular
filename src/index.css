@@ -156,3 +156,93 @@
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
   }
 }
+
+/* Mobile density: scale spacing tokens (not the document or browser zoom).
+   Keep small labels legible and restore desktop sizing outside the mobile shell. */
+@media (max-width: 767px) {
+  .compact-workspace {
+    --spacing: .21875rem;
+    --text-2xl: 1.25rem;
+    --text-2xl--line-height: 1.35;
+    --text-3xl: 1.5rem;
+    --text-3xl--line-height: 1.25;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .compact-workspace .mobile-topbar {
+    padding-top: max(.375rem, env(safe-area-inset-top));
+  }
+
+  .compact-workspace .mobile-drawer {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    overscroll-behavior: contain;
+  }
+
+  .compact-workspace .mobile-nav {
+    padding-bottom: max(.25rem, env(safe-area-inset-bottom));
+  }
+
+  .compact-workspace .mobile-footer {
+    margin-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  /* Explicit touch targets for the main controls, even with denser spacing. */
+  .compact-workspace :is(button, a)[aria-label][class*="w-11"],
+  .compact-workspace :is(button, a)[aria-label][class*="w-10"],
+  .compact-workspace button:is([class*="min-h-[32px]"], [class*="min-h-[34px]"], [class*="min-h-[36px]"], [class*="min-h-[38px]"], [class*="min-h-[40px]"], [class*="min-h-[42px]"]),
+  .compact-workspace [role="tab"] {
+    min-height: 44px;
+  }
+
+  .compact-workspace :is(button, a)[aria-label][class*="w-11"],
+  .compact-workspace :is(button, a)[aria-label][class*="w-10"] {
+    min-width: 44px;
+  }
+
+  /* Form text stays at 16px to avoid iOS auto-zoom on focus. */
+  .compact-workspace :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 1rem;
+  }
+
+  .compact-workspace input[class*="text-[22px]"] {
+    font-size: 1.25rem;
+  }
+
+  .compact-workspace :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+    min-height: 40px;
+  }
+
+  .compact-workspace .grid > :not([class*="min-w-"]) {
+    min-width: 0;
+  }
+
+  .compact-workspace :is(.overflow-x-auto, .overflow-auto) {
+    max-width: 100%;
+  }
+
+  .compact-workspace img:not(.leaflet-container img) {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 419px) {
+  .compact-workspace [role="tablist"] [role="tab"] {
+    flex-direction: column;
+    gap: 2px;
+    padding-inline: 3px;
+    font-size: 12px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn, .animate-slideRight, .marker-pulse-red, .marker-pulse-green {
+    animation: none;
+  }
+}

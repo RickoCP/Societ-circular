@@ -364,7 +364,7 @@ export const TpsOperationsView: React.FC = () => {
       {/* Page Header Row */}
       <div className="flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap min-w-0">
-          <h1 className="text-[24px] sm:text-[30px] font-extrabold text-slate-950 tracking-tight leading-none">
+          <h1 className="text-[20px] sm:text-[30px] font-extrabold text-slate-950 tracking-tight leading-none">
             Operasional TPS 3R
           </h1>
           {isOperator ? (
@@ -623,7 +623,7 @@ export const TpsOperationsView: React.FC = () => {
               {isOperator ? (
                 <button
                   type="submit"
-                  className="w-full min-h-[50px] py-3.5 px-4 rounded-2xl bg-[#029459] hover:bg-[#027d4b] active:scale-[0.99] text-white font-extrabold text-[15px] shadow-[0_6px_16px_rgba(2,148,89,0.22)] flex items-center justify-center gap-2 transition cursor-pointer"
+                  className="w-full min-h-[44px] sm:min-h-[50px] py-3.5 px-4 rounded-2xl bg-[#029459] hover:bg-[#027d4b] active:scale-[0.99] text-white font-extrabold text-[15px] shadow-[0_6px_16px_rgba(2,148,89,0.22)] flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <CheckCircle2 className="w-5 h-5" />
                   <span>Simpan Penimbangan</span>

@@ -278,7 +278,7 @@ export const DocumentationView: React.FC = () => {
         <div className="flex items-start gap-2.5 min-w-0">
           <BookOpen className="w-6 h-6 text-[#029459] shrink-0 mt-1" />
           <div className="min-w-0">
-            <h1 className="text-[22px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight leading-tight">
+            <h1 className="text-[20px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight leading-tight">
               Dokumentasi Sistem
             </h1>
             <p className="text-xs sm:text-sm text-[#546B62] mt-0.5">Arsitektur &amp; referensi teknis</p>
@@ -307,7 +307,7 @@ export const DocumentationView: React.FC = () => {
               key={tab.key}
               type="button"
               onClick={() => setActiveDoc(tab.key)}
-              className={`min-h-[68px] rounded-2xl border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer ${
+              className={`min-h-[56px] sm:min-h-[68px] rounded-2xl border p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer ${
                 isActive
                   ? 'bg-[#D7F9E8] border-[#10B968] text-[#064E31] shadow-[0_2px_8px_rgba(16,185,104,0.16)]'
                   : 'bg-white border-[#E2EBE7] text-[#1E352D] hover:border-[#BFD7CC] hover:bg-[#FAFDFB]'

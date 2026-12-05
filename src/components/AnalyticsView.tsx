@@ -374,7 +374,7 @@ export const AnalyticsView: React.FC = () => {
       <div className="flex items-start gap-2.5">
         <BarChart3 className="w-6 h-6 text-[#029459] shrink-0 mt-1" />
         <div className="min-w-0">
-          <h1 className="text-[22px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight leading-tight">
+          <h1 className="text-[20px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight leading-tight">
             Analitik &amp; Leaderboard
           </h1>
           <p className="text-xs sm:text-sm text-[#546B62] mt-0.5">Kinerja pengelolaan sampah</p>

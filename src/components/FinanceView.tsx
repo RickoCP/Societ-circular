@@ -453,7 +453,7 @@ export const FinanceView: React.FC = () => {
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <Coins className="w-6 h-6 text-[#029459] shrink-0" />
-          <h1 className="text-[22px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight truncate">
+          <h1 className="text-[20px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight truncate">
             Keuangan & Iuran
           </h1>
         </div>

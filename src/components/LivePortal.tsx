@@ -137,8 +137,8 @@ export function LivePortal(){
  const clearSession=()=>{sessionRef.current='';refreshVersion.current++;setToken('');setUser(null);setData({});setMetrics(null);setPending([]);setRequestKey(null);setOfflineConsent(false);setNotes('');setComplaint('');setLastRefresh('');setRefreshErrors([]);setTab('overview');};
  const inputClass='border rounded-lg p-3 w-full bg-white text-slate-900';
  const buttonClass='bg-emerald-700 text-white rounded-lg p-3 font-semibold disabled:opacity-50';
- return <main className="min-h-screen bg-slate-100 text-slate-900 p-4 md:p-8"><div className="max-w-4xl mx-auto space-y-4">
- <header><h1 className="text-2xl font-bold">SocieT Circular</h1><p className="text-sm">Portal operasional • data server</p>{!online&&<p role="status" className="text-amber-800">Offline — hanya laporan pickup dengan izin antrean lokal yang dapat disimpan.</p>}</header>
+ return <main className="compact-workspace min-h-screen bg-slate-100 text-slate-900 p-3 md:p-8"><div className="max-w-4xl mx-auto min-w-0 space-y-3 md:space-y-4">
+ <header><h1 className="text-xl md:text-2xl font-bold">SocieT Circular</h1><p className="text-sm">Portal operasional • data server</p>{!online&&<p role="status" className="text-amber-800">Offline — hanya laporan pickup dengan izin antrean lokal yang dapat disimpan.</p>}</header>
  {message&&<p role="status" className="bg-white rounded-lg border p-3">{message}</p>}
  {user&&requestKey&&!busy&&<section className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2"><p className="text-sm">Hasil transaksi sebelumnya belum pasti. Kirim ulang dengan kunci transaksi yang sama sebelum tindakan lain.</p><button disabled={!online||syncing} className="border rounded-lg p-3" onClick={()=>void retryUnknown()}>Konfirmasi ulang transaksi</button></section>}
  {!user?<form onSubmit={signIn} className="bg-white p-5 rounded-xl space-y-3 max-w-md">
