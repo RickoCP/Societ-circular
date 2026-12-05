@@ -34,11 +34,11 @@ import {
 
 function formatGreetingName(fullName: string): string {
   const cleaned = fullName.split(',')[0].trim();
-  if (/^(pak|bpk|ibu|bu)\b/i.test(cleaned)) {
-    const parts = cleaned.split(/\s+/);
+  const parts = cleaned.split(/\s+/);
+  if (/^(pak|bpk\.?|ibu|bu|ir\.?|dr\.?|drs\.?|prof\.?|h\.?|hj\.?)$/i.test(parts[0] || '') && parts.length > 1) {
     return parts.slice(0, 2).join(' ');
   }
-  const firstWord = cleaned.split(/\s+/)[0] || cleaned;
+  const firstWord = parts[0] || cleaned;
   // Common Indonesian honorific for default manager/admin demo account
   if (firstWord.toLowerCase() === 'bambang') return 'Pak Bambang';
   return firstWord;
@@ -320,16 +320,13 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
       {/* 1. Clean Page Title & Greeting Header */}
       <div className="flex items-start justify-between gap-4 pt-0.5">
         <div>
-          <h1 className="text-[21px] sm:text-[28px] font-extrabold text-[#111827] tracking-tight leading-tight">
+          <h1 className="text-[22px] sm:text-[28px] font-extrabold text-[#111827] tracking-tight leading-tight">
             Command Center
           </h1>
-          <div className="flex items-center gap-2.5 mt-1">
-            <span className="text-sm sm:text-[15px] font-medium text-slate-500">
-              Halo, {greetingName}
-            </span>
-            <span className="bg-[#D8F9E5] text-[#057A4B] text-xs font-semibold px-2.5 py-0.5 rounded-lg">
-              Simulasi
-            </span>
+          <div className="flex items-center gap-2 mt-1 text-xs sm:text-sm text-slate-500 font-medium">
+            <span>Halo, {greetingName}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span className="text-[#057A4B] font-semibold">Mode Simulasi</span>
           </div>
         </div>
 
@@ -343,28 +340,27 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
 
       {/* 2. SLA Alert Banner */}
       {overdueCount > 0 && (
-        <div className="relative overflow-hidden bg-[#FEECEF] border border-[#F9CFD6] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_2px_8px_rgba(220,38,38,0.05)]">
-          <div className="absolute left-0 top-0 bottom-0 w-1 bg-[#DC2626]" aria-hidden="true" />
-          <div className="flex items-center gap-3 min-w-0 pl-1">
-            <AlertCircle className="w-6 h-6 text-[#DC2626] shrink-0" />
+        <div className="bg-[#FFF1F2] border border-[#FECDD3] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_2px_8px_rgba(220,38,38,0.05)]">
+          <div className="flex items-center gap-3 min-w-0">
+            <AlertCircle className="w-5 h-5 text-[#DC2626] shrink-0" />
             <div className="min-w-0">
-              <div className="text-[14px] sm:text-[15px] font-bold text-[#B91C1C] leading-snug">
+              <div className="text-[13.5px] sm:text-[15px] font-bold text-[#B91C1C] leading-snug">
                 {overdueCount} penjemputan melewati SLA
               </div>
               <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                {breachCount > 0 ? '≥72 jam' : '≥24 jam'} • {criticalCount} kritis
+                {breachCount > 0 ? '≥72 jam' : '≥24 jam'} · {criticalCount} kritis
               </div>
             </div>
           </div>
 
-          <div className="border-l border-[#F5C2CB] pl-3.5 shrink-0">
+          <div className="border-l border-[#FECDD3] pl-3 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setSelectedSla('OVERDUE');
                 mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
-              className="text-sm font-bold text-[#DC2626] hover:text-[#991B1B] inline-flex items-center gap-1 cursor-pointer min-h-[36px] whitespace-nowrap transition"
+              className="text-[13px] sm:text-sm font-bold text-[#DC2626] hover:text-[#991B1B] inline-flex items-center gap-1 cursor-pointer min-h-[36px] whitespace-nowrap transition"
             >
               <span>Tinjau</span>
               <ArrowRight className="w-4 h-4" />
@@ -379,7 +375,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
         <div className="lg:col-span-6 bg-gradient-to-br from-[#02382B] via-[#033F31] to-[#054A3A] text-white rounded-[22px] px-4 py-4 sm:px-5 sm:py-5 shadow-[0_10px_24px_rgba(2,56,43,0.16)] flex items-center gap-3.5 sm:gap-5">
           {/* Left: Donut Ring + Label */}
           <div className="flex items-center gap-3 shrink-0">
-            <div className="relative w-[68px] h-[68px] sm:w-[88px] sm:h-[88px] shrink-0">
+            <div className="relative w-[72px] h-[72px] sm:w-[88px] sm:h-[88px] shrink-0">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 84 84" aria-hidden="true">
                 <circle
                   cx="42"
@@ -387,7 +383,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                   r={ringRadius}
                   fill="none"
                   stroke="rgba(255,255,255,0.22)"
-                  strokeWidth="8"
+                  strokeWidth="7"
                 />
                 <circle
                   cx="42"
@@ -395,23 +391,23 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                   r={ringRadius}
                   fill="none"
                   stroke="#00E087"
-                  strokeWidth="8"
+                  strokeWidth="7"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringOffset}
                   className="transition-all duration-700"
                 />
               </svg>
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="text-[18px] sm:text-[19px] font-extrabold text-white tracking-tight tabular-nums">
+              <div className="absolute inset-0 flex items-center justify-center px-2">
+                <span className="text-[14px] sm:text-[18px] font-extrabold text-white tracking-tight tabular-nums leading-none">
                   {diversionRate}%
                 </span>
               </div>
             </div>
 
             <div className="leading-snug">
-              <div className="text-[15px] sm:text-base font-bold text-white">Sampah</div>
-              <div className="text-[15px] sm:text-base font-bold text-white">teralihkan</div>
+              <div className="text-sm sm:text-base font-bold text-white">Sampah</div>
+              <div className="text-sm sm:text-base font-bold text-white">teralihkan</div>
             </div>
           </div>
 
@@ -420,9 +416,9 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
 
           {/* Right: Pickup Completion & Progress Bar */}
           <div className="flex-1 min-w-0 flex flex-col justify-center gap-2.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Truck className="w-5 h-5 text-white/90 shrink-0" />
-              <span className="text-[17px] sm:text-lg font-extrabold text-white tabular-nums leading-none">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Truck className="w-4 h-4 sm:w-5 sm:h-5 text-white/90 shrink-0" />
+              <span className="text-base sm:text-lg font-extrabold text-white tabular-nums leading-none">
                 {completedCount}/{totalRequests}
               </span>
               <span className="text-xs sm:text-sm font-medium text-white/80 leading-none">
@@ -430,14 +426,14 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <div className="flex-1 h-2.5 bg-white/20 rounded-full overflow-hidden">
+            <div className="flex items-center gap-2">
+              <div className="flex-1 h-2 bg-white/20 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[#00E087] rounded-full transition-all duration-500"
                   style={{ width: `${Math.max(completedPercent, completedCount > 0 ? 8 : 0)}%` }}
                 />
               </div>
-              <span className="text-xs sm:text-sm font-semibold text-white/90 tabular-nums shrink-0">
+              <span className="text-xs sm:text-sm font-bold text-white/90 tabular-nums shrink-0">
                 {completedPercent}%
               </span>
             </div>
@@ -677,7 +673,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
         <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <MapIcon className="w-5 h-5 text-[#047857] shrink-0" />
-            <h2 className="text-[16px] sm:text-lg font-extrabold text-slate-900 tracking-tight whitespace-nowrap">
+            <h2 className="text-lg font-extrabold text-slate-900 tracking-tight whitespace-nowrap">
               Peta Operasional
             </h2>
             <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
@@ -716,7 +712,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
 
         {/* Search & Filter Row */}
         <div className="px-4 pb-3 space-y-2.5">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -724,14 +720,14 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                 placeholder="Cari nama, ID, alamat"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                className="w-full h-9 sm:h-10 pl-9 pr-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
               />
             </div>
 
             <button
               type="button"
               onClick={() => setShowFilterPanel((prev) => !prev)}
-              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition min-h-[42px] whitespace-nowrap ${
+              className={`h-9 sm:h-10 px-3 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold border inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition whitespace-nowrap ${
                 showFilterPanel || activeFilterCount > 0
                   ? 'bg-emerald-50 text-[#047857] border-emerald-300'
                   : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200'

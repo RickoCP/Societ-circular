@@ -394,7 +394,7 @@ export const AnalyticsView: React.FC = () => {
                   r={ringRadius}
                   fill="none"
                   stroke="rgba(255,255,255,0.15)"
-                  strokeWidth="11"
+                  strokeWidth="9"
                 />
                 <circle
                   cx="64"
@@ -402,17 +402,17 @@ export const AnalyticsView: React.FC = () => {
                   r={ringRadius}
                   fill="none"
                   stroke="#3EE88A"
-                  strokeWidth="11"
+                  strokeWidth="9"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringOffset}
                 />
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-                <span className="text-2xl sm:text-[28px] font-black tracking-tight leading-none tabular-nums">
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3.5">
+                <span className="text-xl sm:text-[26px] font-black tracking-tight leading-none tabular-nums">
                   {formatDecimalId(diversionRate, 1)}%
                 </span>
-                <span className="text-[10px] sm:text-[11px] text-[#CBEAD9] leading-tight mt-1 font-medium">
+                <span className="text-[9.5px] sm:text-[11px] text-[#CBEAD9] leading-tight mt-1 font-medium">
                   Sampah teralihkan dari TPA
                 </span>
               </div>

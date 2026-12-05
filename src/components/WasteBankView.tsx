@@ -799,7 +799,7 @@ export const WasteBankView: React.FC = () => {
                   <div className="text-[12px] text-emerald-100/85 font-semibold">
                     Saldo dikreditkan
                   </div>
-                  <div className="text-[26px] sm:text-[28px] font-extrabold text-white tracking-tight leading-none tabular-nums mt-1">
+                  <div className="text-[22px] sm:text-[28px] font-extrabold text-white tracking-tight leading-none tabular-nums mt-1">
                     Rp{totalAmountRp.toLocaleString('id-ID')}
                   </div>
                   <div className="text-[12px] text-emerald-100/80 font-medium mt-1 tabular-nums">
@@ -940,13 +940,13 @@ export const WasteBankView: React.FC = () => {
 
           {/* Search Input */}
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={priceSearch}
               onChange={(e) => setPriceSearch(e.target.value)}
               placeholder="Cari material atau kode"
-              className="w-full bg-[#f8fafb] border border-slate-200/90 rounded-xl pl-10 pr-3 py-2.5 text-[13.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#028056]"
+              className="w-full h-9 sm:h-10 bg-[#f8fafb] border border-slate-200/90 rounded-xl pl-9 pr-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#028056]"
             />
           </div>
 
@@ -1439,7 +1439,7 @@ export const WasteBankView: React.FC = () => {
                 value={ledgerSearch}
                 onChange={(e) => setLedgerSearch(e.target.value)}
                 placeholder="Cari nasabah, kode, material"
-                className="w-full bg-[#f8fafb] border border-slate-200/90 rounded-xl pl-9 pr-3 py-2 text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#028056]"
+                className="w-full h-9 sm:h-10 bg-[#f8fafb] border border-slate-200/90 rounded-xl pl-9 pr-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#028056]"
               />
             </div>
 
@@ -1449,7 +1449,7 @@ export const WasteBankView: React.FC = () => {
                 aria-label="Filter tipe mutasi"
                 value={ledgerFilter}
                 onChange={(e) => setLedgerFilter(e.target.value as typeof ledgerFilter)}
-                className="appearance-none bg-[#f8fafb] border border-slate-200/90 rounded-xl pl-8 pr-7 py-2 text-[12.5px] font-bold text-slate-800 focus:outline-none focus:border-[#028056] cursor-pointer"
+                className="appearance-none h-9 sm:h-10 bg-[#f8fafb] border border-slate-200/90 rounded-xl pl-8 pr-7 text-xs font-bold text-slate-800 focus:outline-none focus:border-[#028056] cursor-pointer"
               >
                 <option value="ALL">Semua mutasi</option>
                 <option value="DEPOSIT">Setoran</option>

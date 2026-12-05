@@ -77,7 +77,8 @@ test.describe('compact collector layout on a mobile touch viewport', () => {
     await expect(page.getByRole('heading', { name: 'Petugas', exact: true })).toBeVisible();
     const height = async (selector: string) => (await page.locator(selector).boundingBox())!.height;
     expect(await height('.mobile-topbar')).toBeLessThanOrEqual(52);
-    expect(await height('.mobile-nav')).toBeLessThanOrEqual(52);
+    expect(await height('.mobile-nav')).toBeGreaterThanOrEqual(56);
+    expect(await height('.mobile-nav')).toBeLessThanOrEqual(76);
     expect(await height('.collector-route-summary')).toBeLessThanOrEqual(155);
     expect(await height('.collector-stop-queue')).toBeLessThanOrEqual(100);
     expect((await page.locator('.collector-stop-detail').boundingBox())!.y).toBeLessThan(390);

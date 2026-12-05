@@ -712,13 +712,13 @@ export const FleetAndStaffView: React.FC = () => {
           {/* Search & + Armada Action Row */}
           <div className="flex items-center gap-2.5">
             <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-[#6A8077] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#6A8077] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={vehicleSearch}
                 onChange={(e) => setVehicleSearch(e.target.value)}
                 placeholder="Cari plat / kendaraan"
-                className="w-full min-h-[44px] bg-white border border-[#D4E1DC] focus:border-[#029459] focus:ring-2 focus:ring-[#029459]/15 rounded-xl pl-10 pr-8 text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+                className="w-full h-9 sm:h-10 bg-white border border-[#D4E1DC] focus:border-[#029459] focus:ring-2 focus:ring-[#029459]/15 rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
               />
               {vehicleSearch && (
                 <button
@@ -736,7 +736,7 @@ export const FleetAndStaffView: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddVehicle}
-                className="min-h-[44px] px-4 bg-[#029459] hover:bg-[#027A48] active:scale-[0.98] text-white rounded-xl text-sm font-bold inline-flex items-center gap-1.5 shadow-[0_2px_8px_rgba(2,148,89,0.24)] transition cursor-pointer shrink-0 whitespace-nowrap"
+                className="h-9 sm:h-10 px-3.5 sm:px-4 bg-[#029459] hover:bg-[#027A48] active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-[0_2px_8px_rgba(2,148,89,0.24)] transition cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Armada</span>
@@ -1047,13 +1047,13 @@ export const FleetAndStaffView: React.FC = () => {
           {/* Search & + Petugas Action Row */}
           <div className="flex items-center gap-2.5">
             <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-[#6A8077] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#6A8077] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={staffSearch}
                 onChange={(e) => setStaffSearch(e.target.value)}
                 placeholder="Cari nama petugas"
-                className="w-full min-h-[44px] bg-white border border-[#D4E1DC] focus:border-[#029459] focus:ring-2 focus:ring-[#029459]/15 rounded-xl pl-10 pr-8 text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+                className="w-full h-9 sm:h-10 bg-white border border-[#D4E1DC] focus:border-[#029459] focus:ring-2 focus:ring-[#029459]/15 rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
               />
               {staffSearch && (
                 <button
@@ -1071,7 +1071,7 @@ export const FleetAndStaffView: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddCollector}
-                className="min-h-[44px] px-4 bg-[#029459] hover:bg-[#027A48] active:scale-[0.98] text-white rounded-xl text-sm font-bold inline-flex items-center gap-1.5 shadow-[0_2px_8px_rgba(2,148,89,0.24)] transition cursor-pointer shrink-0 whitespace-nowrap"
+                className="h-9 sm:h-10 px-3.5 sm:px-4 bg-[#029459] hover:bg-[#027A48] active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-[0_2px_8px_rgba(2,148,89,0.24)] transition cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Petugas</span>

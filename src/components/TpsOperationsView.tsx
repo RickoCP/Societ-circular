@@ -656,7 +656,7 @@ export const TpsOperationsView: React.FC = () => {
 
             <div className="mt-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[28px] sm:text-[32px] font-extrabold text-[#f9c6d0] tracking-tight leading-none tabular-nums">
+                <div className="text-[22px] sm:text-[30px] font-extrabold text-[#f9c6d0] tracking-tight leading-none tabular-nums">
                   {bunkerResidueKg.toLocaleString('id-ID')} kg
                 </div>
                 <div className="text-[11px] text-rose-200/80 font-medium mt-1 tabular-nums">
@@ -858,7 +858,7 @@ export const TpsOperationsView: React.FC = () => {
 
             <div className="mt-4 flex items-center justify-between gap-3">
               <div>
-                <div className="text-[32px] font-extrabold text-[#f9c6d0] tracking-tight leading-none tabular-nums">
+                <div className="text-[24px] sm:text-[30px] font-extrabold text-[#f9c6d0] tracking-tight leading-none tabular-nums">
                   {bunkerResidueKg.toLocaleString('id-ID')} kg
                 </div>
                 <div className="text-xs text-rose-200/80 font-medium mt-1.5 tabular-nums">

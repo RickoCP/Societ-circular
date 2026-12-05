@@ -450,13 +450,13 @@ export const AuditLogView: React.FC = () => {
         {/* Search + Filter Toggle Button */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#6A8077] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#6A8077] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari pelaku, aksi, detail..."
-              className="w-full min-h-[42px] bg-white border border-[#D4E1DC] focus:border-[#029459] focus:ring-2 focus:ring-[#029459]/15 rounded-xl pl-10 pr-8 text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+              className="w-full h-9 sm:h-10 bg-white border border-[#D4E1DC] focus:border-[#029459] focus:ring-2 focus:ring-[#029459]/15 rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
             />
             {searchQuery && (
               <button
@@ -474,7 +474,7 @@ export const AuditLogView: React.FC = () => {
             type="button"
             onClick={() => setShowFilters((prev) => !prev)}
             aria-label="Tampilkan atau sembunyikan filter audit"
-            className={`min-h-[42px] min-w-[42px] rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 ${
+            className={`h-9 w-9 sm:h-10 sm:w-10 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 ${
               showFilters
                 ? 'bg-[#E6FAF0] border-[#029459] text-[#046E42]'
                 : 'bg-white border-[#D4E1DC] text-[#455C53] hover:bg-[#F4F8F6]'

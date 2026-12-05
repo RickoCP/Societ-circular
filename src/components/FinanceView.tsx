@@ -529,7 +529,7 @@ export const FinanceView: React.FC = () => {
                   <span>Saldo Kas Bersih</span>
                 </div>
                 <div
-                  className={`text-[26px] sm:text-3xl font-black tracking-tight mt-1 tabular-nums leading-none ${
+                  className={`text-[21px] sm:text-3xl font-black tracking-tight mt-1 tabular-nums leading-none ${
                     netBalance < 0 ? 'text-[#FFA7A7]' : 'text-[#7AF0B6]'
                   }`}
                 >
@@ -611,7 +611,7 @@ export const FinanceView: React.FC = () => {
                   value={cashSearch}
                   onChange={(e) => setCashSearch(e.target.value)}
                   placeholder="Cari transaksi"
-                  className="w-full min-h-[40px] bg-[#FAFDFB] border border-[#D4E1DC] focus:border-[#029459] focus:bg-white rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+                  className="w-full h-9 sm:h-10 bg-[#FAFDFB] border border-[#D4E1DC] focus:border-[#029459] focus:bg-white rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
                 />
                 {cashSearch && (
                   <button
@@ -961,7 +961,7 @@ export const FinanceView: React.FC = () => {
                     value={subSearch}
                     onChange={(e) => setSubSearch(e.target.value)}
                     placeholder="Cari nama / kode warga"
-                    className="w-full min-h-[40px] bg-[#FAFDFB] border border-[#D4E1DC] focus:border-[#029459] focus:bg-white rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+                    className="w-full h-9 sm:h-10 bg-[#FAFDFB] border border-[#D4E1DC] focus:border-[#029459] focus:bg-white rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
                   />
                   {subSearch && (
                     <button
@@ -1184,7 +1184,7 @@ export const FinanceView: React.FC = () => {
               <div className="text-xs sm:text-sm text-[#CBEAD9] font-medium">
                 Total sampah terkelola (estimasi)
               </div>
-              <div className="text-[28px] sm:text-3xl font-black tracking-tight leading-tight mt-0.5 tabular-nums">
+              <div className="text-[22px] sm:text-3xl font-black tracking-tight leading-tight mt-0.5 tabular-nums">
                 {totalKgManaged.toLocaleString('id-ID')} kg
               </div>
               <div className="text-[11px] sm:text-xs text-[#9CD7B8] mt-0.5">
@@ -1307,7 +1307,7 @@ export const FinanceView: React.FC = () => {
                         r={ringRadius}
                         fill="none"
                         stroke="#E3EBE7"
-                        strokeWidth="10"
+                        strokeWidth="8.5"
                       />
                       <circle
                         cx="48"
@@ -1315,14 +1315,16 @@ export const FinanceView: React.FC = () => {
                         r={ringRadius}
                         fill="none"
                         stroke="#0EA85D"
-                        strokeWidth="10"
+                        strokeWidth="8.5"
                         strokeLinecap="round"
                         strokeDasharray={ringCircumference}
                         strokeDashoffset={ringOffset}
                       />
                     </svg>
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-xl font-black text-[#0E1E19] tabular-nums">{opexCoverageRatio}%</span>
+                    <div className="absolute inset-0 flex items-center justify-center px-2">
+                      <span className="text-base sm:text-lg font-black text-[#0E1E19] tabular-nums leading-none">
+                        {opexCoverageRatio}%
+                      </span>
                     </div>
                   </div>
 

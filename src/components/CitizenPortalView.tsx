@@ -439,14 +439,14 @@ export const CitizenPortalView: React.FC = () => {
 
       {/* Household Switcher Dropdown (Mode Pengurus) */}
       {isSupervisor && (
-        <div className="relative bg-white rounded-2xl border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] px-4 py-3 flex items-center justify-between gap-2 focus-within:border-[#028056] focus-within:ring-2 focus-within:ring-[#028056]/15 transition">
+        <div className="relative bg-white rounded-2xl border border-slate-200/90 shadow-[0_1px_4px_rgba(15,23,42,0.04)] px-3.5 py-2.5 flex items-center justify-between gap-2 focus-within:border-[#028056] focus-within:ring-2 focus-within:ring-[#028056]/15 transition">
           <div className="flex items-center gap-2 min-w-0 pointer-events-none">
-            <span className="text-[14px] text-slate-500 font-medium shrink-0">Pilih warga:</span>
-            <span className="text-[14.5px] font-extrabold text-slate-950 truncate">
+            <span className="text-xs sm:text-sm text-slate-500 font-medium shrink-0">Pilih warga:</span>
+            <span className="text-xs sm:text-sm font-extrabold text-slate-950 truncate">
               {currentHousehold.headName}
             </span>
           </div>
-          <ChevronDown className="w-5 h-5 text-slate-600 shrink-0 pointer-events-none" />
+          <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5 text-slate-600 shrink-0 pointer-events-none" />
           <select
             aria-label="Pilih warga"
             value={selectedHhId}
@@ -541,7 +541,7 @@ export const CitizenPortalView: React.FC = () => {
                     />
                   </svg>
                   <span
-                    className="absolute top-[20px] text-[26px] font-black leading-none tracking-tight tabular-nums"
+                    className="absolute top-[22px] text-[22px] font-black leading-none tracking-tight tabular-nums"
                     style={{ color: tierPalette.text }}
                   >
                     {currentHousehold.wasteScore}
