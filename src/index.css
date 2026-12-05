@@ -1,6 +1,10 @@
 @import "leaflet/dist/leaflet.css";
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
 @layer utilities {
   .custom-scroll::-webkit-scrollbar {
     height: 4px;
@@ -30,7 +34,7 @@
 }
 
 .animate-fadeIn {
-  animation: fadeIn 0.25s ease-out forwards;
+  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes slideRight {
@@ -51,7 +55,7 @@
   font-family: inherit;
   width: 100%;
   height: 100%;
-  background-color: #0f172a !important;
+  background-color: #e8ecef !important;
   isolation: isolate !important;
   z-index: 0 !important;
 }
@@ -84,11 +88,11 @@
 }
 
 .leaflet-popup-content-wrapper {
-  background: #0f172a !important;
-  color: #f8fafc !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
   border-radius: 1rem !important;
-  border: 1px solid #334155 !important;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.4) !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 12px 30px -6px rgba(15, 23, 42, 0.18), 0 4px 10px -4px rgba(15, 23, 42, 0.08) !important;
   padding: 0 !important;
   overflow: hidden;
 }
@@ -99,17 +103,17 @@
 }
 
 .leaflet-popup-tip {
-  background: #0f172a !important;
+  background: #ffffff !important;
 }
 
 .leaflet-popup-close-button {
-  color: #94a3b8 !important;
+  color: #64748b !important;
   padding: 8px !important;
   font-size: 16px !important;
 }
 
 .leaflet-popup-close-button:hover {
-  color: #ffffff !important;
+  color: #0f172a !important;
 }
 
 /* Marker pulse animations */

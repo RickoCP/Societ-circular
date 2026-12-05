@@ -9,15 +9,15 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  ClipboardList,
   Coins,
   Factory,
   History,
   Home,
-  LayoutDashboard,
+  LayoutGrid,
   LucideIcon,
   Menu,
   ShieldAlert,
-  Smartphone,
   Truck,
 } from 'lucide-react';
 import { UserRole } from '../types';
@@ -62,7 +62,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         ];
       case 'COLLECTOR':
         return [
-          { id: 'collector', label: 'Tugas Jemput', icon: Smartphone },
+          { id: 'collector', label: 'Tugas Jemput', icon: ClipboardList },
           { id: 'fleet', label: 'Armada', icon: Truck },
           { id: 'complaints', label: 'Kendala', icon: ShieldAlert, badge: openTicketsCount > 0 ? openTicketsCount : undefined },
           { id: 'docs', label: 'SOP', icon: BookOpen },
@@ -70,8 +70,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       case 'TPS_OPERATOR':
         return [
           { id: 'tps-ops', label: 'Fasilitas', icon: Factory },
-          { id: 'fleet', label: 'Armada Masuk', icon: Truck },
-          { id: 'command-center', label: 'Ringkasan', icon: LayoutDashboard },
+          { id: 'fleet', label: 'Armada', icon: Truck },
+          { id: 'command-center', label: 'Beranda', icon: LayoutGrid },
           { id: 'docs', label: 'SOP Mesin', icon: BookOpen },
         ];
       case 'WASTE_BANK_OPERATOR':
@@ -90,15 +90,15 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         ];
       case 'FIELD_COORDINATOR':
         return [
-          { id: 'command-center', label: 'Peta Live', icon: LayoutDashboard, badge: overdueAlertCount > 0 ? overdueAlertCount : undefined },
-          { id: 'collector', label: 'Petugas', icon: Smartphone },
-          { id: 'fleet', label: 'Kendaraan', icon: Truck },
+          { id: 'command-center', label: 'Beranda', icon: LayoutGrid, badge: overdueAlertCount > 0 ? overdueAlertCount : undefined },
+          { id: 'collector', label: 'Petugas', icon: ClipboardList },
+          { id: 'fleet', label: 'Armada', icon: Truck },
           { id: 'complaints', label: 'Tiket SLA', icon: ShieldAlert, badge: openTicketsCount > 0 ? openTicketsCount : undefined },
         ];
       case 'VILLAGE_ADMIN':
         return [
-          { id: 'command-center', label: 'Dashboard', icon: LayoutDashboard, badge: overdueAlertCount > 0 ? overdueAlertCount : undefined },
-          { id: 'finance', label: 'Transparansi', icon: BarChart3 },
+          { id: 'command-center', label: 'Beranda', icon: LayoutGrid, badge: overdueAlertCount > 0 ? overdueAlertCount : undefined },
+          { id: 'finance', label: 'Keuangan', icon: BarChart3 },
           { id: 'citizen', label: 'Warga', icon: Home },
           { id: 'complaints', label: 'Aspirasi', icon: ShieldAlert, badge: openTicketsCount > 0 ? openTicketsCount : undefined },
         ];
@@ -106,8 +106,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       case 'TPS_MANAGER':
       default:
         return [
-          { id: 'command-center', label: 'Beranda', icon: LayoutDashboard, badge: overdueAlertCount > 0 ? overdueAlertCount : undefined },
-          { id: 'collector', label: 'Petugas', icon: Smartphone },
+          { id: 'command-center', label: 'Beranda', icon: LayoutGrid, badge: overdueAlertCount > 0 ? overdueAlertCount : undefined },
+          { id: 'collector', label: 'Petugas', icon: ClipboardList },
           { id: 'citizen', label: 'Warga', icon: Home },
           { id: 'tps-ops', label: 'TPS 3R', icon: Factory },
         ];
@@ -119,7 +119,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const isOtherActive = !primaryItemIds.includes(activeTab);
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-xl px-2 py-1.5 flex items-center justify-around safe-area-pb">
+    <nav
+      aria-label="Navigasi utama"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(15,23,42,0.05)] px-2 pt-2 pb-2 flex items-center justify-around safe-area-pb"
+    >
       {primaryItems.map((item) => {
         const Icon = item.icon;
         const isActive = activeTab === item.id;
@@ -127,19 +130,23 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <button
             key={item.id}
             onClick={() => setActiveTab(item.id)}
-            className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition cursor-pointer relative min-w-[58px] ${
-              isActive ? 'text-emerald-600 font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
+            className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition cursor-pointer relative min-w-[60px] min-h-[44px] ${
+              isActive ? 'text-[#047857] font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'
             }`}
           >
             <div className="relative">
-              <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
+              <Icon
+                className={`w-5 h-5 ${
+                  isActive ? 'stroke-[2.2] fill-[#047857]/15' : 'stroke-[1.8]'
+                }`}
+              />
               {item.badge !== undefined && (
-                <span className="absolute -top-1 -right-2 bg-rose-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border border-white shadow-sm">
+                <span className="absolute -top-1.5 -right-2.5 bg-[#DC2626] text-white text-[10px] font-extrabold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center border-2 border-white shadow-xs tabular-nums">
                   {item.badge}
                 </span>
               )}
             </div>
-            <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[62px]">{item.label}</span>
+            <span className="text-[11px] mt-1 tracking-tight truncate max-w-[68px]">{item.label}</span>
           </button>
         );
       })}
@@ -147,20 +154,20 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       {/* 5th Button: Open Full Role Menu Drawer */}
       <button
         onClick={onOpenMenu}
-        className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition cursor-pointer min-w-[58px] ${
-          isOtherActive ? 'text-emerald-600 font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
+        className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition cursor-pointer min-w-[60px] min-h-[44px] ${
+          isOtherActive ? 'text-[#047857] font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'
         }`}
         title="Buka Menu Lainnya"
       >
         <div className="relative">
-          <Menu className={`w-5 h-5 ${isOtherActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
+          <Menu className={`w-5 h-5 ${isOtherActive ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
           {openTicketsCount > 0 && !primaryItemIds.includes('complaints') && (
-            <span className="absolute -top-1 -right-2 bg-amber-500 text-slate-950 text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border border-white shadow-sm">
+            <span className="absolute -top-1.5 -right-2.5 bg-[#EAB308] text-slate-950 text-[10px] font-extrabold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center border-2 border-white shadow-xs tabular-nums">
               {openTicketsCount}
             </span>
           )}
         </div>
-        <span className="text-[10px] mt-0.5 tracking-tight">Menu Lain</span>
+        <span className="text-[11px] mt-1 tracking-tight whitespace-nowrap">Menu Lain</span>
       </button>
     </nav>
   );

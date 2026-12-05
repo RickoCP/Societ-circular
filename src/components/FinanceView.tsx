@@ -7,17 +7,168 @@ import React, { useMemo, useState } from 'react';
 import { useApp, getSubscriptionFeeRp } from '../context/AppContext';
 import { CashflowEntry, SubscriptionType } from '../types';
 import {
-  ArrowDownLeft,
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUp,
   ArrowUpRight,
-  CheckCircle,
+  BarChart3,
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  Clock,
   Coins,
+  Eye,
+  Factory,
+  FileText,
+  Fuel,
+  HardHat,
+  Home,
+  Info,
+  Leaf,
+  MoreVertical,
   Pencil,
   Plus,
+  Receipt,
+  Recycle,
   Search,
+  Settings,
+  ShieldCheck,
+  Store,
+  Tag,
   Trash2,
+  User,
+  Users,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
+
+const MONTHS_ID_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+const AVATAR_PALETTES = [
+  'bg-[#FFE4E6] text-[#BE123C]',
+  'bg-[#D8F5E5] text-[#0E6A42]',
+  'bg-[#DBEAFE] text-[#1D4ED8]',
+  'bg-[#EDE9FE] text-[#6D28D9]',
+  'bg-[#FEF0C7] text-[#9A5B13]',
+  'bg-[#E0F2FE] text-[#0369A1]',
+];
+
+function formatRp(amount: number): string {
+  const abs = Math.abs(Math.round(amount)).toLocaleString('id-ID');
+  return amount < 0 ? `-Rp${abs}` : `Rp${abs}`;
+}
+
+function formatShortDate(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  if (Number.isNaN(monthIdx) || monthIdx < 0 || monthIdx > 11 || Number.isNaN(day)) return isoDate;
+  return `${day} ${MONTHS_ID_SHORT[monthIdx]}`;
+}
+
+function getInitials(name: string): string {
+  const cleaned = name
+    .replace(/^(Ibu|Pak|Bapak|Hj\.|H\.)\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (cleaned.length === 0) return 'WG';
+  if (cleaned.length === 1) return cleaned[0].slice(0, 2).toUpperCase();
+  return `${cleaned[0][0]}${cleaned[cleaned.length - 1][0]}`.toUpperCase();
+}
+
+function getCategoryDisplay(entry: CashflowEntry): {
+  label: string;
+  pillClass: string;
+  iconBg: string;
+  icon: React.ReactNode;
+} {
+  if (entry.type === 'INCOME') {
+    switch (entry.category) {
+      case 'SUBSCRIPTION_IURAN':
+        return {
+          label: 'Iuran',
+          pillClass: 'bg-[#DDF7E9] text-[#046E42]',
+          iconBg: 'bg-[#E7F9EF] text-[#029459]',
+          icon: <Users className="w-4.5 h-4.5" />,
+        };
+      case 'RECYCLABLE_SALE':
+        return {
+          label: 'Penjualan',
+          pillClass: 'bg-[#DDF7E9] text-[#046E42]',
+          iconBg: 'bg-[#E7F9EF] text-[#029459]',
+          icon: <Recycle className="w-4.5 h-4.5" />,
+        };
+      case 'COMPOST_SALE':
+      case 'MAGGOT_SALE':
+        return {
+          label: 'Penjualan',
+          pillClass: 'bg-[#DDF7E9] text-[#046E42]',
+          iconBg: 'bg-[#E7F9EF] text-[#029459]',
+          icon: <Leaf className="w-4.5 h-4.5" />,
+        };
+      default:
+        return {
+          label: 'Pemasukan',
+          pillClass: 'bg-[#DDF7E9] text-[#046E42]',
+          iconBg: 'bg-[#E7F9EF] text-[#029459]',
+          icon: <Coins className="w-4.5 h-4.5" />,
+        };
+    }
+  }
+
+  switch (entry.category) {
+    case 'SALARY':
+      return {
+        label: 'Operasional',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <HardHat className="w-4.5 h-4.5" />,
+      };
+    case 'FUEL_MAINTENANCE':
+      return {
+        label: 'Operasional',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <Fuel className="w-4.5 h-4.5" />,
+      };
+    case 'ELECTRICITY_UTILITY':
+      return {
+        label: 'Operasional',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <Zap className="w-4.5 h-4.5" />,
+      };
+    default:
+      return {
+        label: 'Operasional',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <Receipt className="w-4.5 h-4.5" />,
+      };
+  }
+}
+
+function getPlanLabel(plan: SubscriptionType): string {
+  switch (plan) {
+    case 'RESIDENTIAL':
+      return 'Rumah tangga';
+    case 'BUSINESS_SMALL':
+      return 'Usaha kecil';
+    case 'BUSINESS_MEDIUM':
+      return 'Usaha menengah';
+    case 'BUSINESS_LARGE':
+      return 'Usaha besar';
+  }
+}
 
 export const FinanceView: React.FC = () => {
   const {
@@ -41,7 +192,14 @@ export const FinanceView: React.FC = () => {
   const canManageCashflow = ['TREASURER', 'TPS_MANAGER', 'SUPER_ADMIN'].includes(currentUser.role);
   const isVillageAuditor = currentUser.role === 'VILLAGE_ADMIN';
 
-  // Cashflow Modal State (Create / Edit)
+  // Cashflow filter & pagination state
+  const [cashSearch, setCashSearch] = useState('');
+  const [cashTypeFilter, setCashTypeFilter] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
+  const [showAllCashflow, setShowAllCashflow] = useState(false);
+  const [openCashMenuId, setOpenCashMenuId] = useState<string | null>(null);
+  const [detailEntry, setDetailEntry] = useState<CashflowEntry | null>(null);
+
+  // Cashflow Modal State (Create / Edit / Delete)
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [editingEntry, setEditingEntry] = useState<CashflowEntry | null>(null);
   const [entryTitle, setEntryTitle] = useState('');
@@ -50,11 +208,14 @@ export const FinanceView: React.FC = () => {
   const [entryCategory, setEntryCategory] = useState<CashflowEntry['category']>('SUBSCRIPTION_IURAN');
   const [entryDate, setEntryDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [entryRef, setEntryRef] = useState<string>('');
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deleteConfirmEntry, setDeleteConfirmEntry] = useState<CashflowEntry | null>(null);
 
-  // Subscriptions filter state
+  // Subscriptions filter & collapsible tariff state
   const [subSearch, setSubSearch] = useState('');
   const [subStatusFilter, setSubStatusFilter] = useState<'ALL' | 'PAID' | 'UNPAID'>('ALL');
+  const [tariffOpen, setTariffOpen] = useState(true);
+  const [showAllInvoices, setShowAllInvoices] = useState(false);
+  const [openInvMenuId, setOpenInvMenuId] = useState<string | null>(null);
   const [editingPlanHhId, setEditingPlanHhId] = useState<string | null>(null);
   const [selectedNewPlan, setSelectedNewPlan] = useState<SubscriptionType>('RESIDENTIAL');
 
@@ -62,10 +223,11 @@ export const FinanceView: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 4500);
+    setTimeout(() => setToastMsg(null), 4000);
   };
 
   const openCreateModal = () => {
+    setOpenCashMenuId(null);
     setEditingEntry(null);
     setEntryType('INCOME');
     setEntryCategory('SUBSCRIPTION_IURAN');
@@ -77,6 +239,8 @@ export const FinanceView: React.FC = () => {
   };
 
   const openEditModal = (entry: CashflowEntry) => {
+    setOpenCashMenuId(null);
+    setDetailEntry(null);
     setEditingEntry(entry);
     setEntryType(entry.type);
     setEntryCategory(entry.category);
@@ -111,7 +275,7 @@ export const FinanceView: React.FC = () => {
         amountRp: entryAmount,
       });
       showToast(
-        `Mutasi kas ${entryType === 'INCOME' ? 'Pemasukan' : 'Pengeluaran'} Rp ${entryAmount.toLocaleString('id-ID')} berhasil dicatat.`
+        `Mutasi kas ${entryType === 'INCOME' ? 'Pemasukan' : 'Pengeluaran'} ${formatRp(entryAmount)} berhasil dicatat.`
       );
     }
 
@@ -120,43 +284,85 @@ export const FinanceView: React.FC = () => {
     setEntryTitle('');
   };
 
-  const handleDeleteEntry = (id: string) => {
+  const handleDeleteEntry = (entry: CashflowEntry) => {
     if (!canManageCashflow) return;
-    deleteCashflowEntry(id);
-    setDeleteConfirmId(null);
-    showToast('Mutasi kas berhasil dihapus dan dicatat di Jejak Audit.');
+    deleteCashflowEntry(entry.id);
+    setDeleteConfirmEntry(null);
+    showToast(`Mutasi kas "${entry.title}" dihapus dan dicatat di Jejak Audit.`);
   };
 
-  // Merge subscription invoices with households so newly added households are also shown
+  // Filtered cashflow list
+  const filteredCashflow = useMemo(() => {
+    const q = cashSearch.trim().toLowerCase();
+    return cashflow.filter((entry) => {
+      if (cashTypeFilter !== 'ALL' && entry.type !== cashTypeFilter) return false;
+      if (!q) return true;
+      return (
+        entry.title.toLowerCase().includes(q) ||
+        (entry.referenceNo || '').toLowerCase().includes(q) ||
+        entry.category.toLowerCase().includes(q) ||
+        entry.date.toLowerCase().includes(q)
+      );
+    });
+  }, [cashflow, cashSearch, cashTypeFilter]);
+
+  const visibleCashflow =
+    showAllCashflow || cashSearch.trim() !== '' || cashTypeFilter !== 'ALL'
+      ? filteredCashflow
+      : filteredCashflow.slice(0, 6);
+
+  // Merge subscription invoices with households
   const invoiceRows = useMemo(() => {
     const invoiceByHhId = new Map(subscriptionInvoices.map((inv) => [inv.householdId, inv]));
-    return households.filter(h => h.active).map((hh) => {
-      const existing = invoiceByHhId.get(hh.id);
-      if (existing) {
+    return households
+      .filter((h) => h.active)
+      .map((hh) => {
+        const existing = invoiceByHhId.get(hh.id);
+        if (existing) {
+          return {
+            ...existing,
+            headName: hh.headName,
+            rt: hh.rt,
+            rw: hh.rw,
+            plan: hh.subscriptionPlan,
+            amountRp: getSubscriptionFeeRp(hh.subscriptionPlan),
+          };
+        }
         return {
-          ...existing,
+          id: `inv_${hh.id}_202611`,
+          invoiceNo: `INV-202611-${hh.code.slice(-4)}`,
+          householdId: hh.id,
+          householdCode: hh.code,
           headName: hh.headName,
           rt: hh.rt,
           rw: hh.rw,
           plan: hh.subscriptionPlan,
+          period: 'November 2026',
           amountRp: getSubscriptionFeeRp(hh.subscriptionPlan),
+          status: 'UNPAID' as const,
         };
-      }
-      return {
-        id: `inv_${hh.id}_202611`,
-        invoiceNo: `INV-202611-${hh.code.slice(-4)}`,
-        householdId: hh.id,
-        householdCode: hh.code,
-        headName: hh.headName,
-        rt: hh.rt,
-        rw: hh.rw,
-        plan: hh.subscriptionPlan,
-        period: 'November 2026',
-        amountRp: getSubscriptionFeeRp(hh.subscriptionPlan),
-        status: 'UNPAID' as const,
-      };
-    });
+      });
   }, [households, subscriptionInvoices]);
+
+  const invoiceSummary = useMemo(() => {
+    let paidCount = 0;
+    let unpaidCount = 0;
+    let collectedRp = 0;
+    let remainingRp = 0;
+    invoiceRows.forEach((inv) => {
+      if (inv.status === 'PAID') {
+        paidCount += 1;
+        collectedRp += inv.amountRp;
+      } else {
+        unpaidCount += 1;
+        remainingRp += inv.amountRp;
+      }
+    });
+    const totalCount = invoiceRows.length;
+    const paidPercent = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
+    const period = invoiceRows[0]?.period || 'November 2026';
+    return { paidCount, unpaidCount, collectedRp, remainingRp, totalCount, paidPercent, period };
+  }, [invoiceRows]);
 
   const filteredInvoices = useMemo(() => {
     return invoiceRows.filter((inv) => {
@@ -173,465 +379,1104 @@ export const FinanceView: React.FC = () => {
     });
   }, [invoiceRows, subStatusFilter, subSearch]);
 
-  // Totals using persisted cashflow from AppContext
-  const totalIncome = cashflow
-    .filter((c) => c.type === 'INCOME')
-    .reduce((sum, item) => sum + item.amountRp, 0);
+  const visibleInvoices =
+    showAllInvoices || subSearch.trim() !== '' || subStatusFilter !== 'ALL'
+      ? filteredInvoices
+      : filteredInvoices.slice(0, 6);
 
-  const totalExpense = cashflow
-    .filter((c) => c.type === 'EXPENSE')
-    .reduce((sum, item) => sum + item.amountRp, 0);
+  // Totals using persisted cashflow from AppContext
+  const totalIncome = useMemo(
+    () => cashflow.filter((c) => c.type === 'INCOME').reduce((sum, item) => sum + item.amountRp, 0),
+    [cashflow]
+  );
+
+  const totalExpense = useMemo(
+    () => cashflow.filter((c) => c.type === 'EXPENSE').reduce((sum, item) => sum + item.amountRp, 0),
+    [cashflow]
+  );
 
   const netBalance = totalIncome - totalExpense;
 
   // Dynamic managed waste approximation from weighings, batches & inventory
-  const totalKgManaged = Math.max(
-    1,
-    weighings.reduce((s, w) => s + w.netKg, 0) +
-      batches.reduce((s, b) => s + b.inputKg, 0) +
-      inventory.reduce((s, i) => s + i.currentStockKg, 0)
+  const totalKgManaged = useMemo(
+    () =>
+      Math.max(
+        1,
+        weighings.reduce((s, w) => s + w.netKg, 0) +
+          batches.reduce((s, b) => s + b.inputKg, 0) +
+          inventory.reduce((s, i) => s + i.currentStockKg, 0)
+      ),
+    [weighings, batches, inventory]
   );
+
   const costPerKg = Math.round(totalExpense / totalKgManaged);
   const revenuePerKg = Math.round(totalIncome / totalKgManaged);
   const opexCoverageRatio = Math.round((totalIncome / (totalExpense || 1)) * 100);
+  const unitSpread = costPerKg - revenuePerKg;
+  const maxUnitMetric = Math.max(1, costPerKg, revenuePerKg);
+  const costBarPct = Math.round((costPerKg / maxUnitMetric) * 100);
+  const revBarPct = Math.round((revenuePerKg / maxUnitMetric) * 100);
+
+  // SVG Donut geometry for OPEX Coverage
+  const ringRadius = 38;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - Math.min(100, Math.max(0, opexCoverageRatio)) / 100);
+
+  const roleBadgeLabel = canManageCashflow ? 'Mode Admin' : isVillageAuditor ? 'Mode Audit' : 'Mode Pantau';
 
   return (
-    <div className="space-y-6">
+    <div
+      className="space-y-4 pb-6"
+      onClick={() => {
+        if (openCashMenuId) setOpenCashMenuId(null);
+        if (openInvMenuId) setOpenInvMenuId(null);
+      }}
+    >
       {/* Toast Notice */}
       {toastMsg && (
-        <div className="bg-emerald-600 text-white p-3.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-between shadow-lg animate-fadeIn">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-5 h-5 text-emerald-200 shrink-0" />
-            <span>{toastMsg}</span>
+        <div className="bg-[#029459] text-white px-4 py-3 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-lg animate-fadeIn">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#A7F3D0] shrink-0" />
+            <span className="truncate">{toastMsg}</span>
           </div>
-          <button onClick={() => setToastMsg(null)} className="text-xs bg-emerald-700 px-2.5 py-1 rounded-lg cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            className="text-xs bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-lg cursor-pointer shrink-0 whitespace-nowrap"
+          >
             Tutup
           </button>
         </div>
       )}
 
-      {/* Role Authorization Status Banner */}
-      <div
-        className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-          canManageCashflow
-            ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-200'
-            : isVillageAuditor
-            ? 'bg-blue-950/40 border-blue-700/60 text-blue-200'
-            : 'bg-slate-900 border-slate-800 text-slate-300'
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
-              canManageCashflow ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-300'
-            }`}
-          >
-            {canManageCashflow ? 'KAS' : isVillageAuditor ? 'BPD' : 'PUB'}
-          </div>
-          <div>
-            <div className="font-bold flex items-center gap-2">
-              <span>
-                {canManageCashflow
-                  ? `Hak Akses Otoritas Keuangan: ${currentUser.roleLabel}`
-                  : isVillageAuditor
-                  ? 'Hak Akses: Pengawasan & Audit Transparansi Desa'
-                  : 'Hak Akses: Transparansi Publik & Nasabah (Read-Only)'}
-              </span>
-            </div>
-            <p className="text-[11px] opacity-80 mt-0.5">
-              {canManageCashflow
-                ? 'Anda berwenang menambah, mengubah, dan menghapus mutasi kas serta memvalidasi penerimaan iuran.'
-                : isVillageAuditor
-                ? 'Akses pengawasan laporan berkala untuk transparansi APBDes dan alokasi dana kelola sampah desa.'
-                : 'Laporan arus kas dan kelayakan biaya disajikan terbuka untuk menjamin akuntabilitas warga & mitra.'}
-            </p>
-          </div>
-        </div>
-
-        {canManageCashflow && (
-          <button
-            onClick={openCreateModal}
-            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Mutasi Kas</span>
-          </button>
-        )}
-      </div>
-
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
-            <Coins className="w-6 h-6 text-emerald-600" />
-            <span>Manajemen Keuangan & Iuran TPS 3R</span>
+      {/* Compact Top Header */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Coins className="w-6 h-6 text-[#029459] shrink-0" />
+          <h1 className="text-[22px] sm:text-2xl font-extrabold text-[#0E1E19] tracking-tight truncate">
+            Keuangan & Iuran
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Buku kas operasional, tagihan iuran langganan warga & UMKM, serta analisis kelayakan biaya per kg sampah.
-          </p>
         </div>
 
-        {/* Sub-tab navigation */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-semibold overflow-x-auto custom-scroll max-w-full shrink-0 whitespace-nowrap">
-          <button
-            onClick={() => setActiveSubTab('CASHFLOW')}
-            className={`px-3 py-1.5 rounded-lg cursor-pointer transition shrink-0 ${
-              activeSubTab === 'CASHFLOW' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Arus Kas (Cashflow)
-          </button>
-          <button
-            onClick={() => setActiveSubTab('SUBSCRIPTIONS')}
-            className={`px-3 py-1.5 rounded-lg cursor-pointer transition shrink-0 ${
-              activeSubTab === 'SUBSCRIPTIONS' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Iuran Warga & Mitra
-          </button>
-          <button
-            onClick={() => setActiveSubTab('METRICS')}
-            className={`px-3 py-1.5 rounded-lg cursor-pointer transition shrink-0 ${
-              activeSubTab === 'METRICS' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Analisis Biaya (Cost/Kg)
-          </button>
-        </div>
+        <span
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 whitespace-nowrap ${
+            canManageCashflow
+              ? 'bg-[#D8F8E7] text-[#046E42]'
+              : isVillageAuditor
+              ? 'bg-[#DBEAFE] text-[#1D4ED8]'
+              : 'bg-[#E9F0ED] text-[#455C53]'
+          }`}
+          title={currentUser.roleLabel}
+        >
+          {canManageCashflow ? (
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>{roleBadgeLabel}</span>
+        </span>
       </div>
 
-      {/* Top 3 KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>Total Pemasukan Operasional</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-              <ArrowDownLeft className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
-            Rp {totalIncome.toLocaleString('id-ID')}
-          </div>
-          <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-            Iuran Warga + Penjualan Recyclables
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>Total Beban Biaya (OPEX)</span>
-            <div className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
-              <ArrowUpRight className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-rose-600 mt-2">
-            Rp {totalExpense.toLocaleString('id-ID')}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            Gaji Staff + BBM Armada + Utilitas
-          </div>
-        </div>
-
-        <div className="bg-gradient-to-br from-slate-900 to-emerald-950 text-white p-5 rounded-2xl shadow-sm border border-slate-800">
-          <div className="flex items-center justify-between text-emerald-200 text-xs">
-            <span>Surplus / Saldo Kas Bersih</span>
-            <Wallet className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="text-2xl font-black text-emerald-400 mt-2">
-            Rp {netBalance.toLocaleString('id-ID')}
-          </div>
-          <div className="text-[11px] text-slate-300 mt-1">
-            Rasio OPEX Coverage: <strong>{opexCoverageRatio}%</strong>
-          </div>
-        </div>
+      {/* 3-Tab Segmented Navigation */}
+      <div className="bg-[#F2F7F5] p-1 rounded-2xl border border-[#DCE8E2] grid grid-cols-3 gap-1">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('CASHFLOW')}
+          className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            activeSubTab === 'CASHFLOW'
+              ? 'bg-[#029459] text-white shadow-[0_2px_8px_rgba(2,148,89,0.28)]'
+              : 'text-[#283E36] hover:text-[#0E1E19]'
+          }`}
+        >
+          <ArrowLeftRight className="w-4 h-4 shrink-0" />
+          <span>Arus Kas</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('SUBSCRIPTIONS')}
+          className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            activeSubTab === 'SUBSCRIPTIONS'
+              ? 'bg-[#029459] text-white shadow-[0_2px_8px_rgba(2,148,89,0.28)]'
+              : 'text-[#283E36] hover:text-[#0E1E19]'
+          }`}
+        >
+          <FileText className="w-4 h-4 shrink-0" />
+          <span>Iuran</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('METRICS')}
+          className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            activeSubTab === 'METRICS'
+              ? 'bg-[#029459] text-white shadow-[0_2px_8px_rgba(2,148,89,0.28)]'
+              : 'text-[#283E36] hover:text-[#0E1E19]'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4 shrink-0" />
+          <span>Analisis</span>
+        </button>
       </div>
 
-      {/* SUB-TAB 1: ARUS KAS / CASHFLOW */}
+      {/* ======================== SUB-TAB 1: ARUS KAS ======================== */}
       {activeSubTab === 'CASHFLOW' && (
-        <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-            <h2 className="text-base font-bold text-slate-900">
-              Buku Transaksi Kas Masuk & Kas Keluar ({cashflow.length} Transaksi)
+        <div className="space-y-4">
+          {/* Deep Forest-Green Cash Balance Hero */}
+          <div className="bg-gradient-to-br from-[#064E31] via-[#043D26] to-[#022E1C] text-white rounded-3xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(3,56,34,0.18)]">
+            <div className="flex items-center justify-between gap-4 pb-3.5 border-b border-white/12">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm text-[#CBEAD9] font-medium">
+                  <Wallet className="w-4 h-4 text-[#74E3AC] shrink-0" />
+                  <span>Saldo Kas Bersih</span>
+                </div>
+                <div
+                  className={`text-[26px] sm:text-3xl font-black tracking-tight mt-1 tabular-nums leading-none ${
+                    netBalance < 0 ? 'text-[#FFA7A7]' : 'text-[#7AF0B6]'
+                  }`}
+                >
+                  {formatRp(netBalance)}
+                </div>
+              </div>
+
+              <div className="border-l border-white/15 pl-4 min-w-[116px] sm:min-w-[160px] shrink-0">
+                <div className="text-[11px] sm:text-xs text-[#CBEAD9] font-medium">OPEX Coverage</div>
+                <div className="text-xl sm:text-2xl font-black text-white leading-tight mt-0.5 tabular-nums">
+                  {opexCoverageRatio}%
+                </div>
+                <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden mt-1.5">
+                  <div
+                    className="h-full rounded-full bg-[#66F0A3] transition-all duration-300"
+                    style={{ width: `${Math.min(100, Math.max(0, opexCoverageRatio))}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 divide-x divide-white/12 pt-3.5">
+              <div className="flex items-center gap-2.5 pr-3">
+                <div className="w-9 h-9 rounded-xl bg-[#D8F8E7] text-[#046E42] flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] text-[#CBEAD9]">Pemasukan</div>
+                  <div className="text-sm sm:text-base font-extrabold text-white truncate tabular-nums">
+                    {formatRp(totalIncome)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 pl-3.5">
+                <div className="w-9 h-9 rounded-xl bg-[#FFE4E6] text-[#BE123C] flex items-center justify-center shrink-0">
+                  <ArrowDown className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] text-[#CBEAD9]">Pengeluaran</div>
+                  <div className="text-sm sm:text-base font-extrabold text-white truncate tabular-nums">
+                    {formatRp(totalExpense)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Buku Kas Card */}
+          <div className="bg-white rounded-2xl border border-[#E2EBE7] shadow-[0_2px_10px_rgba(10,36,24,0.03)]">
+            {/* Header & + Catat Mutasi */}
+            <div className="p-3.5 sm:p-4 flex items-center justify-between gap-2 border-b border-[#EDF3F0]">
+              <div className="flex items-center gap-2 min-w-0">
+                <ClipboardList className="w-5 h-5 text-[#029459] shrink-0" />
+                <h2 className="text-[17px] font-extrabold text-[#0E1E19] tracking-tight truncate">Buku Kas</h2>
+                <span className="text-[11px] font-bold text-[#046E42] bg-[#DDF7E9] px-2.5 py-0.5 rounded-full whitespace-nowrap tabular-nums">
+                  {filteredCashflow.length} transaksi
+                </span>
+              </div>
+
+              {canManageCashflow && (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="min-h-[38px] px-3.5 bg-[#029459] hover:bg-[#027A48] active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-[0_2px_8px_rgba(2,148,89,0.22)] transition cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Catat Mutasi</span>
+                </button>
+              )}
+            </div>
+
+            {/* Search & Type Filter Strip */}
+            <div className="px-3.5 sm:px-4 py-3 border-b border-[#EDF3F0] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-[#6A8077] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={cashSearch}
+                  onChange={(e) => setCashSearch(e.target.value)}
+                  placeholder="Cari transaksi"
+                  className="w-full min-h-[40px] bg-[#FAFDFB] border border-[#D4E1DC] focus:border-[#029459] focus:bg-white rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+                />
+                {cashSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCashSearch('')}
+                    aria-label="Hapus pencarian transaksi"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7D9289] hover:text-[#0E1E19] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="bg-[#F2F7F5] p-1 rounded-xl border border-[#DCE8E2] grid grid-cols-3 gap-1 shrink-0 sm:w-56">
+                {(
+                  [
+                    { key: 'ALL', label: 'Semua' },
+                    { key: 'INCOME', label: 'Masuk' },
+                    { key: 'EXPENSE', label: 'Keluar' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setCashTypeFilter(item.key)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      cashTypeFilter === item.key
+                        ? 'bg-[#029459] text-white shadow-xs'
+                        : 'text-[#395148] hover:text-[#0E1E19]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Transaction Rows */}
+            {visibleCashflow.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="text-sm font-bold text-[#0E1E19]">Tidak ada transaksi ditemukan</p>
+                <p className="text-xs text-[#647B72] mt-1">
+                  Ubah kata kunci pencarian atau filter jenis transaksi.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EDF3F0]">
+                {visibleCashflow.map((entry) => {
+                  const cat = getCategoryDisplay(entry);
+                  const isMenuOpen = openCashMenuId === entry.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="px-3.5 sm:px-4 py-3 flex items-center gap-3 hover:bg-[#F9FCFB] transition"
+                    >
+                      {/* Category Icon Square */}
+                      <button
+                        type="button"
+                        onClick={() => setDetailEntry(entry)}
+                        aria-label={`Detail ${entry.title}`}
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 cursor-pointer ${cat.iconBg}`}
+                      >
+                        {cat.icon}
+                      </button>
+
+                      {/* Title & Date */}
+                      <div className="flex-1 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setDetailEntry(entry)}
+                          className="text-[14px] sm:text-[15px] font-bold text-[#0E1E19] hover:text-[#029459] transition truncate block max-w-full text-left cursor-pointer leading-snug"
+                        >
+                          {entry.title}
+                        </button>
+                        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[#647B72] mt-0.5">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3 h-3 shrink-0" />
+                            <span>{formatShortDate(entry.date)}</span>
+                          </span>
+                          {entry.referenceNo && (
+                            <span className="hidden sm:inline font-mono text-[#7D9289]">· {entry.referenceNo}</span>
+                          )}
+                          <span
+                            className={`sm:hidden text-[10px] font-bold px-2 py-0.5 rounded-full ${cat.pillClass}`}
+                          >
+                            {cat.label}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Category Badge (sm+) */}
+                      <span
+                        className={`hidden sm:inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 whitespace-nowrap ${cat.pillClass}`}
+                      >
+                        {cat.label}
+                      </span>
+
+                      {/* Signed Amount & Action Menu */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`text-[13px] sm:text-[15px] font-extrabold tabular-nums whitespace-nowrap ${
+                            entry.type === 'INCOME' ? 'text-[#047857]' : 'text-[#BE123C]'
+                          }`}
+                        >
+                          {entry.type === 'INCOME' ? '+' : '-'}
+                          {formatRp(Math.abs(entry.amountRp))}
+                        </span>
+
+                        <div className="relative">
+                          <button
+                            type="button"
+                            aria-label={`Opsi mutasi ${entry.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenCashMenuId(isMenuOpen ? null : entry.id);
+                            }}
+                            className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-[#5D736A] hover:text-[#0E1E19] hover:bg-[#EFF5F2] cursor-pointer"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+
+                          {isMenuOpen && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-0 top-9 z-30 w-44 bg-white rounded-xl border border-[#DCE8E2] shadow-xl py-1.5 text-xs font-semibold text-[#1E352D] animate-fadeIn"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenCashMenuId(null);
+                                  setDetailEntry(entry);
+                                }}
+                                className="w-full px-3.5 py-2 text-left hover:bg-[#F4F9F6] flex items-center gap-2 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#5D736A]" />
+                                <span>Detail Mutasi</span>
+                              </button>
+                              {canManageCashflow && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(entry)}
+                                    className="w-full px-3.5 py-2 text-left hover:bg-[#F4F9F6] flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5 text-[#029459]" />
+                                    <span>Edit Mutasi</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenCashMenuId(null);
+                                      setDeleteConfirmEntry(entry);
+                                    }}
+                                    className="w-full px-3.5 py-2 text-left hover:bg-[#FFF1F2] text-[#BE123C] flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Hapus Mutasi</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Expand / Collapse Footer */}
+            {filteredCashflow.length > 6 && cashSearch.trim() === '' && cashTypeFilter === 'ALL' && (
+              <div className="p-3 border-t border-[#EDF3F0]">
+                <button
+                  type="button"
+                  onClick={() => setShowAllCashflow((prev) => !prev)}
+                  className="w-full min-h-[42px] rounded-xl bg-[#E9F9F0] hover:bg-[#D8F4E5] text-[#046E42] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>
+                    {showAllCashflow
+                      ? 'Tampilkan lebih ringkas'
+                      : `Lihat semua ${filteredCashflow.length} transaksi`}
+                  </span>
+                  <ArrowRight className={`w-4 h-4 transition-transform ${showAllCashflow ? 'rotate-90' : ''}`} />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ======================== SUB-TAB 2: IURAN ======================== */}
+      {activeSubTab === 'SUBSCRIPTIONS' && (
+        <div className="space-y-4">
+          {/* Deep Forest-Green Billing Period Hero */}
+          <div className="bg-gradient-to-br from-[#064E31] via-[#043D26] to-[#022E1C] text-white rounded-3xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(3,56,34,0.18)]">
+            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-white mb-3">
+              Iuran {invoiceSummary.period}
             </h2>
-            {canManageCashflow && (
-              <button
-                onClick={openCreateModal}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Catat Mutasi</span>
-              </button>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              {/* Left: Counts & Progress Bar */}
+              <div className="sm:col-span-7 space-y-3">
+                <div className="grid grid-cols-2 divide-x divide-white/15">
+                  <div className="flex items-center gap-2.5 pr-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#D8F8E7] text-[#046E42] flex items-center justify-center shrink-0">
+                      <Check className="w-5 h-5 stroke-[2.6]" />
+                    </div>
+                    <div>
+                      <div className="text-2xl font-black leading-none tabular-nums">
+                        {invoiceSummary.paidCount}
+                      </div>
+                      <div className="text-xs text-[#CBEAD9] mt-0.5">Lunas</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 pl-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] text-[#B45309] flex items-center justify-center shrink-0">
+                      <Clock className="w-5 h-5 stroke-[2.2]" />
+                    </div>
+                    <div>
+                      <div className="text-2xl font-black leading-none tabular-nums">
+                        {invoiceSummary.unpaidCount}
+                      </div>
+                      <div className="text-xs text-[#CBEAD9] mt-0.5">Belum bayar</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dual-tone progress bar */}
+                <div className="w-full h-5 rounded-full bg-[#FDE28A] overflow-hidden relative p-0.5">
+                  <div
+                    className="h-full rounded-full bg-[#14C46A] transition-all duration-300 flex items-center justify-center"
+                    style={{ width: `${Math.max(14, invoiceSummary.paidPercent)}%` }}
+                  >
+                    <span className="text-[11px] font-black text-white tabular-nums">
+                      {invoiceSummary.paidPercent}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Rupiah Totals */}
+              <div className="sm:col-span-5 sm:border-l sm:border-white/15 sm:pl-4 grid grid-cols-2 sm:grid-cols-1 gap-3 pt-3 sm:pt-0 border-t sm:border-t-0 border-white/12">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-white/10 text-[#86EFAC] flex items-center justify-center shrink-0">
+                    <Coins className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#CBEAD9]">Terkumpul</div>
+                    <div className="text-sm sm:text-lg font-extrabold text-white truncate tabular-nums">
+                      {formatRp(invoiceSummary.collectedRp)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-white/10 text-[#FDE68A] flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#CBEAD9]">Tagihan tersisa</div>
+                    <div className="text-sm sm:text-lg font-extrabold text-white truncate tabular-nums">
+                      {formatRp(invoiceSummary.remainingRp)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Collapsible Tarif Layanan / bulan Card */}
+          <div className="bg-white rounded-2xl border border-[#E2EBE7] p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(10,36,24,0.03)]">
+            <button
+              type="button"
+              onClick={() => setTariffOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <Tag className="w-4.5 h-4.5 text-[#029459]" />
+                <h3 className="text-[16px] font-extrabold text-[#0E1E19] tracking-tight">Tarif Layanan / bulan</h3>
+              </div>
+              <span className="w-8 h-8 rounded-lg hover:bg-[#F2F7F5] flex items-center justify-center text-[#546B62]">
+                {tariffOpen ? <ChevronUp className="w-4.5 h-4.5" /> : <ChevronDown className="w-4.5 h-4.5" />}
+              </span>
+            </button>
+
+            {tariffOpen && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mt-3">
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#FAFDFB] border border-[#E5EFEA] flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#E6FAF0] text-[#029459] flex items-center justify-center shrink-0">
+                    <Home className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#546B62] truncate">Rumah tangga</div>
+                    <div className="text-sm font-extrabold text-[#0E1E19] tabular-nums">Rp25.000</div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#FAFDFB] border border-[#E5EFEA] flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#E0F2FE] text-[#0284C7] flex items-center justify-center shrink-0">
+                    <Store className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#546B62] truncate">Usaha kecil</div>
+                    <div className="text-sm font-extrabold text-[#0E1E19] tabular-nums">Rp75.000</div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#FAFDFB] border border-[#E5EFEA] flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#EDE9FE] text-[#7C3AED] flex items-center justify-center shrink-0">
+                    <Building2 className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#546B62] truncate">Usaha menengah</div>
+                    <div className="text-sm font-extrabold text-[#0E1E19] tabular-nums">Rp150.000</div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#FAFDFB] border border-[#E5EFEA] flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#FEF3C7] text-[#D97706] flex items-center justify-center shrink-0">
+                    <Factory className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#546B62] truncate">Usaha besar</div>
+                    <div className="text-sm font-extrabold text-[#0E1E19] tabular-nums">Rp350.000</div>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[640px]">
-              <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] font-bold border-y border-slate-200">
-                <tr>
-                  <th className="p-3">Tanggal</th>
-                  <th className="p-3">No. Referensi</th>
-                  <th className="p-3">Uraian Transaksi</th>
-                  <th className="p-3">Kategori</th>
-                  <th className="p-3 text-right">Nominal (Rp)</th>
-                  {canManageCashflow && <th className="p-3 text-right">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium">
-                {cashflow.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-slate-50/80">
-                    <td className="p-3 font-mono text-slate-600">{entry.date}</td>
-                    <td className="p-3 font-mono text-slate-500">{entry.referenceNo || '-'}</td>
-                    <td className="p-3 font-bold text-slate-900">{entry.title}</td>
-                    <td className="p-3">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {entry.category}
-                      </span>
-                    </td>
-                    <td
-                      className={`p-3 text-right font-extrabold ${
-                        entry.type === 'INCOME' ? 'text-emerald-600' : 'text-rose-600'
-                      }`}
-                    >
-                      {entry.type === 'INCOME' ? '+' : '-'}Rp {entry.amountRp.toLocaleString('id-ID')}
-                    </td>
-                    {canManageCashflow && (
-                      <td className="p-3 text-right">
-                        {deleteConfirmId === entry.id ? (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              onClick={() => handleDeleteEntry(entry.id)}
-                              className="px-2 py-1 bg-rose-600 text-white rounded text-[10px] font-bold cursor-pointer"
-                            >
-                              Ya, Hapus
-                            </button>
-                            <button
-                              onClick={() => setDeleteConfirmId(null)}
-                              className="px-2 py-1 bg-slate-200 text-slate-700 rounded text-[10px] font-bold cursor-pointer"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              onClick={() => openEditModal(entry)}
-                              title="Edit Mutasi Kas"
-                              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer transition"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setDeleteConfirmId(entry.id)}
-                              title="Hapus Mutasi Kas"
-                              className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* SUB-TAB 2: IURAN WARGA & MITRA */}
-      {activeSubTab === 'SUBSCRIPTIONS' && (
-        <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200 shadow-sm space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Tarif & Tagihan Iuran Rutin Layanan Sampah</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Status tagihan dinamis tersinkronisasi ke Buku Kas & Jejak Audit saat pelunasan dicatat.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  value={subSearch}
-                  onChange={(e) => setSubSearch(e.target.value)}
-                  placeholder="Cari nama / kode..."
-                  className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs w-44"
-                />
+          {/* Tagihan Warga & Mitra Card */}
+          <div className="bg-white rounded-2xl border border-[#E2EBE7] shadow-[0_2px_10px_rgba(10,36,24,0.03)]">
+            <div className="p-3.5 sm:p-4 border-b border-[#EDF3F0] space-y-3">
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 text-[#029459]" />
+                <h3 className="text-[17px] font-extrabold text-[#0E1E19] tracking-tight">Tagihan Warga & Mitra</h3>
               </div>
-              <select
-                value={subStatusFilter}
-                onChange={(e) => setSubStatusFilter(e.target.value as 'ALL' | 'PAID' | 'UNPAID')}
-                className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold"
-              >
-                <option value="ALL">Semua Status</option>
-                <option value="PAID">Lunas ({invoiceRows.filter((i) => i.status === 'PAID').length})</option>
-                <option value="UNPAID">Belum Bayar ({invoiceRows.filter((i) => i.status === 'UNPAID').length})</option>
-              </select>
-            </div>
-          </div>
 
-          {/* Pricing Tier Plans Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="font-bold text-slate-800 block">Residential (Rumah Tangga)</span>
-              <div className="text-lg font-black text-emerald-600 mt-1">Rp 25.000 / bln</div>
-              <p className="text-[10px] text-slate-400 mt-0.5">Pengambilan organik tiap hari + residu 2x seminggu</p>
+              {/* Search & Status Filter Pills */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-[#6A8077] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={subSearch}
+                    onChange={(e) => setSubSearch(e.target.value)}
+                    placeholder="Cari nama / kode warga"
+                    className="w-full min-h-[40px] bg-[#FAFDFB] border border-[#D4E1DC] focus:border-[#029459] focus:bg-white rounded-xl pl-9 pr-8 text-xs sm:text-sm text-[#0E1E19] placeholder:text-[#7D9289] outline-none transition"
+                  />
+                  {subSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setSubSearch('')}
+                      aria-label="Hapus pencarian tagihan"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7D9289] hover:text-[#0E1E19] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-0.5 sm:pb-0 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSubStatusFilter('ALL')}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer tabular-nums ${
+                      subStatusFilter === 'ALL'
+                        ? 'bg-[#029459] text-white shadow-xs'
+                        : 'bg-[#F2F7F5] text-[#395148] hover:bg-[#E4EFEA]'
+                    }`}
+                  >
+                    Semua ({invoiceSummary.totalCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubStatusFilter('PAID')}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer tabular-nums ${
+                      subStatusFilter === 'PAID'
+                        ? 'bg-[#029459] text-white shadow-xs'
+                        : 'bg-[#E9F9F0] text-[#046E42] hover:bg-[#D5F3E3]'
+                    }`}
+                  >
+                    Lunas ({invoiceSummary.paidCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubStatusFilter('UNPAID')}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer tabular-nums ${
+                      subStatusFilter === 'UNPAID'
+                        ? 'bg-[#D97706] text-white shadow-xs'
+                        : 'bg-[#FEF3C7] text-[#9A5B13] hover:bg-[#FDE68A]'
+                    }`}
+                  >
+                    Belum Bayar ({invoiceSummary.unpaidCount})
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="font-bold text-slate-800 block">Business Small (Warung / Toko)</span>
-              <div className="text-lg font-black text-blue-600 mt-1">Rp 75.000 / bln</div>
-              <p className="text-[10px] text-slate-400 mt-0.5">Volume &le;50 Liter / hari, anorganik terpilah</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="font-bold text-slate-800 block">Business Medium (Resto / Cafe)</span>
-              <div className="text-lg font-black text-purple-600 mt-1">Rp 150.000 / bln</div>
-              <p className="text-[10px] text-slate-400 mt-0.5">Volume &le;150 Liter / hari, limbah dapur bersih</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="font-bold text-slate-800 block">Business Large (Pabrik / Hotel)</span>
-              <div className="text-lg font-black text-amber-600 mt-1">Rp 350.000 / bln</div>
-              <p className="text-[10px] text-slate-400 mt-0.5">Penjemputan bak kontainer dedicated</p>
-            </div>
-          </div>
-
-          {/* Dynamic Invoices Table */}
-          <div className="overflow-x-auto mt-4">
-            <table className="w-full text-left text-xs min-w-[700px]">
-              <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] font-bold border-y border-slate-200">
-                <tr>
-                  <th className="p-3">No. Invoice</th>
-                  <th className="p-3">Pelanggan</th>
-                  <th className="p-3">Paket Layanan</th>
-                  <th className="p-3">Periode</th>
-                  <th className="p-3 text-right">Tagihan</th>
-                  <th className="p-3 text-center">Status</th>
-                  {canManageCashflow && <th className="p-3 text-right">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium">
-                {filteredInvoices.map((inv) => {
+            {/* Invoices List */}
+            {visibleInvoices.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="text-sm font-bold text-[#0E1E19]">Tagihan tidak ditemukan</p>
+                <p className="text-xs text-[#647B72] mt-1">
+                  Coba ubah filter status atau kata kunci pencarian warga.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EDF3F0]">
+                {visibleInvoices.map((inv, idx) => {
                   const isPaid = inv.status === 'PAID';
+                  const isMenuOpen = openInvMenuId === inv.id;
+                  const palette = AVATAR_PALETTES[idx % AVATAR_PALETTES.length];
+
                   return (
-                    <tr key={inv.id} className="hover:bg-slate-50/80">
-                      <td className="p-3 font-mono text-slate-500">{inv.invoiceNo}</td>
-                      <td className="p-3">
-                        <div className="font-bold text-slate-900">{inv.headName}</div>
-                        <div className="text-[10px] text-slate-400">
-                          {inv.householdCode} • {inv.rt}/{inv.rw}
+                    <div
+                      key={inv.id}
+                      className="px-3.5 sm:px-4 py-3 flex items-center gap-3 hover:bg-[#F9FCFB] transition"
+                    >
+                      {/* Initials Avatar */}
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center font-extrabold text-xs shrink-0 ${palette}`}
+                      >
+                        {getInitials(inv.headName)}
+                      </div>
+
+                      {/* Name & Code */}
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[14px] sm:text-[15px] font-bold text-[#0E1E19] truncate leading-snug">
+                          {inv.headName}
                         </div>
-                      </td>
-                      <td className="p-3 text-slate-700">
-                        <span className="font-semibold">{inv.plan}</span>
-                      </td>
-                      <td className="p-3 text-slate-600">{inv.period}</td>
-                      <td className="p-3 text-right font-bold text-slate-900">
-                        Rp {inv.amountRp.toLocaleString('id-ID')}
-                      </td>
-                      <td className="p-3 text-center">
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#647B72] mt-0.5 truncate">
+                          <User className="w-3 h-3 shrink-0" />
+                          <span className="font-mono">{inv.householdCode}</span>
+                          <span className="hidden md:inline">
+                            · {inv.rt}/{inv.rw} · {getPlanLabel(inv.plan)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Amount & Status */}
+                      <div className="text-right shrink-0">
+                        <div className="text-[13px] sm:text-[15px] font-extrabold text-[#0E1E19] tabular-nums">
+                          {formatRp(inv.amountRp)}
+                        </div>
                         <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                          className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                            isPaid ? 'bg-[#D8F8E7] text-[#046E42]' : 'bg-[#FEF3C7] text-[#9A5B13]'
                           }`}
                         >
-                          {isPaid ? 'LUNAS' : 'BELUM BAYAR'}
+                          {isPaid ? 'Lunas' : 'Belum bayar'}
                         </span>
-                      </td>
-                      {canManageCashflow && (
-                        <td className="p-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                      </div>
+
+                      {/* Quick Action + Overflow Menu */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {canManageCashflow && !isPaid && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ok = recordSubscriptionPayment(inv.householdId, inv.period);
+                              if (ok) {
+                                showToast(
+                                  `Iuran ${inv.headName} sebesar ${formatRp(inv.amountRp)} dicatat lunas & masuk Arus Kas!`
+                                );
+                              }
+                            }}
+                            className="min-h-[34px] px-2.5 sm:px-3 bg-[#029459] hover:bg-[#027A48] active:scale-[0.98] text-white rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 shadow-xs transition cursor-pointer whitespace-nowrap"
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[2.6]" />
+                            <span className="hidden xs:inline sm:inline">Tandai Lunas</span>
+                            <span className="xs:hidden sm:hidden">Lunas</span>
+                          </button>
+                        )}
+
+                        {canManageCashflow && (
+                          <div className="relative">
                             <button
-                              onClick={() => {
-                                setEditingPlanHhId(inv.householdId);
-                                setSelectedNewPlan(inv.plan);
+                              type="button"
+                              aria-label={`Opsi tagihan ${inv.headName}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenInvMenuId(isMenuOpen ? null : inv.id);
                               }}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                              className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-[#5D736A] hover:text-[#0E1E19] hover:bg-[#EFF5F2] cursor-pointer"
                             >
-                              Ubah Paket
+                              <MoreVertical className="w-4 h-4" />
                             </button>
-                            {!isPaid && (
-                              <button
-                                onClick={() => {
-                                  const ok = recordSubscriptionPayment(inv.householdId, inv.period);
-                                  if (ok) {
-                                    showToast(
-                                      `Pembayaran iuran ${inv.headName} sebesar Rp ${inv.amountRp.toLocaleString('id-ID')} dicatat lunas & masuk Arus Kas!`
-                                    );
-                                  }
-                                }}
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer shadow-sm"
+
+                            {isMenuOpen && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute right-0 top-9 z-30 w-44 bg-white rounded-xl border border-[#DCE8E2] shadow-xl py-1.5 text-xs font-semibold text-[#1E352D] animate-fadeIn"
                               >
-                                Tandai Lunas
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenInvMenuId(null);
+                                    setEditingPlanHhId(inv.householdId);
+                                    setSelectedNewPlan(inv.plan);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left hover:bg-[#F4F9F6] flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Tag className="w-3.5 h-3.5 text-[#029459]" />
+                                  <span>Ubah Paket</span>
+                                </button>
+                                {!isPaid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenInvMenuId(null);
+                                      const ok = recordSubscriptionPayment(inv.householdId, inv.period);
+                                      if (ok) {
+                                        showToast(
+                                          `Iuran ${inv.headName} sebesar ${formatRp(inv.amountRp)} dicatat lunas!`
+                                        );
+                                      }
+                                    }}
+                                    className="w-full px-3.5 py-2 text-left hover:bg-[#ECFBF3] text-[#046E42] flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Tandai Lunas</span>
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
-                        </td>
-                      )}
-                    </tr>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
+
+            {/* Expand / Collapse Footer */}
+            {filteredInvoices.length > 6 && subSearch.trim() === '' && subStatusFilter === 'ALL' && (
+              <div className="p-3 border-t border-[#EDF3F0]">
+                <button
+                  type="button"
+                  onClick={() => setShowAllInvoices((prev) => !prev)}
+                  className="w-full min-h-[42px] rounded-xl bg-[#E9F9F0] hover:bg-[#D8F4E5] text-[#046E42] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>
+                    {showAllInvoices
+                      ? 'Tampilkan lebih ringkas'
+                      : `Lihat semua ${filteredInvoices.length} tagihan`}
+                  </span>
+                  <ArrowRight className={`w-4 h-4 transition-transform ${showAllInvoices ? 'rotate-90' : ''}`} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* SUB-TAB 3: ANALISIS BIAYA / METRIKS OPEX */}
+      {/* ======================== SUB-TAB 3: ANALISIS ======================== */}
       {activeSubTab === 'METRICS' && (
-        <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-6">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Efisiensi Biaya per Kg Sampah Terkelola</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Metrik operasional dinamis berdasarkan total sampah ditimbang, batching, stok gudang, dan mutasi kas TPS 3R Sukamaju.
-            </p>
+        <div className="space-y-4">
+          <p className="text-sm font-medium text-[#546B62]">Efisiensi operasional TPS 3R</p>
+
+          {/* Hero Managed Waste Card */}
+          <div className="bg-gradient-to-br from-[#064E31] via-[#043D26] to-[#022E1C] text-white rounded-3xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(3,56,34,0.18)] flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-[#047A4B] text-[#A7F3D0] flex items-center justify-center shrink-0">
+              <Recycle className="w-7 h-7" />
+            </div>
+            <div className="border-l border-white/15 pl-4 min-w-0">
+              <div className="text-xs sm:text-sm text-[#CBEAD9] font-medium">
+                Total sampah terkelola (estimasi)
+              </div>
+              <div className="text-[28px] sm:text-3xl font-black tracking-tight leading-tight mt-0.5 tabular-nums">
+                {totalKgManaged.toLocaleString('id-ID')} kg
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9CD7B8] mt-0.5">
+                Akumulasi timbangan, batch & stok
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 text-center">
-              <div className="text-xs text-slate-500 font-semibold">Total Sampah Terkelola</div>
-              <div className="text-2xl font-black text-slate-900 mt-2">{totalKgManaged.toLocaleString('id-ID')} kg</div>
-              <div className="text-[10px] text-emerald-600 mt-1">Akumulasi timbangan, batch & stok</div>
+          {/* 2-Column Unit Economics Cards */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-white rounded-2xl border border-[#E2EBE7] p-3.5 shadow-[0_2px_8px_rgba(10,36,24,0.03)] flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FFF0F1] text-[#E11D48] flex items-center justify-center shrink-0">
+                <Tag className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs text-[#546B62] font-medium truncate">Biaya per kg</div>
+                <div className="text-base sm:text-xl font-black text-[#BE123C] tabular-nums truncate mt-0.5">
+                  {formatRp(costPerKg)}/kg
+                </div>
+              </div>
             </div>
 
-            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 text-center">
-              <div className="text-xs text-slate-500 font-semibold">Beban Biaya per Kg (Cost per Kg)</div>
-              <div className="text-2xl font-black text-rose-600 mt-2">Rp {costPerKg.toLocaleString('id-ID')} / kg</div>
-              <div className="text-[10px] text-slate-400 mt-1">Gaji + BBM + Utilitas TPS</div>
+            <div className="bg-white rounded-2xl border border-[#E2EBE7] p-3.5 shadow-[0_2px_8px_rgba(10,36,24,0.03)] flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#E6FAF0] text-[#029459] flex items-center justify-center shrink-0">
+                <Coins className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs text-[#546B62] font-medium truncate">Pendapatan per kg</div>
+                <div className="text-base sm:text-xl font-black text-[#047857] tabular-nums truncate mt-0.5">
+                  {formatRp(revenuePerKg)}/kg
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Comparison + OPEX Coverage Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            {/* Biaya vs Pendapatan */}
+            <div className="space-y-3">
+              <div className="bg-white rounded-2xl border border-[#E2EBE7] p-4 shadow-[0_2px_8px_rgba(10,36,24,0.03)] space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4.5 h-4.5 text-[#029459]" />
+                  <h3 className="text-[16px] font-extrabold text-[#0E1E19] tracking-tight">Biaya vs Pendapatan</h3>
+                </div>
+
+                <div className="space-y-3 text-xs sm:text-sm">
+                  <div className="grid grid-cols-[80px_1fr_auto] items-center gap-3">
+                    <span className="font-semibold text-[#334B43]">Biaya</span>
+                    <div className="h-3 rounded-full bg-[#EDF3F0] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#F45B5B] transition-all duration-300"
+                        style={{ width: `${costBarPct}%` }}
+                      />
+                    </div>
+                    <span className="font-bold text-[#0E1E19] tabular-nums whitespace-nowrap">
+                      {formatRp(costPerKg)}/kg
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-[80px_1fr_auto] items-center gap-3">
+                    <span className="font-semibold text-[#334B43]">Pendapatan</span>
+                    <div className="h-3 rounded-full bg-[#EDF3F0] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#10B968] transition-all duration-300"
+                        style={{ width: `${revBarPct}%` }}
+                      />
+                    </div>
+                    <span className="font-bold text-[#0E1E19] tabular-nums whitespace-nowrap">
+                      {formatRp(revenuePerKg)}/kg
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Unit Spread Callout */}
+              <div
+                className={`rounded-2xl border p-3.5 flex items-center gap-3 ${
+                  unitSpread > 0
+                    ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#9F1239]'
+                    : 'bg-[#ECFBF3] border-[#A7F3D0] text-[#065F46]'
+                }`}
+              >
+                <div className="shrink-0">
+                  {unitSpread > 0 ? (
+                    <AlertTriangle className="w-5 h-5 text-[#E11D48]" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-[#029459]" />
+                  )}
+                </div>
+                <div className="border-l border-current/15 pl-3">
+                  <div className="text-sm font-extrabold tabular-nums">
+                    {unitSpread > 0
+                      ? `Selisih biaya ${formatRp(unitSpread)}/kg`
+                      : `Surplus operasional ${formatRp(Math.abs(unitSpread))}/kg`}
+                  </div>
+                  <div className="text-xs opacity-85 mt-0.5">
+                    {unitSpread > 0
+                      ? 'Biaya lebih tinggi dari pendapatan.'
+                      : 'Pendapatan per kg telah menutup beban biaya.'}
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 text-center">
-              <div className="text-xs text-slate-500 font-semibold">Pendapatan per Kg (Revenue per Kg)</div>
-              <div className="text-2xl font-black text-emerald-600 mt-2">Rp {revenuePerKg.toLocaleString('id-ID')} / kg</div>
-              <div className="text-[10px] text-emerald-700 font-medium mt-1">Iuran warga & penjualan daur ulang</div>
+            {/* Rasio Cakupan OPEX */}
+            <div className="space-y-3">
+              <div className="bg-white rounded-2xl border border-[#E2EBE7] p-4 shadow-[0_2px_8px_rgba(10,36,24,0.03)]">
+                <div className="flex items-center gap-2 mb-3">
+                  <Settings className="w-4.5 h-4.5 text-[#029459]" />
+                  <h3 className="text-[16px] font-extrabold text-[#0E1E19] tracking-tight">Rasio Cakupan OPEX</h3>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  {/* Donut Gauge */}
+                  <div className="relative w-24 h-24 shrink-0">
+                    <svg viewBox="0 0 96 96" className="w-full h-full -rotate-90" aria-hidden="true">
+                      <circle
+                        cx="48"
+                        cy="48"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="#E3EBE7"
+                        strokeWidth="10"
+                      />
+                      <circle
+                        cx="48"
+                        cy="48"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="#0EA85D"
+                        strokeWidth="10"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="text-xl font-black text-[#0E1E19] tabular-nums">{opexCoverageRatio}%</span>
+                    </div>
+                  </div>
+
+                  {/* Breakdown */}
+                  <div className="flex-1 min-w-0 border-l border-[#EDF3F0] pl-4 space-y-2 text-xs sm:text-sm">
+                    <span className="inline-block bg-[#EDF3F0] text-[#395148] font-bold text-[11px] px-2.5 py-0.5 rounded-full">
+                      Target 100%
+                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[#4B6158]">
+                        <ArrowDown className="w-3.5 h-3.5 text-[#029459]" />
+                        <span>Pemasukan</span>
+                      </span>
+                      <strong className="text-[#0E1E19] tabular-nums">{formatRp(totalIncome)}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#F0F5F3]">
+                      <span className="inline-flex items-center gap-1 text-[#4B6158]">
+                        <ArrowUp className="w-3.5 h-3.5 text-[#E11D48]" />
+                        <span>Pengeluaran</span>
+                      </span>
+                      <strong className="text-[#0E1E19] tabular-nums">{formatRp(totalExpense)}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Net Cash Status Strip */}
+              <div
+                className={`rounded-2xl border p-3.5 flex items-center gap-3 ${
+                  netBalance < 0
+                    ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#9F1239]'
+                    : 'bg-[#ECFBF3] border-[#A7F3D0] text-[#065F46]'
+                }`}
+              >
+                <div className="shrink-0">
+                  {netBalance < 0 ? (
+                    <AlertTriangle className="w-5 h-5 text-[#E11D48]" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-[#029459]" />
+                  )}
+                </div>
+                <div className="border-l border-current/15 pl-3">
+                  <div className="text-xs font-semibold opacity-85">Saldo Kas Bersih</div>
+                  <div className="text-lg font-black tabular-nums leading-tight">{formatRp(netBalance)}</div>
+                </div>
+              </div>
             </div>
+          </div>
+
+          {/* Info Note Strip */}
+          <div className="bg-[#F2F7F5] border border-[#DCE8E2] rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#546B62]">
+            <Info className="w-4 h-4 text-[#6A8077] shrink-0" />
+            <span>Metrik estimasi dari timbangan, batch, stok dan mutasi kas.</span>
           </div>
         </div>
       )}
 
-      {/* Modal Tambah / Edit Mutasi Kas */}
-      {showEntryModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto custom-scroll">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-extrabold text-base text-slate-900">
-                {editingEntry ? 'Edit Mutasi Kas Operasional' : 'Catat Mutasi Kas Operasional'}
-              </h3>
+      {/* ======================== DETAIL MUTASI MODAL ======================== */}
+      {detailEntry && (
+        <div
+          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setDetailEntry(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[#DCE8E2]"
+          >
+            <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#EDF3F0]">
+              <div>
+                <h3 className="font-extrabold text-base text-[#0E1E19]">{detailEntry.title}</h3>
+                <p className="text-xs text-[#647B72] mt-0.5">
+                  {detailEntry.date} · Ref: {detailEntry.referenceNo || '-'}
+                </p>
+              </div>
               <button
-                onClick={() => setShowEntryModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
+                type="button"
+                onClick={() => setDetailEntry(null)}
+                className="p-1.5 text-[#7A9087] hover:text-[#0E1E19] rounded-lg hover:bg-[#F2F7F5] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEntry} className="mt-4 space-y-4">
+            <div className="mt-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F7FBFA] border border-[#E6EFEA]">
+                <span className="text-[#546B62]">Jenis & Kategori</span>
+                <span className="font-bold text-[#0E1E19]">
+                  {detailEntry.type === 'INCOME' ? 'Kas Masuk' : 'Kas Keluar'} · {detailEntry.category}
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F7FBFA] border border-[#E6EFEA]">
+                <span className="text-[#546B62]">Nominal</span>
+                <span
+                  className={`text-base font-black tabular-nums ${
+                    detailEntry.type === 'INCOME' ? 'text-[#047857]' : 'text-[#BE123C]'
+                  }`}
+                >
+                  {detailEntry.type === 'INCOME' ? '+' : '-'}
+                  {formatRp(Math.abs(detailEntry.amountRp))}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDetailEntry(null)}
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-[#546B62] hover:bg-[#F2F7F5] cursor-pointer"
+              >
+                Tutup
+              </button>
+              {canManageCashflow && (
+                <button
+                  type="button"
+                  onClick={() => openEditModal(detailEntry)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold bg-[#029459] hover:bg-[#027A48] text-white inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Mutasi</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================== ADD / EDIT MUTASI MODAL ======================== */}
+      {showEntryModal && (
+        <div
+          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setShowEntryModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-[#DCE8E2] max-h-[90vh] overflow-y-auto custom-scroll"
+          >
+            <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
+            <div className="flex items-center justify-between pb-3 border-b border-[#EDF3F0]">
+              <h3 className="font-extrabold text-base text-[#0E1E19]">
+                {editingEntry ? 'Edit Mutasi Kas Operasional' : 'Catat Mutasi Kas Operasional'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowEntryModal(false)}
+                className="text-[#7A9087] hover:text-[#0E1E19] p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEntry} className="mt-4 space-y-3.5 text-xs">
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Jenis Transaksi</label>
+                <label className="font-bold text-[#283E36] block mb-1">Jenis Transaksi</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -639,10 +1484,10 @@ export const FinanceView: React.FC = () => {
                       setEntryType('INCOME');
                       setEntryCategory('SUBSCRIPTION_IURAN');
                     }}
-                    className={`py-2 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                    className={`min-h-[40px] rounded-xl text-xs font-bold border cursor-pointer transition ${
                       entryType === 'INCOME'
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                        ? 'bg-[#029459] text-white border-[#029459]'
+                        : 'bg-[#F7FBFA] text-[#4B6158] border-[#D4E1DC]'
                     }`}
                   >
                     Kas Masuk (+)
@@ -653,10 +1498,10 @@ export const FinanceView: React.FC = () => {
                       setEntryType('EXPENSE');
                       setEntryCategory('SALARY');
                     }}
-                    className={`py-2 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                    className={`min-h-[40px] rounded-xl text-xs font-bold border cursor-pointer transition ${
                       entryType === 'EXPENSE'
-                        ? 'bg-rose-600 text-white border-rose-600'
-                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                        ? 'bg-[#E11D48] text-white border-[#E11D48]'
+                        : 'bg-[#F7FBFA] text-[#4B6158] border-[#D4E1DC]'
                     }`}
                   >
                     Kas Keluar (-)
@@ -666,33 +1511,33 @@ export const FinanceView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">Tanggal</label>
+                  <label className="font-bold text-[#283E36] block mb-1">Tanggal</label>
                   <input
                     type="date"
                     required
                     value={entryDate}
                     onChange={(e) => setEntryDate(e.target.value)}
-                    className="w-full text-xs p-2.5 rounded-xl border border-slate-300"
+                    className="w-full min-h-[40px] bg-[#F7FBFA] border border-[#D4E1DC] focus:border-[#029459] rounded-xl px-3 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">No. Referensi</label>
+                  <label className="font-bold text-[#283E36] block mb-1">No. Referensi</label>
                   <input
                     type="text"
                     value={entryRef}
                     onChange={(e) => setEntryRef(e.target.value)}
                     placeholder="KSM-0001"
-                    className="w-full text-xs p-2.5 rounded-xl border border-slate-300 font-mono"
+                    className="w-full min-h-[40px] bg-[#F7FBFA] border border-[#D4E1DC] focus:border-[#029459] rounded-xl px-3 font-mono outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Kategori</label>
+                <label className="font-bold text-[#283E36] block mb-1">Kategori</label>
                 <select
                   value={entryCategory}
                   onChange={(e) => setEntryCategory(e.target.value as CashflowEntry['category'])}
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full min-h-[40px] bg-[#F7FBFA] border border-[#D4E1DC] focus:border-[#029459] rounded-xl px-3 outline-none"
                 >
                   {entryType === 'INCOME' ? (
                     <>
@@ -713,19 +1558,19 @@ export const FinanceView: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Uraian / Keterangan</label>
+                <label className="font-bold text-[#283E36] block mb-1">Uraian / Keterangan</label>
                 <input
                   type="text"
                   required
                   placeholder="Contoh: Pembelian solar armada T-02 & T-03"
                   value={entryTitle}
                   onChange={(e) => setEntryTitle(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full min-h-[40px] bg-[#F7FBFA] border border-[#D4E1DC] focus:border-[#029459] rounded-xl px-3 outline-none"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Nominal (Rp)</label>
+                <label className="font-bold text-[#283E36] block mb-1">Nominal (Rp)</label>
                 <input
                   type="number"
                   required
@@ -733,21 +1578,21 @@ export const FinanceView: React.FC = () => {
                   step={500}
                   value={entryAmount}
                   onChange={(e) => setEntryAmount(Number(e.target.value))}
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                  className="w-full min-h-[40px] bg-[#F7FBFA] border border-[#D4E1DC] focus:border-[#029459] rounded-xl px-3 font-bold tabular-nums outline-none"
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2">
+              <div className="pt-2 flex justify-end gap-2 border-t border-[#EDF3F0]">
                 <button
                   type="button"
                   onClick={() => setShowEntryModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-[#546B62] hover:bg-[#F2F7F5] cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow cursor-pointer"
+                  className="px-4 py-2.5 bg-[#029459] hover:bg-[#027A48] text-white font-bold rounded-xl text-xs shadow cursor-pointer"
                 >
                   {editingEntry ? 'Simpan Perubahan' : 'Simpan Transaksi'}
                 </button>
@@ -757,33 +1602,79 @@ export const FinanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Ubah Paket Langganan */}
+      {/* ======================== DELETE CASHFLOW CONFIRM ======================== */}
+      {deleteConfirmEntry && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setDeleteConfirmEntry(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-[#DCE8E2]"
+          >
+            <h3 className="text-sm font-extrabold text-[#0E1E19]">Hapus Mutasi Kas?</h3>
+            <p className="text-xs text-[#546B62] mt-1.5">
+              Yakin ingin menghapus transaksi <strong>{deleteConfirmEntry.title}</strong> (
+              {formatRp(deleteConfirmEntry.amountRp)})?
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmEntry(null)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-[#546B62] hover:bg-[#F2F7F5] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteEntry(deleteConfirmEntry)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[#E11D48] hover:bg-[#BE123C] text-white cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================== MODAL UBAH PAKET LANGGANAN ======================== */}
       {editingPlanHhId && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-900">Ubah Paket Langganan</h3>
-              <button onClick={() => setEditingPlanHhId(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+        <div
+          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setEditingPlanHhId(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-t-3xl sm:rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-[#DCE8E2]"
+          >
+            <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
+            <div className="flex items-center justify-between pb-3 border-b border-[#EDF3F0]">
+              <h3 className="font-extrabold text-sm text-[#0E1E19]">Ubah Paket Langganan</h3>
+              <button
+                type="button"
+                onClick={() => setEditingPlanHhId(null)}
+                className="text-[#7A9087] hover:text-[#0E1E19] p-1 rounded-lg cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="mt-4 space-y-3 text-xs">
-              <label className="font-bold text-slate-700 block">Pilih Paket Layanan:</label>
+              <label className="font-bold text-[#283E36] block">Pilih Paket Layanan</label>
               <select
                 value={selectedNewPlan}
                 onChange={(e) => setSelectedNewPlan(e.target.value as SubscriptionType)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-semibold"
+                className="w-full min-h-[42px] bg-[#F7FBFA] border border-[#D4E1DC] focus:border-[#029459] rounded-xl px-3 text-xs font-semibold outline-none"
               >
-                <option value="RESIDENTIAL">RESIDENTIAL (Rp 25.000/bln)</option>
-                <option value="BUSINESS_SMALL">BUSINESS_SMALL (Rp 75.000/bln)</option>
-                <option value="BUSINESS_MEDIUM">BUSINESS_MEDIUM (Rp 150.000/bln)</option>
-                <option value="BUSINESS_LARGE">BUSINESS_LARGE (Rp 350.000/bln)</option>
+                <option value="RESIDENTIAL">Rumah Tangga — Rp25.000/bln</option>
+                <option value="BUSINESS_SMALL">Usaha Kecil — Rp75.000/bln</option>
+                <option value="BUSINESS_MEDIUM">Usaha Menengah — Rp150.000/bln</option>
+                <option value="BUSINESS_LARGE">Usaha Besar — Rp350.000/bln</option>
               </select>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingPlanHhId(null)}
-                  className="px-3 py-1.5 rounded-xl text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-[#546B62] hover:bg-[#F2F7F5] cursor-pointer"
                 >
                   Batal
                 </button>
@@ -794,7 +1685,7 @@ export const FinanceView: React.FC = () => {
                     setEditingPlanHhId(null);
                     showToast('Paket langganan pelanggan berhasil diperbarui.');
                   }}
-                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+                  className="px-4 py-2 bg-[#029459] hover:bg-[#027A48] text-white font-bold rounded-xl text-xs cursor-pointer"
                 >
                   Simpan Paket
                 </button>

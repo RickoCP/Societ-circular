@@ -43,7 +43,7 @@ function MainLayout() {
 
   const safeTab=isRoleAllowedMenu(currentUser.role,activeTab)?activeTab:getDefaultTabForRole(currentUser.role);
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row font-sans antialiased text-slate-800">
+    <div className="min-h-screen bg-[#f3f6f8] flex flex-col md:flex-row font-sans antialiased text-slate-900">
       {/* Offline Status Alert Banner */}
       {!isOnline && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg">
@@ -52,7 +52,6 @@ function MainLayout() {
         </div>
       )}
 
-      <div className="fixed top-0 right-0 z-50 bg-amber-100 text-amber-900 px-3 py-1 text-xs font-bold rounded-bl">DEMO • Data simulasi</div>
       {/* Desktop & Tablet Sidebar */}
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
 

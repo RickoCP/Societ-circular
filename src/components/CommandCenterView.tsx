@@ -3,22 +3,25 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useApp, getSubscriptionFeeRp } from '../context/AppContext';
 import { getMarkerColor } from '../domain/rules';
 import { Household, PickupRequest, SlaStatus, SubscriptionType } from '../types';
 import { RealLeafletMap } from './RealLeafletMap';
 import {
+  Activity,
   AlertCircle,
   AlertTriangle,
-  Award,
+  ArrowRight,
+  Calendar,
   CheckCircle,
-  Clock,
   Edit3,
-  Flame,
+  Filter,
+  Map as MapIcon,
   MapPin,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   Truck,
@@ -26,7 +29,20 @@ import {
   UserX,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
+
+function formatGreetingName(fullName: string): string {
+  const cleaned = fullName.split(',')[0].trim();
+  if (/^(pak|bpk|ibu|bu)\b/i.test(cleaned)) {
+    const parts = cleaned.split(/\s+/);
+    return parts.slice(0, 2).join(' ');
+  }
+  const firstWord = cleaned.split(/\s+/)[0] || cleaned;
+  // Common Indonesian honorific for default manager/admin demo account
+  if (firstWord.toLowerCase() === 'bambang') return 'Pak Bambang';
+  return firstWord;
+}
 
 export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }> = ({
   onNavigateToCollector,
@@ -49,12 +65,15 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
     currentUser.role
   );
 
+  const mapSectionRef = useRef<HTMLDivElement>(null);
+
   // State filter
   const [selectedWasteType, setSelectedWasteType] = useState<string>('ALL');
   const [selectedSla, setSelectedSla] = useState<string>('ALL');
   const [selectedRw, setSelectedRw] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [selectedHouseholdId, setSelectedHouseholdId] = useState<string | null>(null);
   const [showHouseholdDirectory, setShowHouseholdDirectory] = useState(false);
   const [directorySearch, setDirectorySearch] = useState('');
@@ -93,16 +112,29 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
   // KPI Calculations
   const totalRequests = requests.length;
   const completedCount = requests.filter((r) => r.status === 'COLLECTED').length;
+  const completedPercent = totalRequests > 0 ? Math.round((completedCount / totalRequests) * 100) : 0;
   const pendingCount = requests.filter(
     (r) => r.status === 'REPORTED' || r.status === 'SCHEDULED' || r.status === 'ASSIGNED'
   ).length;
   const warningCount = requests.filter((r) => r.slaStatus === 'WARNING').length;
   const criticalCount = requests.filter((r) => r.slaStatus === 'CRITICAL').length;
   const breachCount = requests.filter((r) => r.slaStatus === 'BREACH').length;
+  const overdueCount = warningCount + criticalCount + breachCount;
   const failedCount = requests.filter((r) => r.slaStatus === 'FAILED').length;
 
   const activeVehicles = vehicles.filter((v) => v.status === 'ON_ROUTE').length;
   const activeCollectors = collectors.filter((c) => c.attendanceStatus === 'ON_DUTY').length;
+
+  const activeFilterCount =
+    (selectedWasteType !== 'ALL' ? 1 : 0) +
+    (selectedSla !== 'ALL' ? 1 : 0) +
+    (selectedRw !== 'ALL' ? 1 : 0);
+
+  // SVG Donut Ring Math (radius 34, circumference ~213.63)
+  const clampedDiversion = Math.max(0, Math.min(100, diversionRate));
+  const ringRadius = 34;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - clampedDiversion / 100);
 
   // Household map data merged with requests
   const mapNodes = useMemo(() => {
@@ -131,6 +163,12 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
       if (selectedSla !== 'ALL') {
         if (selectedSla === 'OVERDUE') {
           if (node.slaStatus !== 'WARNING' && node.slaStatus !== 'CRITICAL' && node.slaStatus !== 'BREACH')
+            return false;
+        } else if (selectedSla === 'PENDING') {
+          if (
+            !node.activeReq ||
+            !['REPORTED', 'SCHEDULED', 'ASSIGNED'].includes(node.activeReq.status)
+          )
             return false;
         } else if (node.slaStatus !== selectedSla) {
           return false;
@@ -164,10 +202,21 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
     });
   }, [households, directorySearch]);
 
-  // Selected request details
   const selectedReq = selectedHousehold
     ? requests.find((r) => r.householdId === selectedHousehold.id)
     : null;
+
+  const focusMapWithSla = (sla: string) => {
+    setSelectedSla((prev) => (prev === sla ? 'ALL' : sla));
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const resetMapFilters = () => {
+    setSelectedWasteType('ALL');
+    setSelectedSla('ALL');
+    setSelectedRw('ALL');
+    setSearchQuery('');
+  };
 
   const openAddHhModal = () => {
     setEditingHh(null);
@@ -248,221 +297,289 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
     triggerToast(`Data ${target.headName} (${target.code}) telah dihapus.`);
   };
 
+  const greetingName = formatGreetingName(currentUser.name);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Toast Notification */}
       {toastMsg && (
-        <div className="bg-emerald-600 text-white p-3.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-between shadow-lg animate-fadeIn">
+        <div className="bg-[#028056] text-white p-3.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-between shadow-lg animate-fadeIn">
           <div className="flex items-center gap-2">
             <CheckCircle className="w-5 h-5 text-emerald-200 shrink-0" />
             <span>{toastMsg}</span>
           </div>
           <button
             onClick={() => setToastMsg(null)}
-            className="text-xs bg-emerald-700 px-2.5 py-1 rounded-lg cursor-pointer"
+            className="text-xs bg-emerald-800/80 px-2.5 py-1 rounded-lg cursor-pointer"
           >
             Tutup
           </button>
         </div>
       )}
 
-      {/* Role Banner */}
-      <div className="bg-slate-900 border border-slate-800 text-slate-300 p-3 sm:p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <img
-            src={currentUser.avatar}
-            alt={currentUser.name}
-            className="w-7 h-7 rounded-full object-cover border border-emerald-400 shrink-0"
-          />
-          <div>
-            <span className="font-bold text-white block sm:inline sm:mr-2">
-              {currentUser.name} ({currentUser.roleLabel})
+      {/* 1. Clean Page Title & Greeting Header */}
+      <div className="flex items-start justify-between gap-4 pt-0.5">
+        <div>
+          <h1 className="text-[24px] sm:text-[28px] font-extrabold text-[#111827] tracking-tight leading-tight">
+            Command Center
+          </h1>
+          <div className="flex items-center gap-2.5 mt-1">
+            <span className="text-sm sm:text-[15px] font-medium text-slate-500">
+              Halo, {greetingName}
             </span>
-            <span className="text-[11px] text-slate-400">
-              {currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'TPS_MANAGER'
-                ? 'Supervisi Penuh Operasional TPS & Disposisi Armada'
-                : currentUser.role === 'FIELD_COORDINATOR'
-                ? 'Pusat Disposisi Jemputan & Tanggap Cepat SLA'
-                : currentUser.role === 'VILLAGE_ADMIN'
-                ? 'Pengawasan Kinerja TPS 3R & Transparansi Lingkungan Desa'
-                : 'Pemantauan Visual Kinerja Ekologis TPS 3R'}
+            <span className="bg-[#D8F9E5] text-[#057A4B] text-xs font-semibold px-2.5 py-0.5 rounded-lg">
+              Simulasi
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-            Diversion: {diversionRate}%
+
+        {/* Desktop Mode Context */}
+        <div className="hidden md:flex items-center gap-2.5 pt-1">
+          <span className="bg-[#FDF2CE] text-[#6B4E00] text-[11px] font-extrabold tracking-wider px-3 py-1 rounded-lg uppercase">
+            DEMO
           </span>
         </div>
       </div>
 
-      {/* Top Header & Emergency Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5 flex-wrap">
-            <span>Command Center & Pemetaan Operasional</span>
-            <span className="text-xs bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-semibold border border-emerald-300">
-              Live Real-Time
-            </span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Monitoring armada, status SLA penjemputan warga, hotspot residu, dan titik koordinat household.
-          </p>
+      {/* 2. SLA Alert Banner */}
+      {overdueCount > 0 && (
+        <div className="relative overflow-hidden bg-[#FEECEF] border border-[#F9CFD6] rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_2px_8px_rgba(220,38,38,0.05)]">
+          <div className="absolute left-0 top-0 bottom-0 w-1 bg-[#DC2626]" aria-hidden="true" />
+          <div className="flex items-center gap-3 min-w-0 pl-1">
+            <AlertCircle className="w-6 h-6 text-[#DC2626] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[14px] sm:text-[15px] font-bold text-[#B91C1C] leading-snug">
+                {overdueCount} penjemputan melewati SLA
+              </div>
+              <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                {breachCount > 0 ? '≥72 jam' : '≥24 jam'} • {criticalCount} kritis
+              </div>
+            </div>
+          </div>
+
+          <div className="border-l border-[#F5C2CB] pl-3.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSla('OVERDUE');
+                mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="text-sm font-bold text-[#DC2626] hover:text-[#991B1B] inline-flex items-center gap-1 cursor-pointer min-h-[36px] whitespace-nowrap transition"
+            >
+              <span>Tinjau</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Hero Diversion Card + Unified 2x2 Operational KPI Card */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Deep Forest Diversion & Pickup Progress Card */}
+        <div className="lg:col-span-6 bg-gradient-to-br from-[#02382B] via-[#033F31] to-[#054A3A] text-white rounded-[22px] px-4 py-4 sm:px-5 sm:py-5 shadow-[0_10px_24px_rgba(2,56,43,0.16)] flex items-center gap-3.5 sm:gap-5">
+          {/* Left: Donut Ring + Label */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="relative w-[82px] h-[82px] sm:w-[88px] sm:h-[88px] shrink-0">
+              <svg className="w-full h-full -rotate-90" viewBox="0 0 84 84" aria-hidden="true">
+                <circle
+                  cx="42"
+                  cy="42"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="8"
+                />
+                <circle
+                  cx="42"
+                  cy="42"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="#00E087"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-all duration-700"
+                />
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="text-[18px] sm:text-[19px] font-extrabold text-white tracking-tight tabular-nums">
+                  {diversionRate}%
+                </span>
+              </div>
+            </div>
+
+            <div className="leading-snug">
+              <div className="text-[15px] sm:text-base font-bold text-white">Sampah</div>
+              <div className="text-[15px] sm:text-base font-bold text-white">teralihkan</div>
+            </div>
+          </div>
+
+          {/* Hairline Vertical Divider */}
+          <div className="w-px self-stretch bg-white/15 my-1 shrink-0" aria-hidden="true" />
+
+          {/* Right: Pickup Completion & Progress Bar */}
+          <div className="flex-1 min-w-0 flex flex-col justify-center gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Truck className="w-5 h-5 text-white/90 shrink-0" />
+              <span className="text-[17px] sm:text-lg font-extrabold text-white tabular-nums leading-none">
+                {completedCount}/{totalRequests}
+              </span>
+              <span className="text-xs sm:text-sm font-medium text-white/80 leading-none">
+                Pickup selesai
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <div className="flex-1 h-2.5 bg-white/20 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#00E087] rounded-full transition-all duration-500"
+                  style={{ width: `${Math.max(completedPercent, completedCount > 0 ? 8 : 0)}%` }}
+                />
+              </div>
+              <span className="text-xs sm:text-sm font-semibold text-white/90 tabular-nums shrink-0">
+                {completedPercent}%
+              </span>
+            </div>
+          </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          {canManageHouseholds && (
-            <>
-              <button
-                onClick={openAddHhModal}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer shadow-sm transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Warga / Mitra</span>
-              </button>
-              <button
-                onClick={() => setShowHouseholdDirectory(!showHouseholdDirectory)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer transition ${
-                  showHouseholdDirectory
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Master Warga ({households.length})</span>
-              </button>
-            </>
-          )}
-
+        {/* Unified 2x2 Operational KPI Card */}
+        <div className="lg:col-span-6 bg-white rounded-[20px] border border-slate-200/80 shadow-[0_2px_10px_rgba(15,23,42,0.04)] grid grid-cols-2 overflow-hidden">
+          {/* Top-Left: Menunggu */}
           <button
-            onClick={() => setShowHeatmap(!showHeatmap)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer transition ${
-              showHeatmap
-                ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
-                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            type="button"
+            onClick={() => focusMapWithSla('PENDING')}
+            className={`p-4 sm:p-5 border-r border-b border-slate-100 flex items-start gap-3.5 text-left transition cursor-pointer ${
+              selectedSla === 'PENDING' ? 'bg-blue-50/70' : 'hover:bg-slate-50/80'
             }`}
           >
-            <Flame className="w-3.5 h-3.5" />
-            <span>{showHeatmap ? 'Matikan Heatmap' : 'Aktifkan Heatmap'}</span>
+            <Calendar className="w-6 h-6 text-[#2563EB] shrink-0 mt-0.5 stroke-[1.8]" />
+            <div className="min-w-0">
+              <div className="text-2xl font-extrabold text-[#1D4ED8] tabular-nums leading-none">
+                {pendingCount}
+              </div>
+              <div className="text-[13px] font-medium text-slate-600 mt-1.5">Menunggu</div>
+            </div>
+          </button>
+
+          {/* Top-Right: Overdue */}
+          <button
+            type="button"
+            onClick={() => focusMapWithSla('OVERDUE')}
+            className={`p-4 sm:p-5 border-b border-slate-100 flex items-start gap-3.5 text-left transition cursor-pointer ${
+              selectedSla === 'OVERDUE' ? 'bg-rose-50/70' : 'hover:bg-slate-50/80'
+            }`}
+          >
+            <AlertTriangle className="w-6 h-6 text-[#DC2626] shrink-0 mt-0.5 stroke-[1.8]" />
+            <div className="min-w-0">
+              <div className="text-2xl font-extrabold text-[#DC2626] tabular-nums leading-none">
+                {overdueCount}
+              </div>
+              <div className="text-[13px] font-medium text-slate-600 mt-1.5">Overdue</div>
+            </div>
+          </button>
+
+          {/* Bottom-Left: Armada aktif */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToCollector) onNavigateToCollector();
+            }}
+            className="p-4 sm:p-5 border-r border-slate-100 flex items-start gap-3.5 text-left hover:bg-slate-50/80 transition cursor-pointer"
+          >
+            <Truck className="w-6 h-6 text-[#059669] shrink-0 mt-0.5 stroke-[1.8]" />
+            <div className="min-w-0">
+              <div className="text-2xl font-extrabold text-slate-900 tabular-nums leading-none">
+                {activeVehicles}
+                <span className="text-slate-400 font-semibold text-lg">/{vehicles.length}</span>
+              </div>
+              <div className="text-[13px] font-semibold text-slate-700 mt-1.5">Armada aktif</div>
+              <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                {activeCollectors} petugas bertugas
+              </div>
+            </div>
+          </button>
+
+          {/* Bottom-Right: Pickup gagal */}
+          <button
+            type="button"
+            onClick={() => focusMapWithSla('FAILED')}
+            className={`p-4 sm:p-5 flex items-start gap-3.5 text-left transition cursor-pointer ${
+              selectedSla === 'FAILED' ? 'bg-purple-50/70' : 'hover:bg-slate-50/80'
+            }`}
+          >
+            <XCircle className="w-6 h-6 text-[#9333EA] shrink-0 mt-0.5 stroke-[1.8]" />
+            <div className="min-w-0">
+              <div className="text-2xl font-extrabold text-[#9333EA] tabular-nums leading-none">
+                {failedCount}
+              </div>
+              <div className="text-[13px] font-medium text-slate-600 mt-1.5">Pickup gagal</div>
+            </div>
           </button>
         </div>
       </div>
 
-      {/* SLA Breach Emergency Alert Bar */}
-      {(breachCount > 0 || criticalCount > 0) && (
-        <div className="bg-rose-50 border-l-4 border-rose-600 p-4 rounded-xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold text-sm text-rose-900">
-                Peringatan Operasional: {breachCount} SLA Breach (&ge;72 Jam) & {criticalCount} Kritis (&ge;48 Jam)
-              </div>
-              <p className="text-xs text-rose-700 mt-0.5">
-                Terdapat titik penjemputan yang belum terlayani melewati batas komitmen layanan TPS 3R. Segera lakukan re-assignment armada cadangan.
-              </p>
-            </div>
-          </div>
+      {/* 4. Dual Primary Action Buttons Row */}
+      {canManageHouseholds && (
+        <div className="grid grid-cols-2 gap-3">
           <button
-            onClick={() => setSelectedSla('OVERDUE')}
-            className="self-start md:self-center px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold shadow transition cursor-pointer"
+            type="button"
+            onClick={openAddHhModal}
+            className="bg-[#028056] hover:bg-[#026B48] active:scale-[0.99] text-white rounded-2xl py-3 px-4 font-bold text-sm flex items-center justify-center gap-2 shadow-[0_4px_12px_rgba(2,128,86,0.2)] cursor-pointer transition min-h-[48px] whitespace-nowrap"
           >
-            Filter Titik Overdue
+            <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
+            <span>Warga / Mitra</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHouseholdDirectory((prev) => !prev)}
+            className={`rounded-2xl py-3 px-4 font-bold text-sm flex items-center justify-center gap-2 border cursor-pointer transition min-h-[48px] whitespace-nowrap ${
+              showHouseholdDirectory
+                ? 'bg-[#02382B] text-white border-[#02382B] shadow-sm'
+                : 'bg-white hover:bg-slate-50 text-slate-900 border-slate-200/90 shadow-[0_2px_6px_rgba(15,23,42,0.04)]'
+            }`}
+          >
+            <Users className={`w-4 h-4 shrink-0 ${showHouseholdDirectory ? 'text-emerald-300' : 'text-slate-700'}`} />
+            <span>Master Warga</span>
+            <span
+              className={`text-xs font-bold px-2 py-0.5 rounded-full tabular-nums ${
+                showHouseholdDirectory ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              {households.length}
+            </span>
           </button>
         </div>
       )}
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-3.5 rounded-2xl shadow-sm">
-          <div className="flex items-center justify-between text-emerald-100 text-[11px] font-medium">
-            <span>North Star</span>
-            <Award className="w-4 h-4 text-emerald-200" />
-          </div>
-          <div className="text-2xl font-extrabold mt-1">{diversionRate}%</div>
-          <div className="text-[10px] text-emerald-100 mt-1">Waste Diversion Rate</div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium">
-            <span>Pickup Hari Ini</span>
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">
-            {completedCount} <span className="text-xs text-slate-400 font-normal">/ {totalRequests}</span>
-          </div>
-          <div className="text-[10px] text-emerald-600 font-medium mt-1">
-            {totalRequests > 0 ? Math.round((completedCount / totalRequests) * 100) : 0}% Selesai
-          </div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium">
-            <span>Menunggu Pickup</span>
-            <Clock className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-2xl font-bold text-blue-600 mt-1">{pendingCount}</div>
-          <div className="text-[10px] text-slate-400 mt-1">&lt;24 jam: {requests.filter((r) => r.slaStatus === 'NORMAL').length} titik</div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium">
-            <span>Overdue / Breach</span>
-            <AlertTriangle className="w-4 h-4 text-rose-600" />
-          </div>
-          <div className="text-2xl font-bold text-rose-600 mt-1">
-            {warningCount + criticalCount + breachCount}
-          </div>
-          <div className="text-[10px] text-rose-500 font-medium mt-1">
-            {breachCount} SLA Breach (Merah)
-          </div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium">
-            <span>Armada Beroperasi</span>
-            <Truck className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">
-            {activeVehicles} <span className="text-xs text-slate-400 font-normal">/ {vehicles.length}</span>
-          </div>
-          <div className="text-[10px] text-slate-500 mt-1">{activeCollectors} Petugas On-Duty</div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium">
-            <span>Pickup Gagal</span>
-            <AlertCircle className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="text-2xl font-bold text-purple-600 mt-1">{failedCount}</div>
-          <div className="text-[10px] text-purple-500 mt-1">Butuh Review Supervisor</div>
-        </div>
-      </div>
-
       {/* Optional Master Warga & Mitra CRUD Table */}
       {canManageHouseholds && showHouseholdDirectory && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4 animate-fadeIn">
+        <div className="bg-white rounded-[22px] border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.05)] p-4 sm:p-5 space-y-4 animate-fadeIn">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">Master Data Warga & Mitra Usaha</h2>
               <p className="text-xs text-slate-500">Kelola data pelanggan, status aktif, serta paket layanan retribusi TPS 3R.</p>
             </div>
             <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+              <div className="relative flex-1 sm:flex-initial">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
                 <input
                   type="text"
                   placeholder="Cari kode/nama/alamat..."
                   value={directorySearch}
                   onChange={(e) => setDirectorySearch(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs w-48 sm:w-56"
+                  className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs w-full sm:w-56"
                 />
               </div>
               <button
-                onClick={openAddHhModal}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                type="button"
+                onClick={() => setShowHouseholdDirectory(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer"
+                aria-label="Tutup Master Warga"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -492,7 +609,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                       <div className="text-[10px] text-slate-400">{hh.rt} / {hh.rw}</div>
                     </td>
                     <td className="p-3">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 tabular-nums">
                         {hh.subscriptionPlan} (Rp {getSubscriptionFeeRp(hh.subscriptionPlan).toLocaleString('id-ID')})
                       </span>
                     </td>
@@ -508,12 +625,14 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                     <td className="p-3 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => setSelectedHouseholdId(hh.id)}
                           className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
                         >
                           Detail
                         </button>
                         <button
+                          type="button"
                           onClick={() => openEditHhModal(hh)}
                           className="p-1.5 text-blue-600 hover:bg-blue-50 rounded cursor-pointer"
                           title="Edit Warga/Mitra"
@@ -521,6 +640,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             updateHousehold(hh.id, { active: !hh.active });
                             triggerToast(`${hh.headName} ${hh.active ? 'dinonaktifkan' : 'diaktifkan kembali'}.`);
@@ -531,6 +651,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                           {hh.active ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
                         </button>
                         <button
+                          type="button"
                           onClick={() => setDeleteConfirmHh(hh)}
                           className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
                           title="Hapus Warga/Mitra"
@@ -547,115 +668,178 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
         </div>
       )}
 
-      {/* Main Map & Filter Area */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Cari ID (BS-RT05..), Nama, Jalan..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs w-48 sm:w-64 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-
-            <select
-              value={selectedWasteType}
-              onChange={(e) => setSelectedWasteType(e.target.value)}
-              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="ALL">Semua Jenis Sampah</option>
-              <option value="ORGANIC">Organik</option>
-              <option value="RECYCLABLE">Anorganik (Bank Sampah)</option>
-              <option value="RESIDUE">Residu TPA</option>
-            </select>
-
-            <select
-              value={selectedSla}
-              onChange={(e) => setSelectedSla(e.target.value)}
-              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="ALL">Semua Status SLA</option>
-              <option value="NORMAL">Baru (&lt;24 Jam - Biru)</option>
-              <option value="COLLECTED">Sudah Diambil (Hijau)</option>
-              <option value="OVERDUE">Semua Overdue (&gt;24 Jam)</option>
-              <option value="WARNING">Terlambat 1 Hari (Kuning)</option>
-              <option value="CRITICAL">Terlambat 2 Hari (Oranye)</option>
-              <option value="BREACH">SLA Breach &ge;3 Hari (Merah)</option>
-              <option value="FAILED">Pickup Gagal (Ungu)</option>
-              <option value="NO_REQUEST">Tanpa Request (Abu-abu)</option>
-            </select>
-
-            <select
-              value={selectedRw}
-              onChange={(e) => setSelectedRw(e.target.value)}
-              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="ALL">Semua RW</option>
-              <option value="RW 01">RW 01 (Zona Utara)</option>
-              <option value="RW 02">RW 02 (Zona Barat & Pusat)</option>
-              <option value="RW 03">RW 03 (Zona Timur)</option>
-            </select>
+      {/* 5. Peta Operasional Card */}
+      <div
+        ref={mapSectionRef}
+        className="bg-white rounded-[22px] border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.05)] overflow-hidden"
+      >
+        {/* Map Card Header */}
+        <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <MapIcon className="w-5 h-5 text-[#047857] shrink-0" />
+            <h2 className="text-[16px] sm:text-lg font-extrabold text-slate-900 tracking-tight whitespace-nowrap">
+              Peta Operasional
+            </h2>
+            <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
+              {filteredNodes.length} titik warga
+            </span>
           </div>
 
-          <div className="text-slate-500 text-[11px] font-medium flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Menampilkan <strong>{filteredNodes.length}</strong> titik dari <strong>{households.length}</strong> rumah</span>
+          {/* Segmented Peta / Heatmap Control */}
+          <div className="inline-flex items-center bg-slate-100/90 border border-slate-200/80 p-1 rounded-xl text-xs font-semibold shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowHeatmap(false)}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                !showHeatmap
+                  ? 'bg-[#DCFCE7] text-[#047857] font-bold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Peta</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHeatmap(true)}
+              className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                showHeatmap
+                  ? 'bg-[#DCFCE7] text-[#047857] font-bold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Heatmap</span>
+            </button>
           </div>
         </div>
 
+        {/* Search & Filter Row */}
+        <div className="px-4 pb-3 space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama, ID, alamat"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowFilterPanel((prev) => !prev)}
+              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition min-h-[42px] whitespace-nowrap ${
+                showFilterPanel || activeFilterCount > 0
+                  ? 'bg-emerald-50 text-[#047857] border-emerald-300'
+                  : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200'
+              }`}
+            >
+              <Filter className="w-4 h-4" />
+              <span>Filter</span>
+              {activeFilterCount > 0 && (
+                <span className="bg-[#047857] text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Collapsible Filter Controls */}
+          {(showFilterPanel || activeFilterCount > 0) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 animate-fadeIn">
+              <select
+                value={selectedWasteType}
+                onChange={(e) => setSelectedWasteType(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              >
+                <option value="ALL">Semua Jenis Sampah</option>
+                <option value="ORGANIC">Organik</option>
+                <option value="RECYCLABLE">Anorganik (Bank Sampah)</option>
+                <option value="RESIDUE">Residu TPA</option>
+              </select>
+
+              <select
+                value={selectedSla}
+                onChange={(e) => setSelectedSla(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              >
+                <option value="ALL">Semua Status SLA</option>
+                <option value="PENDING">Menunggu Pickup</option>
+                <option value="NORMAL">Baru (&lt;24 Jam)</option>
+                <option value="COLLECTED">Sudah Diambil</option>
+                <option value="OVERDUE">Semua Overdue (&gt;24 Jam)</option>
+                <option value="WARNING">Warning (24-48 Jam)</option>
+                <option value="CRITICAL">Kritis (48-72 Jam)</option>
+                <option value="BREACH">Breach (&ge;72 Jam)</option>
+                <option value="FAILED">Pickup Gagal</option>
+                <option value="NO_REQUEST">Tanpa Request</option>
+              </select>
+
+              <select
+                value={selectedRw}
+                onChange={(e) => setSelectedRw(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              >
+                <option value="ALL">Semua RW</option>
+                <option value="RW 01">RW 01 (Zona Utara)</option>
+                <option value="RW 02">RW 02 (Zona Barat)</option>
+                <option value="RW 03">RW 03 (Zona Timur)</option>
+              </select>
+
+              {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                <button
+                  type="button"
+                  onClick={resetMapFilters}
+                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Interactive Leaflet Map Canvas + Attached White Legend Bar */}
         <RealLeafletMap
           nodes={filteredNodes}
           selectedHousehold={selectedHousehold}
           onSelectHousehold={(node) => setSelectedHouseholdId(node.id)}
           showHeatmap={showHeatmap}
           onNavigateToCollector={onNavigateToCollector}
-          className="w-full h-[500px] sm:h-[560px]"
+          className="w-full h-[300px] sm:h-[420px] lg:h-[480px]"
         />
       </div>
 
       {/* Household Detail Drawer */}
       {selectedHousehold && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xl p-5 relative animate-fadeIn">
+        <div className="bg-white rounded-[22px] border border-slate-200/90 shadow-lg p-5 relative animate-fadeIn">
           <button
+            type="button"
             onClick={() => setSelectedHouseholdId(null)}
-            className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+            className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+            aria-label="Tutup detail warga"
           >
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-slate-200 pb-4 pr-8">
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-slate-100 pb-4 pr-8">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-md bg-slate-800 text-white font-mono text-xs font-bold">
-                  {selectedHousehold.code}
-                </span>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                    selectedHousehold.type === 'BUSINESS'
-                      ? 'bg-purple-100 text-purple-700'
-                      : 'bg-blue-100 text-blue-700'
-                  }`}
-                >
-                  {selectedHousehold.type === 'BUSINESS' ? 'Mitra Usaha B2B' : 'Rumah Tangga'}
-                </span>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                    selectedHousehold.active ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                  }`}
-                >
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-mono font-bold text-slate-800">{selectedHousehold.code}</span>
+                <span>•</span>
+                <span>{selectedHousehold.type === 'BUSINESS' ? 'Mitra Usaha B2B' : 'Rumah Tangga'}</span>
+                <span>•</span>
+                <span className={selectedHousehold.active ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-semibold'}>
                   {selectedHousehold.active ? 'Aktif' : 'Nonaktif'}
                 </span>
-                <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-semibold">
-                  Waste Score: {selectedHousehold.wasteScore}/100 ({selectedHousehold.tier})
-                </span>
+                <span>•</span>
+                <span>Skor {selectedHousehold.wasteScore}/100 ({selectedHousehold.tier})</span>
               </div>
-              <h2 className="text-lg font-bold text-slate-900 mt-1">
-                {selectedHousehold.headName}
-              </h2>
+              <h2 className="text-lg font-bold text-slate-900 mt-1">{selectedHousehold.headName}</h2>
               <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-slate-400" />
                 {selectedHousehold.address} ({selectedHousehold.rt} / {selectedHousehold.rw}, {selectedHousehold.zone})
@@ -664,47 +848,49 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
               {canManageHouseholds && (
                 <div className="flex flex-wrap items-center gap-2 mt-3">
                   <button
+                    type="button"
                     onClick={() => openEditHhModal(selectedHousehold)}
-                    className="px-3 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    <Edit3 className="w-3 h-3" />
-                    <span>Edit Data Warga</span>
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit Data</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       updateHousehold(selectedHousehold.id, { active: !selectedHousehold.active });
                       triggerToast(
                         `${selectedHousehold.headName} ${selectedHousehold.active ? 'dinonaktifkan' : 'diaktifkan kembali'}.`
                       );
                     }}
-                    className="px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    {selectedHousehold.active ? <UserX className="w-3 h-3" /> : <UserCheck className="w-3 h-3" />}
+                    {selectedHousehold.active ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
                     <span>{selectedHousehold.active ? 'Nonaktifkan' : 'Aktifkan'}</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setDeleteConfirmHh(selectedHousehold)}
-                    className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5" />
                     <span>Hapus</span>
                   </button>
                 </div>
               )}
             </div>
 
-            {/* Quick Balances */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-4">
               <div className="text-right">
-                <div className="text-[10px] text-slate-400 font-medium">Saldo Bank Sampah</div>
-                <div className="text-sm font-bold text-slate-900">
+                <div className="text-[11px] text-slate-400 font-medium">Saldo Bank Sampah</div>
+                <div className="text-sm font-bold text-slate-900 tabular-nums">
                   Rp {selectedHousehold.bankBalance.toLocaleString('id-ID')}
                 </div>
               </div>
-              <div className="h-8 w-px bg-slate-200"></div>
+              <div className="h-8 w-px bg-slate-200" />
               <div className="text-right">
-                <div className="text-[10px] text-slate-400 font-medium">Green Points</div>
-                <div className="text-sm font-bold text-emerald-600">
+                <div className="text-[11px] text-slate-400 font-medium">Green Points</div>
+                <div className="text-sm font-bold text-emerald-700 tabular-nums">
                   {selectedHousehold.greenPoints} Poin
                 </div>
               </div>
@@ -714,21 +900,12 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
           {/* Active Request Details */}
           <div className="mt-4">
             {selectedReq ? (
-              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-700">Request Penjemputan Aktif:</span>
-                    <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                        selectedReq.wasteType === 'ORGANIC'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : selectedReq.wasteType === 'RECYCLABLE'
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-slate-200 text-slate-800'
-                      }`}
-                    >
-                      {selectedReq.wasteType}
-                    </span>
+              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-bold text-slate-800">Request Penjemputan Aktif</span>
+                    <span className="text-slate-400">•</span>
+                    <span className="font-semibold text-emerald-700">{selectedReq.wasteType}</span>
                   </div>
                   <span
                     className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
@@ -741,63 +918,66 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-xs">
                   <div>
-                    <span className="text-slate-400 block">Jumlah Kantong:</span>
-                    <strong className="text-slate-800">{selectedReq.bagCount} Kantong (~{selectedReq.estVolumeLiters} Liter)</strong>
+                    <span className="text-slate-400 block">Jumlah Kantong</span>
+                    <strong className="text-slate-800 tabular-nums">
+                      {selectedReq.bagCount} Kantong (~{selectedReq.estVolumeLiters}L)
+                    </strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Waktu Lapor:</span>
-                    <strong className="text-slate-800">
+                    <span className="text-slate-400 block">Waktu Lapor</span>
+                    <strong className="text-slate-800 tabular-nums">
                       {new Date(selectedReq.reportedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} ({selectedReq.ageHours} jam lalu)
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Petugas Ditugaskan:</span>
+                    <span className="text-slate-400 block">Petugas</span>
                     <strong className="text-slate-800">{selectedReq.assignedCollectorId || 'Belum Dialokasikan'}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Batas SLA:</span>
-                    <strong className={selectedReq.slaStatus === 'BREACH' ? 'text-rose-600' : 'text-slate-800'}>
+                    <span className="text-slate-400 block">Batas SLA</span>
+                    <strong className={`tabular-nums ${selectedReq.slaStatus === 'BREACH' ? 'text-rose-600' : 'text-slate-800'}`}>
                       {new Date(selectedReq.slaDeadline).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                     </strong>
                   </div>
                 </div>
 
                 {selectedReq.notes && (
-                  <div className="mt-2 text-xs text-slate-600 bg-white p-2 rounded border border-slate-200">
+                  <div className="mt-2.5 text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-200/80">
                     <span className="font-semibold text-slate-700">Catatan Warga:</span> {selectedReq.notes}
                   </div>
                 )}
 
-                <div className="mt-3 flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
-                  {selectedReq.status !== 'COLLECTED' && (
-                    <>
-                      <button
-                        onClick={() => {
-                          completePickup({
-                            requestId: selectedReq.id,
-                            rating: 'EXCELLENT',
-                            notes: 'Diselesaikan manual dari Command Center',
-                          });
-                        }}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        <span>Tandai Selesai Diambil</span>
-                      </button>
+                {selectedReq.status !== 'COLLECTED' && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        completePickup({
+                          requestId: selectedReq.id,
+                          rating: 'EXCELLENT',
+                          notes: 'Diselesaikan manual dari Command Center',
+                        });
+                        triggerToast(`Penjemputan ${selectedReq.householdCode} ditandai selesai.`);
+                      }}
+                      className="px-3.5 py-2 bg-[#028056] hover:bg-[#026B48] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle className="w-3.5 h-3.5" />
+                      <span>Tandai Selesai Diambil</span>
+                    </button>
 
-                      <button
-                        onClick={() => setReassignModalReq(selectedReq)}
-                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Re-assign Armada Lain</span>
-                      </button>
-                    </>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setReassignModalReq(selectedReq)}
+                      className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Re-assign Armada Lain</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200 flex items-center justify-between">
+              <div className="text-xs text-slate-500 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <span>Saat ini tidak ada request penjemputan aktif dari rumah tangga ini.</span>
                 <span className="text-slate-400">Jadwal Rutin: Organik Tiap Hari 06:00-10:00</span>
               </div>
@@ -824,11 +1004,11 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                 <select
                   value={newColId}
                   onChange={(e) => setNewColId(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs"
                 >
                   {collectors.map((col) => (
                     <option key={col.id} value={col.id}>
-                      {col.name} ({col.attendanceStatus}) - Rating {col.rating}⭐
+                      {col.name} ({col.attendanceStatus}) - Rating {col.rating}
                     </option>
                   ))}
                 </select>
@@ -839,7 +1019,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                 <select
                   value={newVehId}
                   onChange={(e) => setNewVehId(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs"
                 >
                   {vehicles.map((veh) => (
                     <option key={veh.id} value={veh.id}>
@@ -852,18 +1032,20 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
 
             <div className="mt-6 flex items-center justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setReassignModalReq(null)}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
                 Batal
               </button>
               <button
+                type="button"
                 onClick={() => {
                   reassignPickup(reassignModalReq.id, newColId, newVehId);
                   setReassignModalReq(null);
                   triggerToast(`Armada penjemputan ${reassignModalReq.householdCode} berhasil dialihkan.`);
                 }}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#028056] hover:bg-[#026B48] text-white cursor-pointer"
               >
                 Konfirmasi Re-assign
               </button>
@@ -881,6 +1063,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                 {editingHh ? `Edit Data: ${editingHh.code}` : 'Tambah Warga / Mitra Baru'}
               </h3>
               <button
+                type="button"
                 onClick={() => setHhModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer"
               >
@@ -1035,7 +1218,7 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-sm"
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#028056] hover:bg-[#026B48] text-white cursor-pointer shadow-sm"
                 >
                   {editingHh ? 'Simpan Perubahan' : 'Tambahkan Warga / Mitra'}
                 </button>
@@ -1055,12 +1238,14 @@ export const CommandCenterView: React.FC<{ onNavigateToCollector?: () => void }>
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setDeleteConfirmHh(null)}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
                 Batal
               </button>
               <button
+                type="button"
                 onClick={handleConfirmDeleteHh}
                 className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
               >
