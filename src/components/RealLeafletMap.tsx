@@ -40,23 +40,28 @@ interface RealLeafletMapProps {
 
 const TPS_CENTER: [number, number] = [-6.9175, 107.6191];
 
-const TILE_PROVIDERS = {
-  cartoVoyager: {
-    name: 'Peta Cerah (Voyager)',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; CartoDB &copy; OpenStreetMap',
-    maxZoom: 19,
-  },
+type TileProviderKey = 'osm' | 'esriStreet' | 'esriSatellite';
+
+const TILE_PROVIDERS: Record<
+  TileProviderKey,
+  { name: string; url: string; attribution: string; maxZoom: number }
+> = {
   osm: {
-    name: 'OpenStreetMap',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    name: 'Peta Jalan (OSM)',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
   },
-  cartoDark: {
-    name: 'Mode Malam (Dark)',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; CartoDB &copy; OpenStreetMap',
+  esriStreet: {
+    name: 'Peta Cerah (Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri',
+    maxZoom: 19,
+  },
+  esriSatellite: {
+    name: 'Satelit (Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri Imagery',
     maxZoom: 19,
   },
 };
@@ -91,11 +96,42 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const heatmapLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.Polyline | null>(null);
+  const fallbackUsedRef = useRef<boolean>(false);
 
-  const [activeTileKey, setActiveTileKey] = useState<'cartoVoyager' | 'osm' | 'cartoDark'>('cartoVoyager');
+  const [activeTileKey, setActiveTileKey] = useState<TileProviderKey>('osm');
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [legendExpanded, setLegendExpanded] = useState(false);
   const [mapZoom, setMapZoom] = useState<number>(15);
+
+  const attachTileLayer = (map: L.Map, key: TileProviderKey, allowFallback = false) => {
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+
+    const provider = TILE_PROVIDERS[key];
+    let errorCount = 0;
+
+    const layer = L.tileLayer(provider.url, {
+      attribution: provider.attribution,
+      maxZoom: provider.maxZoom,
+    });
+
+    if (allowFallback) {
+      layer.on('tileerror', () => {
+        errorCount += 1;
+        if (errorCount >= 3 && !fallbackUsedRef.current && mapInstanceRef.current) {
+          fallbackUsedRef.current = true;
+          const fallbackKey: TileProviderKey = key === 'osm' ? 'esriStreet' : 'osm';
+          setActiveTileKey(fallbackKey);
+          attachTileLayer(mapInstanceRef.current, fallbackKey, false);
+        }
+      });
+    }
+
+    layer.addTo(map);
+    tileLayerRef.current = layer;
+  };
 
   // Initialize Leaflet Map once
   useEffect(() => {
@@ -109,13 +145,8 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
       attributionControl: false,
     });
 
-    const initialTile = TILE_PROVIDERS.cartoVoyager;
-    const tileLayer = L.tileLayer(initialTile.url, {
-      attribution: initialTile.attribution,
-      maxZoom: initialTile.maxZoom,
-    }).addTo(map);
+    attachTileLayer(map, 'osm', true);
 
-    tileLayerRef.current = tileLayer;
     markersLayerRef.current = L.layerGroup().addTo(map);
     heatmapLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
@@ -124,32 +155,36 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
       setMapZoom(map.getZoom());
     });
 
-    setTimeout(() => {
+    const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
     }, 200);
 
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
+      observer = new ResizeObserver(() => {
+        map.invalidateSize();
+      });
+      observer.observe(mapContainerRef.current);
+    }
+
     return () => {
+      window.clearTimeout(resizeTimer);
+      observer?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
+      tileLayerRef.current = null;
+      markersLayerRef.current = null;
+      heatmapLayerRef.current = null;
+      routeLayerRef.current = null;
     };
   }, []);
 
-  const handleTileChange = (key: 'cartoVoyager' | 'osm' | 'cartoDark') => {
+  const handleTileChange = (key: TileProviderKey) => {
     if (!mapInstanceRef.current) return;
+    fallbackUsedRef.current = false;
     setActiveTileKey(key);
     setLayerMenuOpen(false);
-
-    if (tileLayerRef.current) {
-      mapInstanceRef.current.removeLayer(tileLayerRef.current);
-    }
-
-    const provider = TILE_PROVIDERS[key];
-    const newTile = L.tileLayer(provider.url, {
-      attribution: provider.attribution,
-      maxZoom: provider.maxZoom,
-    }).addTo(mapInstanceRef.current);
-
-    tileLayerRef.current = newTile;
+    attachTileLayer(mapInstanceRef.current, key, true);
   };
 
   // Re-render markers & overlays whenever nodes, selectedHousehold, or showHeatmap changes
@@ -162,19 +197,23 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
     markersGroup.clearLayers();
     heatmapGroup.clearLayers();
 
+    const validNodes = nodes.filter(
+      (n) => Number.isFinite(n.lat) && Number.isFinite(n.lng) && !(n.lat === 0 && n.lng === 0)
+    );
+
     // 1. Central TPS 3R Hub Marker (Clean Emerald Circle + White Label Card)
     const tpsHtml = `
-      <div class="relative flex flex-col items-center cursor-pointer" style="transform: translate(-50%, -40%);">
-        <div class="w-10 h-10 rounded-full bg-[#047857] border-[3px] border-white shadow-lg flex items-center justify-center text-white">
+      <div style="width:148px;display:flex;flex-direction:column;align-items:center;cursor:pointer;">
+        <div style="width:40px;height:40px;border-radius:9999px;background:#047857;border:3px solid #ffffff;box-shadow:0 6px 14px rgba(15,23,42,0.24);display:flex;align-items:center;justify-content:center;color:#ffffff;">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 10.5L12 3l9 7.5" />
             <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
             <path d="M9 21v-6h6v6" />
           </svg>
         </div>
-        <div class="mt-1 bg-white/95 backdrop-blur-xs text-slate-900 px-2.5 py-1 rounded-xl shadow-md border border-slate-200/90 text-center whitespace-nowrap leading-tight">
-          <div class="text-[11px] font-extrabold text-slate-900">TPS 3R</div>
-          <div class="text-[10px] font-medium text-slate-600">Sukamaju Mandiri</div>
+        <div style="margin-top:4px;background:rgba(255,255,255,0.96);color:#0f172a;padding:4px 10px;border-radius:12px;box-shadow:0 4px 10px rgba(15,23,42,0.14);border:1px solid rgba(226,232,240,0.95);text-align:center;white-space:nowrap;line-height:1.15;">
+          <div style="font-size:11px;font-weight:800;color:#0f172a;">TPS 3R</div>
+          <div style="font-size:10px;font-weight:500;color:#475569;">Sukamaju Mandiri</div>
         </div>
       </div>
     `;
@@ -182,8 +221,8 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
     const tpsIcon = L.divIcon({
       html: tpsHtml,
       className: 'tps-facility-marker',
-      iconSize: [0, 0],
-      iconAnchor: [0, 0],
+      iconSize: [148, 78],
+      iconAnchor: [74, 20],
     });
 
     const tpsMarker = L.marker(TPS_CENTER, { icon: tpsIcon, zIndexOffset: 1000 }).addTo(markersGroup);
@@ -198,7 +237,7 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
         </div>
         <div class="space-y-1 text-xs text-slate-600">
           <div class="flex justify-between"><span>Kapasitas Harian:</span> <strong class="text-slate-900">5.0 Ton / Hari</strong></div>
-          <div class="flex justify-between"><span>Titik Terpantau:</span> <strong class="text-emerald-700">${nodes.length} Lokasi</strong></div>
+          <div class="flex justify-between"><span>Titik Terpantau:</span> <strong class="text-emerald-700">${validNodes.length} Lokasi</strong></div>
         </div>
       </div>
     `);
@@ -210,7 +249,7 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
 
     const routeWaypoints: [number, number][] = [
       TPS_CENTER,
-      ...nodes
+      ...validNodes
         .filter((n) => n.activeReq && ['SCHEDULED', 'ASSIGNED', 'ON_ROUTE'].includes(n.activeReq.status))
         .map((n) => [n.lat, n.lng] as [number, number]),
     ];
@@ -226,7 +265,7 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
     }
 
     // 3. Render All Household Nodes
-    nodes.forEach((node) => {
+    validNodes.forEach((node) => {
       const isSelected = selectedHousehold?.id === node.id;
       const { slaStatus, markerMeta, activeReq } = node;
 
@@ -396,7 +435,11 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
       }
     });
 
-    if (selectedHousehold) {
+    if (
+      selectedHousehold &&
+      Number.isFinite(selectedHousehold.lat) &&
+      Number.isFinite(selectedHousehold.lng)
+    ) {
       map.panTo([selectedHousehold.lat, selectedHousehold.lng], { animate: true });
     }
   }, [nodes, selectedHousehold, showHeatmap, onSelectHousehold, onNavigateToCollector]);
@@ -417,8 +460,15 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
   };
 
   const handleFitBounds = () => {
-    if (!mapInstanceRef.current || nodes.length === 0) return;
-    const bounds = L.latLngBounds(nodes.map((n) => [n.lat, n.lng]));
+    if (!mapInstanceRef.current) return;
+    const valid = nodes.filter(
+      (n) => Number.isFinite(n.lat) && Number.isFinite(n.lng) && !(n.lat === 0 && n.lng === 0)
+    );
+    if (valid.length === 0) {
+      mapInstanceRef.current.setView(TPS_CENTER, 15, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(valid.map((n) => [n.lat, n.lng] as [number, number]));
     bounds.extend(TPS_CENTER);
     mapInstanceRef.current.fitBounds(bounds, { padding: [32, 32], animate: true });
   };
@@ -449,7 +499,7 @@ export const RealLeafletMap: React.FC<RealLeafletMapProps> = ({
 
             {layerMenuOpen && (
               <div className="absolute right-12 top-0 bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 w-44 text-xs space-y-1 animate-fadeIn">
-                {(['cartoVoyager', 'osm', 'cartoDark'] as const).map((key) => (
+                {(['osm', 'esriStreet', 'esriSatellite'] as const).map((key) => (
                   <button
                     key={key}
                     type="button"

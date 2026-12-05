@@ -62,11 +62,30 @@ export const CollectorRouteMap: React.FC<CollectorRouteMapProps> = ({
       attributionControl: false,
     });
 
-    // Daylight CartoDB Voyager basemap matching the clean reference design
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
+    // Keyless OpenStreetMap basemap with automatic Esri World Street Map fallback
+    let fallbackAttached = false;
+    let errorCount = 0;
+    const primaryTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-    }).addTo(map);
+      attribution: '&copy; OpenStreetMap contributors',
+    });
+
+    primaryTiles.on('tileerror', () => {
+      errorCount += 1;
+      if (errorCount >= 3 && !fallbackAttached && mapRef.current) {
+        fallbackAttached = true;
+        mapRef.current.removeLayer(primaryTiles);
+        L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+          {
+            maxZoom: 19,
+            attribution: '&copy; Esri',
+          }
+        ).addTo(mapRef.current);
+      }
+    });
+
+    primaryTiles.addTo(map);
 
     const markersGroup = L.layerGroup().addTo(map);
     markersLayerRef.current = markersGroup;
