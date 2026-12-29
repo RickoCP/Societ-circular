@@ -144,6 +144,7 @@ export const normalizedFields:Record<string,Record<string,'text'|'numeric'|'bool
   "residueKg": "numeric",
   "startDate": "text",
   "estimatedFinishDate": "text",
+  "actualHarvestedAt": "text",
   "status": "text",
   "notes": "text"
  },
@@ -179,6 +180,7 @@ export const normalizedFields:Record<string,Record<string,'text'|'numeric'|'bool
   "capacityExceeded": "boolean",
   "capacityAtDispatchKg": "numeric",
   "tpsId": "text",
+  "facilityId": "text",
   "vehiclePlate": "text",
   "collectorName": "text",
   "routeZone": "text",

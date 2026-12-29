@@ -307,6 +307,7 @@ export interface ProcessingBatch {
   residueKg: number;
   startDate: string;
   estimatedFinishDate: string;
+  actualHarvestedAt?: string;
   status: 'IN_PROCESS' | 'MATURED' | 'HARVESTED';
   notes: string;
 }
@@ -331,6 +332,7 @@ export interface WeighingRecord {
   capacityAtDispatchKg?:number;
   id: string;
   tpsId: string;
+  facilityId?: string;
   vehiclePlate: string;
   collectorName: string;
   routeZone: string;
@@ -374,7 +376,13 @@ export interface CashflowEntry {
     | 'SALARY'
     | 'FUEL_MAINTENANCE'
     | 'ELECTRICITY_UTILITY'
-    | 'OPERATIONAL_OTHER';
+    | 'OPERATIONAL_OTHER'
+    | 'CARBON_SALE_RECEIPT'
+    | 'CARBON_PROJECT_COST'
+    | 'CARBON_VERIFICATION_COST'
+    | 'CARBON_EXCHANGE_FEE'
+    | 'CARBON_BENEFIT_PAYOUT'
+    | 'CARBON_REFUND_REVERSAL';
   title: string;
   amountRp: number;
   date: string;

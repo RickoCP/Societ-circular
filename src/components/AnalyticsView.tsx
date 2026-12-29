@@ -434,6 +434,9 @@ export const AnalyticsView: React.FC = () => {
           {/* Right: Komposisi Sampah */}
           <div className="sm:col-span-7 sm:border-l sm:border-white/15 sm:pl-6 pt-4 sm:pt-0 border-t sm:border-t-0 border-white/12">
             <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">Komposisi Sampah</h2>
+            <p className="mt-1 inline-block rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100">
+              Data Simulasi Demo — konstanta demo bukan sumber MRV SOCIET Carbon
+            </p>
 
             {/* Stacked Composition Pill Bar */}
             <div className="w-full h-5 rounded-full bg-white/15 border border-white/25 overflow-hidden flex mt-3">

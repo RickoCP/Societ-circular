@@ -14,6 +14,7 @@ import {planRoad} from './roadRouter.ts';
 import {buildWorkspace} from './workspace.ts';
 import { authenticateToken, authorizeRoles, login, logout } from './authMiddleware.ts';
 import type { AuthenticatedRequest } from './authMiddleware.ts';
+import { carbonRouter } from '../carbon/server/carbonRoutes.ts';
 
 export const apiRouter = Router({caseSensitive:true,strict:true});
 
@@ -35,6 +36,7 @@ apiRouter.post('/auth/logout', logout);
 apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => res.json({ user: req.user }));
 apiRouter.use('/accounts',accountRouter);
 apiRouter.use('/push',pushRouter);
+apiRouter.use('/carbon', carbonRouter);
 apiRouter.use(tenantRepository);
 apiRouter.use(validateMutation);
 apiRouter.get('/workspace',(req:AuthenticatedRequest,res:Response)=>res.json(buildWorkspace(req.repository!,req.user!)));
@@ -455,9 +457,9 @@ apiRouter.post(
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId } = req.body;
+      const { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId, facilityId } = req.body;
       const record = req.repository!.recordTruckWeighing(
-        { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId },
+        { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId, facilityId },
         req.user?.name
       );
       res.status(201).json({ success: true, record });

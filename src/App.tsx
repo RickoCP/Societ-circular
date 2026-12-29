@@ -23,6 +23,8 @@ import { DocumentationView } from './components/DocumentationView';
 import { isRoleAllowedMenu, getDefaultTabForRole } from './utils/rolePermissions';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { LivePortal } from './components/LivePortal';
+import { CarbonWorkspace } from './carbon/ui/CarbonWorkspace';
+import type { CarbonPublicConfig } from './carbon/config';
 import { WifiOff } from 'lucide-react';
 
 function MainLayout() {
@@ -127,6 +129,7 @@ function MainLayout() {
           {safeTab === 'fleet' && <FleetAndStaffView />}
           {safeTab === 'finance' && <FinanceView />}
           {safeTab === 'complaints' && <ComplaintsView />}
+          {safeTab === 'carbon' && <CarbonWorkspace mode="demo" />}
           {safeTab === 'analytics' && <AnalyticsView />}
           {safeTab === 'audit' && <AuditLogView />}
           {safeTab === 'docs' && <DocumentationView />}
@@ -163,17 +166,19 @@ function MainLayout() {
 
 export default function App() {
   const [mode,setMode]=useState<'loading'|'demo'|'live'|'error'>('loading');
+  const [carbonConfig,setCarbonConfig]=useState<CarbonPublicConfig|undefined>(undefined);
   useEffect(()=>{
     const abort=new AbortController();
     fetch('/api/config',{cache:'no-store',signal:abort.signal}).then(async r=>{
       if(!r.ok)throw new Error('config');
       const data=await r.json();
       if(typeof data.demoMode!=='boolean')throw new Error('config');
+      if(data.carbon&&typeof data.carbon==='object')setCarbonConfig(data.carbon as CarbonPublicConfig);
       setMode(data.demoMode?'demo':'live');
     }).catch(()=>{if(!abort.signal.aborted)setMode('error');});
     return ()=>abort.abort();
   },[]);
   if(mode==='demo')return <AppProvider><MainLayout /></AppProvider>;
-  if(mode==='live')return <LivePortal />;
+  if(mode==='live')return <LivePortal carbonConfig={carbonConfig} />;
   return <main className="min-h-screen bg-slate-100 text-slate-800 grid place-items-center p-6"><div role="status">{mode==='loading'?'Memuat konfigurasi SocieT Circular…':'Server tidak tersedia. Muat ulang saat tersambung.'}</div></main>;
 }

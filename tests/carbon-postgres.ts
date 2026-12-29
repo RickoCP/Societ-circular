@@ -1,0 +1,491 @@
+import assert from 'node:assert/strict';
+import express from 'express';
+import { once } from 'node:events';
+import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { apiRouter } from '../src/server/routes.ts';
+import { initPersistence } from '../src/server/persistence.ts';
+import { validateAuthConfig } from '../src/server/authMiddleware.ts';
+import { databasePool } from '../src/db/pool.ts';
+import { runCarbonOutboxCycle } from '../src/carbon/workers/carbonWorker.ts';
+import { sha256Hex } from '../src/carbon/domain/decimal.ts';
+
+async function main() {
+  if (!process.env.DATABASE_URL || !new URL(process.env.DATABASE_URL).pathname.endsWith('_test')) {
+    throw new Error('Carbon PG test requires dedicated DATABASE_URL ending in _test');
+  }
+
+  const tmpEvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbon-pg-ev-'));
+  process.env.SOCIET_DEMO_MODE = 'false';
+  process.env.SOCIET_CARBON_ENABLED = 'true';
+  process.env.SOCIET_CARBON_MRV_ENABLED = 'true';
+  process.env.SOCIET_CARBON_REGISTRY_ENABLED = 'true';
+  process.env.SOCIET_CARBON_MARKET_ENABLED = 'true';
+  process.env.SOCIET_CARBON_FINANCE_ENABLED = 'true';
+  process.env.CARBON_REGISTRY_MODE = 'manual';
+  process.env.CARBON_EXCHANGE_MODE = 'manual';
+  process.env.CARBON_EVIDENCE_DIR = tmpEvDir;
+
+  const password = 'test-only-' + randomUUID();
+  const salt = randomBytes(16);
+  const passwordHash = salt.toString('hex') + ':' + scryptSync(password, salt, 64).toString('hex');
+  const suf = randomUUID().slice(0, 8);
+  const tA = `ct_a_${suf}`;
+  const tB = `ct_b_${suf}`;
+
+  const acct = (id: string, tenantId: string, role: string) => ({
+    id,
+    name: id,
+    role,
+    email: `${id}_${suf}@example.invalid`,
+    tenantId,
+    passwordHash,
+  });
+
+  process.env.SOCIET_ACCOUNTS_JSON = JSON.stringify([
+    acct('mgrA1', tA, 'TPS_MANAGER'),
+    acct('mgrA2', tA, 'TPS_MANAGER'),
+    acct('verA', tA, 'VILLAGE_ADMIN'), // Independent verifier via explicit grant only
+    acct('buyerA', tA, 'VILLAGE_ADMIN'), // Corporate buyer via explicit ESG_VIEWER grant
+    acct('opA', tA, 'TPS_OPERATOR'),
+    acct('mgrB1', tB, 'TPS_MANAGER'),
+  ]);
+
+  validateAuthConfig();
+  await initPersistence();
+
+  const app = express();
+  app.use(express.json({ limit: '64kb' }));
+  app.use('/api', apiRouter);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') throw new Error('No listen address');
+  const root = `http://127.0.0.1:${addr.port}/api`;
+
+  async function call(p: string, method = 'GET', body?: unknown, token?: string, key?: string) {
+    const res = await fetch(`${root}${p}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    let json: Record<string, unknown> = {};
+    try {
+      json = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      json = { raw: text };
+    }
+    return { status: res.status, body: json };
+  }
+
+  async function login(id: string) {
+    const r = await call('/auth/login', 'POST', { email: `${id}_${suf}@example.invalid`, password });
+    assert.equal(r.status, 200, JSON.stringify(r));
+    return String(r.body.token);
+  }
+
+  const pool = databasePool();
+
+  try {
+    const tokA1 = await login('mgrA1');
+    const tokA2 = await login('mgrA2');
+    const tokVer = await login('verA');
+    const tokBuyer = await login('buyerA');
+    const tokOp = await login('opA');
+    const tokB1 = await login('mgrB1');
+
+    // T12: 20 concurrent identical POST /carbon/facilities with same Idempotency-Key -> ONE row
+    const facKey = `idem_fac_${randomUUID()}`;
+    const facBody = { organizationRef: 'KSM-A', siteCode: `KRW-${suf}`, name: 'TPS3R Karawang Pilot', legalOperator: 'KSM Berkah' };
+    const race = await Promise.all(
+      Array.from({ length: 20 }, () => call('/carbon/facilities', 'POST', facBody, tokA1, facKey))
+    );
+    for (const r of race) assert.equal(r.status, 201, JSON.stringify(r));
+    const facId = String(race[0].body.id);
+    assert.ok(race.every((r) => r.body.id === facId));
+
+    // Same key + different body -> 409
+    const conflict = await call('/carbon/facilities', 'POST', { ...facBody, name: 'Modified' }, tokA1, facKey);
+    assert.equal(conflict.status, 409);
+
+    // T10: Cross-tenant isolation (tenant B cannot see tenant A's facility)
+    const listB = await call('/carbon/facilities', 'GET', undefined, tokB1);
+    assert.equal(listB.status, 200);
+    assert.equal((listB.body.facilities as Array<{ id: string }>).some((f) => f.id === facId), false);
+
+    // T11: Self-grant blocked (403)
+    const selfGrant = await call('/carbon/grants', 'POST', { actorId: 'mgrA1', capability: 'VERIFIER' }, tokA1, randomUUID());
+    assert.equal(selfGrant.status, 403);
+
+    // Grant revocation blocks subsequent calls immediately
+    const opGrant = await call('/carbon/grants', 'POST', { actorId: 'opA', capability: 'MRV_ANALYST', facilityId: facId }, tokA1, randomUUID());
+    assert.equal(opGrant.status, 201);
+    assert.equal((await call('/carbon/sources', 'GET', undefined, tokOp)).status, 200);
+    const rev = await call(`/carbon/grants/${String(opGrant.body.id)}/revoke`, 'POST', { reason: 'End shift' }, tokA1, randomUUID());
+    assert.equal(rev.status, 200);
+    assert.equal((await call('/carbon/sources', 'GET', undefined, tokOp)).status, 403);
+
+    // Operational weighing -> transactional outbox -> worker ingestion (idempotent replay)
+    const mapRes = await call(`/carbon/facilities/${facId}/mappings`, 'POST', { sourceKind: 'TPS_LEGACY', legacyId: 'tps_001' }, tokA1, randomUUID());
+    assert.equal(mapRes.status, 201);
+
+    const wRes = await call('/tps/weighing', 'POST', {
+      vehiclePlate: 'T 1234 XX',
+      collectorName: 'Budi',
+      routeZone: 'Zona 1',
+      wasteType: 'ORGANIC',
+      grossKg: 150,
+      tareKg: 50,
+      facilityId: facId,
+    }, tokA1, randomUUID());
+    assert.equal(wRes.status, 201, JSON.stringify(wRes));
+    const weighingId = String((wRes.body.record as { id: string }).id);
+
+    const w1 = await runCarbonOutboxCycle(pool);
+    assert.ok(w1.processed >= 1);
+    const w2 = await runCarbonOutboxCycle(pool);
+    assert.equal(w2.processed, 0);
+
+    const sourcesRes = await call('/carbon/sources', 'GET', undefined, tokA1);
+    assert.equal(sourcesRes.status, 200);
+    const lot = (sourcesRes.body.sources as Array<{ id: string; sourceId: string; quantityGram: string }>).find((s) => s.sourceId === weighingId);
+    assert.ok(lot, 'Source lot must be ingested by outbox worker');
+    assert.equal(lot.quantityGram, '100000');
+
+    // T02: Concurrent allocation race (60kg + 50kg on 100kg lot) -> exactly one succeeds, one rejected (409)
+    const allocRace = await Promise.all([
+      call(`/carbon/sources/${lot.id}/allocations`, 'POST', { destinationActivityId: 'batch_1', destinationKind: 'COMPOST_BATCH', quantityGram: 60000 }, tokA1, randomUUID()),
+      call(`/carbon/sources/${lot.id}/allocations`, 'POST', { destinationActivityId: 'batch_2', destinationKind: 'COMPOST_BATCH', quantityGram: 50000 }, tokA1, randomUUID()),
+    ]);
+    const allocStatuses = allocRace.map((x) => x.status).sort();
+    assert.deepEqual(allocStatuses, [201, 409], JSON.stringify(allocRace));
+
+    // Upload clean evidence for project/rights/issuance/settlement
+    const evBytes = Buffer.from('synthetic-official-proof-pdf');
+    const evIntent = await call('/carbon/evidence/uploads', 'POST', { filename: 'proof.pdf', mimeType: 'application/pdf', byteCount: evBytes.length }, tokA1, randomUUID());
+    assert.equal(evIntent.status, 201);
+    const evId = String(evIntent.body.evidenceId);
+    const upRes = await fetch(`http://127.0.0.1:${addr.port}${String(evIntent.body.uploadUrl)}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${tokA1}`, 'Content-Type': 'application/pdf' },
+      body: evBytes,
+    });
+    assert.equal(upRes.status, 200);
+    assert.equal((await call(`/carbon/evidence/${evId}/complete`, 'POST', {}, tokA1, randomUUID())).status, 200);
+
+    // Cross-tenant evidence access denied (404)
+    assert.equal((await call(`/carbon/evidence/${evId}/access`, 'GET', undefined, tokB1)).status, 404);
+
+    // T21 Full lifecycle: Project -> Version -> Rights (maker-checker) -> Method -> Factors -> Baseline -> Period -> Obs -> QA -> Freeze -> Calc -> Report -> Verify
+    const proj = await call('/carbon/projects', 'POST', { proponentRef: 'KSM-BERKAH', title: 'Kompos Karawang', projectType: 'COMPOST_AEROBIC' }, tokA1, randomUUID());
+    assert.equal(proj.status, 201);
+    const projId = String(proj.body.id);
+
+    // Maker cannot self-decide project eligibility (403)
+    assert.equal((await call(`/carbon/projects/${projId}/decisions`, 'POST', { decision: 'GO', reason: 'self', expectedVersion: 1 }, tokA1, randomUUID())).status, 403);
+    assert.equal((await call(`/carbon/projects/${projId}/sites`, 'POST', { facilityId: facId, effectiveFrom: '2026-01-01', consentEvidenceId: evId }, tokA1, randomUUID())).status, 201);
+
+    const method = await call('/carbon/methodologies', 'POST', { code: `M-${suf}`, title: 'Compost Pilot', standard: 'TEST-ONLY', projectType: 'COMPOST_AEROBIC' }, tokA1, randomUUID());
+    assert.equal(method.status, 201);
+    const mv = await call(`/carbon/methodologies/${String(method.body.id)}/versions`, 'POST', { versionTag: 'v1', fileHash: sha256Hex('m1'), rulesetId: 'compost-v1', validFrom: '2026-01-01' }, tokA1, randomUUID());
+    assert.equal(mv.status, 201);
+    const mvId = String(mv.body.id);
+    // Maker-checker on methodology approval
+    assert.equal((await call(`/carbon/methodologies/versions/${mvId}/approve`, 'POST', { reason: 'self' }, tokA1, randomUUID())).status, 403);
+    assert.equal((await call(`/carbon/methodologies/versions/${mvId}/approve`, 'POST', { reason: 'reviewed' }, tokA2, randomUUID())).status, 200);
+
+    const pv = await call(`/carbon/projects/${projId}/versions`, 'POST', { methodologyVersionId: mvId, dramSummary: 'DRAM v1 test' }, tokA1, randomUUID());
+    assert.equal(pv.status, 201);
+    const pvId = String(pv.body.id);
+
+    const rights = await call(`/carbon/projects/${projId}/rights`, 'POST', {
+      sourceScope: 'ALL_ORGANIC',
+      holderParty: 'KSM',
+      grantorParty: 'Desa',
+      rightsBps: 10000,
+      claimType: 'CREDIT_OWNERSHIP',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-12-31',
+      signedEvidenceId: evId,
+    }, tokA1, randomUUID());
+    assert.equal(rights.status, 201);
+    assert.equal((await call(`/carbon/rights/${String(rights.body.id)}/approve`, 'POST', { decision: 'APPROVED' }, tokA1, randomUUID())).status, 403);
+    assert.equal((await call(`/carbon/rights/${String(rights.body.id)}/approve`, 'POST', { decision: 'APPROVED' }, tokA2, randomUUID())).status, 200);
+
+    const fsRes = await call('/carbon/factor-sets', 'POST', {
+      name: 'Pilot Test Factors',
+      methodologyVersionId: mvId,
+      gwpBasis: 'AR5',
+      effectiveFrom: '2026-01-01',
+      isSandbox: false,
+      factors: [{ parameterCode: 'EF_TEST', value: '0.300000000', unit: 'tCO2e/ton', provenance: 'Test fixture', referenceDoc: 'REF-1' }],
+    }, tokA1, randomUUID());
+    assert.equal(fsRes.status, 201);
+    const fsId = String(fsRes.body.id);
+    assert.equal((await call(`/carbon/factor-sets/${fsId}/approve`, 'POST', { reason: 'ok' }, tokA2, randomUUID())).status, 200);
+
+    const bl = await call(`/carbon/projects/${projId}/baselines`, 'POST', {
+      projectVersionId: pvId,
+      scenarioCode: 'LANDFILL_BAU',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-12-31',
+      evidenceHash: sha256Hex('baseline'),
+      additionalityConclusion: 'Additional test',
+    }, tokA1, randomUUID());
+    assert.equal(bl.status, 201);
+    const blId = String(bl.body.id);
+    assert.equal((await call(`/carbon/baselines/${blId}/approve`, 'POST', { reason: 'locked' }, tokA2, randomUUID())).status, 200);
+
+    const mp = await call(`/carbon/projects/${projId}/monitoring-plans`, 'POST', {
+      projectVersionId: pvId,
+      parameterCode: 'ORGANIC_INPUT',
+      unit: 'kg',
+      samplingFrequency: 'PER_LOAD',
+      measurementKind: 'SCALE',
+      mandatory: true,
+      calibrationRequired: false,
+    }, tokA1, randomUUID());
+    assert.equal(mp.status, 201);
+
+    const per = await call(`/carbon/projects/${projId}/periods`, 'POST', {
+      projectVersionId: pvId,
+      periodStart: '2026-01-01',
+      periodEnd: '2026-12-31',
+    }, tokA1, randomUUID());
+    assert.equal(per.status, 201);
+    const perId = String(per.body.id);
+
+    const obs = await call(`/carbon/periods/${perId}/observations`, 'POST', {
+      sourceLotId: lot.id,
+      facilityId: facId,
+      parameterCode: 'ORGANIC_INPUT',
+      observedAt: '2026-06-15T05:00:00Z',
+      value: '100.000',
+      unit: 'kg',
+      measurementKind: 'SCALE',
+      evidenceIds: [evId],
+    }, tokA1, randomUUID());
+    assert.equal(obs.status, 201);
+    assert.equal((await call(`/carbon/observations/${String(obs.body.id)}/reviews`, 'POST', { decision: 'APPROVED', notes: 'ok' }, tokA2, randomUUID())).status, 200);
+
+    const qa = await call(`/carbon/periods/${perId}/qa`, 'POST', {}, tokA1, randomUUID());
+    assert.equal(qa.status, 200);
+    assert.equal(qa.body.canFreeze, true);
+
+    const frozen = await call(`/carbon/periods/${perId}/freeze`, 'POST', { expectedVersion: 2, reason: 'Ready for MRV' }, tokA2, randomUUID());
+    assert.equal(frozen.status, 200, JSON.stringify(frozen));
+
+    // T09: Editing frozen weighing via legacy operational endpoint is blocked (409)!
+    const editFrozen = await call(`/tps/weighing/${weighingId}`, 'PATCH', { grossKg: 200 }, tokA1, randomUUID());
+    assert.equal(editFrozen.status, 409, JSON.stringify(editFrozen));
+    // Controlled correction appends revision 2 preserving original lot
+    const corr = await call(`/carbon/sources/${lot.id}/corrections`, 'POST', { quantityGram: 99000, reason: 'Tare recalibration' }, tokA2, randomUUID());
+    assert.equal(corr.status, 201);
+    assert.equal(corr.body.revision, 2);
+
+    // Deterministic MRV_CANDIDATE calculation
+    const calc = await call(`/carbon/periods/${perId}/calculations`, 'POST', {
+      methodologyVersionId: mvId,
+      baselineId: blId,
+      factorSetId: fsId,
+      mode: 'MRV_CANDIDATE',
+      activities: [
+        { category: 'BE', parameterCode: 'ORGANIC_INPUT', activityValue: '100000', activityUnit: 'kg', factorCode: 'EF_TEST', sourceRef: lot.id },
+        { category: 'PE', parameterCode: 'PE_DIRECT', directEmissionTco2e: '5' },
+        { category: 'LE', parameterCode: 'LE_DIRECT', directEmissionTco2e: '1' },
+      ],
+    }, tokA1, randomUUID());
+    assert.equal(calc.status, 201, JSON.stringify(calc));
+    assert.equal(calc.body.netReduction, '24.000000000');
+
+    // Report -> submit -> independent verifier (same-org rejected, independent accepted)
+    const rep = await call(`/carbon/periods/${perId}/reports`, 'POST', { runId: calc.body.id }, tokA1, randomUUID());
+    assert.equal(rep.status, 201);
+    const repId = String(rep.body.id);
+    assert.equal((await call(`/carbon/reports/${repId}/submit`, 'POST', { expectedVersion: 1 }, tokA1, randomUUID())).status, 200);
+
+    // Same-org verifier rejected (403)
+    assert.equal((await call(`/carbon/reports/${repId}/assign-verifier`, 'POST', { verifierActorId: 'verA', verifierOrgRef: 'KSM-BERKAH' }, tokA1, randomUUID())).status, 403);
+    // Independent verifier assigned
+    assert.equal((await call(`/carbon/reports/${repId}/assign-verifier`, 'POST', { verifierActorId: 'verA', verifierOrgRef: 'LVV-INDEP-01' }, tokA1, randomUUID())).status, 201);
+    // Non-verifier cannot issue verification record (403)
+    assert.equal((await call(`/carbon/reports/${repId}/verification-record`, 'POST', { reviewType: 'VERIFICATION', decision: 'VERIFIED', verifierOrgRef: 'LVV-INDEP-01', summary: 'self' }, tokA1, randomUUID())).status, 403);
+    // Assigned independent verifier verifies report
+    assert.equal((await call(`/carbon/reports/${repId}/verification-record`, 'POST', { reviewType: 'VERIFICATION', decision: 'VERIFIED', verifierOrgRef: 'LVV-INDEP-01', summary: 'Verified test' }, tokVer, randomUUID())).status, 201);
+
+    // T14 & T16: Registry record + issuance + global serial uniqueness
+    const regRec = await call(`/carbon/projects/${projId}/registry-records`, 'POST', { registrySystem: 'TEST-ONLY', officialProjectRef: `REG-${suf}`, evidenceId: evId }, tokA1, randomUUID());
+    assert.equal(regRec.status, 201);
+    const regRecId = String(regRec.body.id);
+    assert.equal((await call(`/carbon/registry-records/${regRecId}/confirm`, 'POST', { status: 'REGISTERED', evidenceId: evId, expectedVersion: 1, reason: 'Official receipt' }, tokA2, randomUUID())).status, 200);
+
+    const iss = await call(`/carbon/projects/${projId}/issuances`, 'POST', {
+      registryRecordId: regRecId,
+      reportId: repId,
+      issuingAuthority: 'TEST-ONLY',
+      certificateRef: `CERT-${suf}`,
+      vintage: 2026,
+      issueDate: '2026-12-20',
+      eligibleQuantity: '10.000000000',
+      officialEvidenceId: evId,
+    }, tokA1, randomUUID());
+    assert.equal(iss.status, 201);
+    const issId = String(iss.body.id);
+    // Duplicate certificate globally rejected (409)
+    assert.equal((await call(`/carbon/projects/${projId}/issuances`, 'POST', {
+      registryRecordId: regRecId,
+      reportId: repId,
+      issuingAuthority: 'TEST-ONLY',
+      certificateRef: `CERT-${suf}`,
+      vintage: 2026,
+      issueDate: '2026-12-20',
+      eligibleQuantity: '10.000000000',
+      officialEvidenceId: evId,
+    }, tokA1, randomUUID())).status, 409);
+
+    const confIss = await call(`/carbon/issuances/${issId}/confirm`, 'POST', { officialSerialKey: `TEST-SER-${suf}`, accountRef: 'ACC-A', expectedVersion: 1, reason: 'Confirmed' }, tokA2, randomUUID());
+    assert.equal(confIss.status, 200, JSON.stringify(confIss));
+    const unitLotId = String(confIss.body.unitLotId);
+
+    // T15: Concurrent unit reserve race (two 6-unit reserves on 10-unit lot) -> only one succeeds
+    const resRace = await Promise.all([
+      call('/carbon/listings', 'POST', { unitLotId, qty: '6.000000000', channel: 'TEST-ONLY', evidenceId: evId }, tokA1, randomUUID()),
+      call('/carbon/listings', 'POST', { unitLotId, qty: '6.000000000', channel: 'TEST-ONLY', evidenceId: evId }, tokA1, randomUUID()),
+    ]);
+    assert.deepEqual(resRace.map((x) => x.status).sort(), [201, 409], JSON.stringify(resRace));
+    const listingId = String(resRace.find((x) => x.status === 201)!.body.id);
+
+    // T18 & T19: Trade -> Reconcile -> Settlement (atomic cashflow bridge!) -> Benefit Rule -> Payout -> Retirement -> Claim
+    const trd = await call('/carbon/trades/import', 'POST', {
+      listingId,
+      unitLotId,
+      provider: 'TEST-ONLY',
+      externalTradeId: `TRD-${suf}`,
+      buyerParty: 'Corp Buyer',
+      sellerParty: 'KSM',
+      qty: '6.000000000',
+      agreedPriceRp: 100000,
+      grossRp: 500000,
+      tradeDate: '2026-12-22',
+      evidenceId: evId,
+    }, tokA1, randomUUID());
+    assert.equal(trd.status, 201);
+    const tradeId = String(trd.body.id);
+    assert.equal((await call(`/carbon/trades/${tradeId}/reconcile`, 'POST', { status: 'MATCHED_EVIDENCE', expectedVersion: 1 }, tokA2, randomUUID())).status, 200);
+
+    const setl = await call(`/carbon/trades/${tradeId}/settlements`, 'POST', {
+      grossRp: 500000,
+      feeRp: 50000,
+      taxRp: 0,
+      netRp: 450000,
+      statementRef: `STMT-${suf}`,
+      bankProofEvidenceId: evId,
+    }, tokA1, randomUUID());
+    assert.equal(setl.status, 201);
+    const setlId = String(setl.body.id);
+
+    const setlConf = await call(`/carbon/settlements/${setlId}/confirm`, 'POST', { settlementDate: '2026-12-23', consumeReservedUnit: 'YES' }, tokA2, randomUUID());
+    assert.equal(setlConf.status, 200, JSON.stringify(setlConf));
+
+    // Verify unit balance: 10 original = 4 available + 0 reserved + 6 transferred (NO double subtract!)
+    const unitsAfter = await call('/carbon/units', 'GET', undefined, tokA1);
+    const myLot = (unitsAfter.body.units as Array<Record<string, string>>).find((u) => u.id === unitLotId)!;
+    assert.equal(myLot.availableQty, '4.000000000');
+    assert.equal(myLot.reservedQty, '0.000000000');
+    assert.equal(myLot.transferredQty, '6.000000000');
+
+    // Verify atomic cashflow bridge posted CARBON_SALE_RECEIPT = 450000 into operational societ_v2_cashflow
+    const cfRes = await pool.query<{ payload: { category: string; amountRp: number } }>(
+      `SELECT payload FROM societ_v2_cashflow WHERE tenant_id = $1 AND payload->>'category' = 'CARBON_SALE_RECEIPT'`,
+      [tA]
+    );
+    assert.equal(cfRes.rowCount, 1);
+    assert.equal(cfRes.rows[0].payload.amountRp, 450000);
+
+    // Benefit rule + allocations + payout bridge
+    const rule = await call('/carbon/benefit-rules', 'POST', {
+      projectId: projId,
+      agreementVersion: 'v1',
+      effectiveFrom: '2026-01-01',
+      splits: [
+        { partyId: 'tps', partyName: 'TPS3R', basisPoints: 5500 },
+        { partyId: 'comm', partyName: 'Komunitas', basisPoints: 2000 },
+        { partyId: 'soc', partyName: 'SOCIET', basisPoints: 1500 },
+        { partyId: 'env', partyName: 'Dana Lingkungan', basisPoints: 1000 },
+      ],
+    }, tokA1, randomUUID());
+    assert.equal(rule.status, 201);
+    const ruleId = String(rule.body.id);
+    assert.equal((await call(`/carbon/benefit-rules/${ruleId}/approve`, 'POST', {}, tokA2, randomUUID())).status, 200);
+    const allocs = await call(`/carbon/settlements/${setlId}/allocations`, 'POST', { ruleId }, tokA2, randomUUID());
+    assert.equal(allocs.status, 201);
+    const firstPayoutId = String((allocs.body.shares as Array<{ payoutId: string }>)[0].payoutId);
+    assert.equal((await call(`/carbon/payouts/${firstPayoutId}/approve`, 'POST', { expectedVersion: 1 }, tokA1, randomUUID())).status, 200);
+    assert.equal((await call(`/carbon/payouts/${firstPayoutId}/confirm`, 'POST', { paymentRef: `PAY-${suf}`, paidDate: '2026-12-24', expectedVersion: 2 }, tokA1, randomUUID())).status, 200);
+
+    // Retirement + anti-double claim + corporate ESG scoped access
+    const ret = await call(`/carbon/units/${unitLotId}/retirements`, 'POST', { qty: '1.000000000', beneficiary: 'Buyer Corp', purpose: 'Voluntary offset test', retirementRef: `RET-${suf}`, officialEvidenceId: evId }, tokA1, randomUUID());
+    assert.equal(ret.status, 201);
+    const retId = String(ret.body.id);
+    assert.equal((await call(`/carbon/retirements/${retId}/confirm`, 'POST', { retiredDate: '2026-12-25', officialEvidenceId: evId }, tokA2, randomUUID())).status, 200);
+
+    const claim1 = await call('/carbon/claims', 'POST', {
+      projectId: projId,
+      lotId: unitLotId,
+      retirementId: retId,
+      claimType: 'RETIRED_OFFSET',
+      beneficiary: 'Buyer Corp',
+      buyerActorId: 'buyerA',
+      scopeDescription: 'Offset 1 tCO2e test',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-12-31',
+      claimCopy: 'Retired test claim',
+    }, tokA1, randomUUID());
+    assert.equal(claim1.status, 201);
+    // Duplicate offset claim blocked (409)
+    const claimDup = await call('/carbon/claims', 'POST', {
+      projectId: projId,
+      lotId: unitLotId,
+      retirementId: retId,
+      claimType: 'RETIRED_OFFSET',
+      beneficiary: 'Buyer Corp 2',
+      scopeDescription: 'Dup',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-12-31',
+      claimCopy: 'Dup',
+    }, tokA1, randomUUID());
+    assert.equal(claimDup.status, 409);
+
+    // Buyer ESG grant sees claim, zero PII
+    assert.equal((await call('/carbon/grants', 'POST', { actorId: 'buyerA', capability: 'ESG_VIEWER', projectId: projId }, tokA1, randomUUID())).status, 201);
+    const esg = await call('/carbon/esg/reports', 'GET', undefined, tokBuyer);
+    assert.equal(esg.status, 200);
+    assert.equal((esg.body.reports as unknown[]).length, 1);
+
+    // Reconciliation must be balanced
+    const rec = await call('/carbon/reconciliation', 'GET', undefined, tokA1);
+    assert.equal(rec.status, 200);
+    assert.equal(rec.body.balanced, true);
+
+    // Append-only trigger blocks DELETE on carbon_audit_events and carbon_unit_events
+    await assert.rejects(() => pool.query(`DELETE FROM carbon_audit_events WHERE tenant_id = $1`, [tA]));
+    await assert.rejects(() => pool.query(`DELETE FROM carbon_unit_events WHERE tenant_id = $1`, [tA]));
+
+    console.log('Carbon PostgreSQL operational tests passed: T02, T09–T12, T14–T19, T21, outbox worker, atomic cashflow bridge, append-only triggers');
+  } finally {
+    server.close();
+    fs.rmSync(tmpEvDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error('Carbon PG test failed:', err);
+  process.exit(1);
+});

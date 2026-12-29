@@ -7,6 +7,8 @@ import { migrateEntityStore, loadEntities, saveEntities } from '../db/entityStor
 import {initPushStore} from './push.ts';
 import { initAuthStore } from './accountStore.ts';
 import { enforceScope } from './requestPolicy.ts';
+import { migrateCarbonStore } from '../carbon/db/migrate.ts';
+import { emitCarbonOutbox, assertWeighingNotCarbonFrozen } from '../carbon/db/outboxHook.ts';
 const demo = new Tps3rDatabaseRepository();
 const emptyState = () => new Tps3rDatabaseRepository(false).exportState();
 export async function initPersistence() {
@@ -30,6 +32,7 @@ export async function initPersistence() {
   await migrateEntityStore(migration);
   await initAuthStore(migration);
   await initPushStore(migration);
+  await migrateCarbonStore(migration);
   await migration.query('COMMIT');
   } catch(e){await migration.query('ROLLBACK');throw e;} finally{migration.release();}
   await initOperationalAccounts();
@@ -60,6 +63,7 @@ export function tenantRepository(req:AuthenticatedRequest,res:Response,next:Next
       try {
         if(res.statusCode<400 && write) {
           await saveEntities(client,user.tenantId,req.repository!.exportState());
+          await emitCarbonOutbox(client,user.tenantId,req.method,req.path,body);
           await client.query('INSERT INTO societ_api_idempotency(tenant_id,actor_id,request_key,fingerprint,response_code,response_body) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[user.tenantId,user.id,key,fingerprint,res.statusCode,JSON.stringify(body)]);
         }
         await client.query(res.statusCode<400?'COMMIT':'ROLLBACK');
@@ -82,6 +86,11 @@ export function tenantRepository(req:AuthenticatedRequest,res:Response,next:Next
       // Check current object ownership even when replaying an old idempotency key.
       let permitted=false;enforceScope(req,res,()=>{permitted=true;});
       if(!permitted||finalized)return;
+      if(req.method==='PATCH'&&/^\/tps\/weighing\/[^/]+$/.test(req.path)){
+        const weighingId=req.path.split('/')[3];
+        try{await assertWeighingNotCarbonFrozen(client,user.tenantId,weighingId);}
+        catch(err){await client.query('ROLLBACK');finalized=true;client.release();res.json=originalJson;if(!res.destroyed)res.status(409).json({error:err instanceof Error?err.message:'Penimbangan terkunci pada MRV Carbon'});return;}
+      }
       if(write){
         const previous=await client.query('SELECT fingerprint,response_code,response_body FROM societ_api_idempotency WHERE tenant_id=$1 AND actor_id=$2 AND request_key=$3',[user.tenantId,user.id,key]);
         if(previous.rowCount){

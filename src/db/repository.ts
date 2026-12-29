@@ -1294,6 +1294,7 @@ export class Tps3rDatabaseRepository {
       grossKg: number;
       tareKg: number;
       routeId?: string;
+      facilityId?: string;
     },
     operatorName = 'Operator Timbang TPS'
   ): WeighingRecord {
@@ -1316,6 +1317,7 @@ export class Tps3rDatabaseRepository {
       capacityExceeded:route?.remainingCapacityKg===undefined?undefined:netKg>route.remainingCapacityKg,
       id: `wgh_${randomUUID()}`,
       tpsId: 'tps_001',
+      ...(params.facilityId ? { facilityId: params.facilityId } : {}),
       vehiclePlate: params.vehiclePlate,
       collectorName: route?.collectorName||params.collectorName,
       routeZone: route?.zone||params.routeZone,
@@ -1343,7 +1345,7 @@ export class Tps3rDatabaseRepository {
 
   public updateTruckWeighing(
     id: string,
-    patch: Partial<Pick<WeighingRecord, 'vehiclePlate' | 'collectorName' | 'routeZone' | 'wasteType' | 'grossKg' | 'tareKg'>>,
+    patch: Partial<Pick<WeighingRecord, 'vehiclePlate' | 'collectorName' | 'routeZone' | 'wasteType' | 'grossKg' | 'tareKg' | 'facilityId'>>,
     operatorName = 'Operator Timbang TPS'
   ): WeighingRecord {
     const existing = this.weighings.get(id);
@@ -1430,7 +1432,7 @@ export class Tps3rDatabaseRepository {
     if (!existing) throw new Error('Batch tidak ditemukan');
     if (existing.status === 'HARVESTED' || !Number.isFinite(outputKg) || !Number.isFinite(residueKg) || outputKg < 0 || residueKg < 0 || outputKg + residueKg > existing.inputKg) throw new Error('Hasil panen atau status batch tidak valid');
     if(!this.seedDemo){grams(outputKg);grams(residueKg);}
-    const updated: ProcessingBatch = { ...existing, outputKg, residueKg, status: 'HARVESTED' };
+    const updated: ProcessingBatch = { ...existing, outputKg, residueKg, actualHarvestedAt: new Date().toISOString(), status: 'HARVESTED' };
     this.batches.set(batchId, updated);
     if(existing.sourceWeighingId){
       const source=this.weighings.get(existing.sourceWeighingId);
@@ -1519,6 +1521,39 @@ export class Tps3rDatabaseRepository {
       `Menambah mutasi kas ${entry.type}: ${entry.title} sebesar Rp ${entry.amountRp.toLocaleString('id-ID')}`
     );
     return entry;
+  }
+
+  public recordCarbonBridgeCashflow(
+    params: {
+      type: 'INCOME' | 'EXPENSE';
+      category:
+        | 'CARBON_SALE_RECEIPT'
+        | 'CARBON_PROJECT_COST'
+        | 'CARBON_VERIFICATION_COST'
+        | 'CARBON_EXCHANGE_FEE'
+        | 'CARBON_BENEFIT_PAYOUT'
+        | 'CARBON_REFUND_REVERSAL';
+      title: string;
+      amountRp: number;
+      date: string;
+      referenceNo: string;
+    },
+    actorName = 'SOCIET Carbon Bridge',
+    actorRole: UserRole = 'TREASURER'
+  ): CashflowEntry {
+    if (!Number.isSafeInteger(params.amountRp) || params.amountRp <= 0) {
+      throw new Error('Nominal bridge karbon wajib bilangan bulat positif');
+    }
+    if (!params.referenceNo.startsWith('carbon_')) {
+      throw new Error('Referensi bridge karbon tidak valid');
+    }
+    const existing = Array.from(this.cashflow.values()).find(
+      (c) => c.category === params.category && c.referenceNo === params.referenceNo
+    );
+    if (existing) {
+      throw new Error('Mutasi bridge karbon sudah tercatat');
+    }
+    return this.addCashflowEntry(params, actorName, actorRole);
   }
 
   public reverseCashflowEntry(id:string,reason:string,actor:string,role:UserRole){

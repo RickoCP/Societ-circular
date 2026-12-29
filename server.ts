@@ -13,6 +13,7 @@ import { fileURLToPath } from 'url';
 import { apiRouter } from './src/server/routes.ts';
 import { isDemoMode, validateAuthConfig } from './src/server/authMiddleware.ts';
 import { initPersistence, checkPersistence } from './src/server/persistence.ts';
+import { getCarbonConfigPublic } from './src/carbon/config.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,7 +28,7 @@ async function startServer() {
 
   // JSON Body Parser
   app.use(express.json({limit:'64kb'}));
-  app.get('/api/config', (_req,res)=>{res.set('Cache-Control','no-store').json({demoMode:isDemoMode()});});
+  app.get('/api/config', (_req,res)=>{res.set('Cache-Control','no-store').json({demoMode:isDemoMode(),carbon:getCarbonConfigPublic()});});
 
   // Health check endpoint for Cloud Run and container rollout (Essential for deployment rollout probe)
   app.get('/api/health', async (req, res) => {

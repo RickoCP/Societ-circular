@@ -162,6 +162,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       groupTitle: 'EVALUASI & DOKUMEN',
       items: [
         {
+          id: 'carbon',
+          label: 'SOCIET Carbon (Demo)',
+          icon: Recycle,
+          badge: 'Simulasi',
+          badgeStyle: 'bg-[#F5B014] text-[#1A1302]',
+        },
+        {
           id: 'analytics',
           label: 'Analitik & Leaderboard',
           icon: Award,

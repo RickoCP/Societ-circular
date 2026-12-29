@@ -94,7 +94,7 @@ const schemas:Record<string,[Record<string,Rule>,string[]]>={
  'POST /offtakers':[off,['name','companyName','phone','materialsAccepted','paymentTerm','contractStatus']], 'PATCH /offtakers/:id':[off,[]],
  'POST /offtakers/sales':[{offtakerId:id,materialId:id,weightKg:positive,salePricePerKg:positiveInt,paymentMode:one('CASH','CREDIT'),paymentReference:str},['offtakerId','materialId','weightKg','salePricePerKg']],
  'POST /offtakers/sales/:id/settle':[{reference:required},['reference']],
- 'POST /tps/weighing':[{...weighing,routeId:id},Object.keys(weighing)], 'PATCH /tps/weighing/:id':[weighing,[]],
+ 'POST /tps/weighing':[{...weighing,routeId:id,facilityId:id},Object.keys(weighing)], 'PATCH /tps/weighing/:id':[{...weighing,facilityId:id},[]],
  'POST /tps/batches':[{method:batch,inputKg:positive,notes:str,sourceWeighingId:id},['method','inputKg','notes']],
  'PATCH /tps/batches/:id':[{method:batch,inputKg:positive,estimatedFinishDate:date,notes:str},[]],
  'POST /tps/batches/:id/harvest':[{outputKg:num,residueKg:num},['outputKg','residueKg']],

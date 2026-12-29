@@ -8,10 +8,12 @@ import {OperationalMap} from './OperationalMap';
 import {WorkspaceRecords,WorkspaceSummary} from './WorkspaceRecords';
 import {PickupEvidencePanel} from './PickupEvidencePanel';
 import {pickupId,projectPickups} from '../services/pickupProjection';
+import {CarbonWorkspace} from '../carbon/ui/CarbonWorkspace';
+import type {CarbonPublicConfig} from '../carbon/config';
 type User={id:string;name:string;role:string;tenantId:string;householdId?:string};
 type Row=Record<string,unknown>;
 class HttpError extends Error {constructor(message:string,public status:number){super(message);}}
-export function LivePortal(){
+export function LivePortal({carbonConfig}:{carbonConfig?:CarbonPublicConfig}={}){
  const [token,setToken]=useState(''),[user,setUser]=useState<User|null>(null);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
  const [data,setData]=useState<Record<string,Row[]>>({}),[busy,setBusy]=useState(false);
@@ -25,7 +27,7 @@ export function LivePortal(){
  const [metrics,setMetrics]=useState<Row|null>(null);
  const [refreshErrors,setRefreshErrors]=useState<string[]>([]);
  const [syncing,setSyncing]=useState(false);
- const [tab,setTab]=useState<'overview'|'actions'|'records'>('overview');
+ const [tab,setTab]=useState<'overview'|'actions'|'records'|'carbon'>('overview');
  const refreshVersion=useRef(0);
  const sessionRef=useRef('');
  const syncLock=useRef(false);
@@ -148,7 +150,7 @@ export function LivePortal(){
  <div className="bg-white rounded-xl p-4 flex flex-wrap gap-3 items-center"><div className="flex-1"><strong>{user.name}</strong><p className="text-sm">{user.role}</p></div>
  <button className={buttonClass} disabled={busy||syncing||!online} onClick={()=>void refresh()}>Muat ulang</button>
  <button className="border rounded-lg p-3" onClick={async()=>{try{await request('/auth/logout','POST');}finally{clearSession();}}}>Keluar</button></div>
- <nav aria-label="Navigasi operasional" className="grid grid-cols-3 rounded-xl bg-white p-1 gap-1">{(['overview','actions','records'] as const).map(t=><button key={t} aria-current={tab===t?'page':undefined} className={'rounded-lg p-3 text-sm font-semibold '+(tab===t?'bg-emerald-700 text-white':'text-slate-700')} onClick={()=>setTab(t)}>{t==='overview'?'Ringkasan':t==='actions'?'Tindakan':'Data'}</button>)}</nav>
+ <nav aria-label="Navigasi operasional" className={'grid rounded-xl bg-white p-1 gap-1 '+(!['CITIZEN','BUSINESS_PARTNER','COLLECTOR'].includes(user.role)?'grid-cols-4':'grid-cols-3')}>{( !['CITIZEN','BUSINESS_PARTNER','COLLECTOR'].includes(user.role)?(['overview','actions','records','carbon'] as const):(['overview','actions','records'] as const)).map(t=><button key={t} aria-current={tab===t?'page':undefined} className={'rounded-lg p-2 sm:p-3 min-h-[44px] text-xs sm:text-sm font-semibold '+(tab===t?'bg-emerald-700 text-white':'text-slate-700')} onClick={()=>setTab(t)}>{t==='overview'?'Ringkasan':t==='actions'?'Tindakan':t==='records'?'Data':'Carbon'}</button>)}</nav>
  <p className="text-xs text-slate-600">{lastRefresh?'Data server diperbarui '+lastRefresh:'Belum ada pembaruan lengkap dari server'}{syncing?' · Sinkronisasi berlangsung':''}</p>
  {refreshErrors.length>0&&<p role="alert" className="bg-amber-50 p-3 rounded-lg text-amber-900">Sebagian data belum berhasil dimuat: {refreshErrors.join(', ')}. Data sebelumnya mungkin sudah tidak aktual.</p>}
  {tab==='overview'&&<><WorkspaceSummary data={data} metrics={metrics} role={user.role} onActions={()=>setTab('actions')} onRecords={()=>setTab('records')}/><OperationalMap households={data.Warga||[]} pickups={data.Penjemputan||[]} role={user.role} positions={data['Posisi armada']||[]}/><PushSettings request={request}/></>}
@@ -165,6 +167,7 @@ export function LivePortal(){
   {pending.length>0&&<section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2"><h2 className="font-bold">Antrean lokal ({pending.length})</h2><p className="text-sm">Belum dikonfirmasi server. Hanya dikirim untuk akun yang sama.</p>{pending.map(row=><div key={row.key} className="border rounded p-2 text-sm">{String(row.body.wasteType||row.body.status||row.body.rating||row.body.reason||'Pickup')} · {row.path&&row.path!=='/pickups'?'Tindakan petugas':String(row.body.bagCount||0)+' kantong'} · {row.error?'Ditolak: '+row.error:'Menunggu sinkronisasi'}{row.error&&<button className="ml-2 underline" onClick={async()=>{await removePending(owner,row.key);setPending(await listPending(owner));}}>Hapus laporan ditolak</button>}</div>)}<button className={buttonClass} disabled={!online||busy||syncing} onClick={()=>void syncPending()}>Sinkronkan</button></section>}
  {tab==='actions'&&<OperationPanel role={user.role} data={displayData} busy={busy||syncing} online={online} consent={offlineConsent} submit={actionSubmit}/>}
  {tab==='records'&&<><WorkspaceRecords data={data} role={user.role}/><PickupEvidencePanel pickups={data.Penjemputan||[]} role={user.role} online={online} busy={busy||syncing} submit={mutate} load={request}/></>}
+ {tab==='carbon'&&!['CITIZEN','BUSINESS_PARTNER','COLLECTOR'].includes(user.role)&&<CarbonWorkspace mode="live" token={token} carbonConfig={carbonConfig} onUnauthorized={clearSession}/>}
  <p className="text-sm text-slate-600">Mode operasional: setiap perubahan harus dikonfirmasi oleh server. Antrean lokal bukan bukti transaksi selesai. Tampilan ini berbeda dari UI demo.</p>
  </>}
  </div></main>;
