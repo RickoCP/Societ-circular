@@ -125,3 +125,34 @@ export function isBuyerOnlyActor(user: Principal, grants: ActiveCarbonGrant[]): 
   if (['TPS_MANAGER', 'SUPER_ADMIN', 'TREASURER', 'VILLAGE_ADMIN'].includes(user.role)) return false;
   return grants.length > 0 && grants.every((g) => g.capability === 'ESG_VIEWER');
 }
+
+/**
+ * Returns null when the actor has tenant-wide visibility (within user.tenantId only),
+ * or an explicit array of allowed project UUIDs for strictly project-scoped grants
+ * (e.g., independent VERIFIER or ESG_VIEWER). Returns [] if no access.
+ */
+export function resolveScopedProjectIds(
+  user: Principal,
+  grants: ActiveCarbonGrant[],
+  allowedCapabilities?: CarbonCapability[]
+): string[] | null {
+  const matching = allowedCapabilities
+    ? grants.filter((g) => allowedCapabilities.includes(g.capability))
+    : grants;
+
+  if (matching.some((g) => g.projectId === null)) {
+    return null;
+  }
+
+  const bootstrapTenantWide = ['TPS_MANAGER', 'SUPER_ADMIN', 'TREASURER'].includes(user.role);
+  const onlyVerifierRequired =
+    allowedCapabilities !== undefined &&
+    allowedCapabilities.length === 1 &&
+    allowedCapabilities[0] === 'VERIFIER';
+
+  if (bootstrapTenantWide && !onlyVerifierRequired) {
+    return null;
+  }
+
+  return Array.from(new Set(matching.map((g) => g.projectId).filter((id): id is string => Boolean(id))));
+}

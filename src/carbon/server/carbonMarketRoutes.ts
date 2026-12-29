@@ -5,14 +5,14 @@ import { tryReplayCarbonIdempotency } from '../db/carbonTransaction.ts';
 import { appendCarbonAudit, postCarbonFinanceBridge, postUnitMovement } from '../db/carbonRepository.ts';
 import { createRegistryAdapter } from '../adapters/registryAdapter.ts';
 import { createExchangeAdapter } from '../adapters/exchangeAdapter.ts';
-import { canonicalJson, sha256Hex } from '../domain/decimal.ts';
+import { addDec, canonicalJson, formatDecimal, parseDecimal, sha256Hex } from '../domain/decimal.ts';
 import { validateClaimRequest } from '../domain/claims.ts';
 import { assertExpectedVersion, assertIssuanceTransition, assertListingTransition, assertMakerChecker, assertPayoutTransition, assertTradeTransition } from '../domain/projectState.ts';
 import { allocateRevenueRp, validateBenefitSplits } from '../domain/revenueSharing.ts';
 import { validateSettlementMath } from '../domain/settlement.ts';
 import { buildNonOfficialAiSuggestion } from '../domain/aiGuard.ts';
 import type { CarbonBenefitSplit } from '../types.ts';
-import { assertCarbonAccess, isBuyerOnlyActor, loadActiveGrants } from './carbonAuth.ts';
+import { assertCarbonAccess, isBuyerOnlyActor, loadActiveGrants, resolveScopedProjectIds } from './carbonAuth.ts';
 import {
   arrOf,
   assertBodySchema,
@@ -62,6 +62,46 @@ carbonMarketRouter.post(
 );
 
 carbonMarketRouter.post(
+  '/groups/:id/approve',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { decision: oneOf('APPROVED', 'REJECTED'), reason: isRequiredText }, ['decision', 'reason']);
+    const gRes = await client.query<{ id: string; created_by: string; methodology_version_id: string | null }>(
+      `SELECT id, created_by, methodology_version_id FROM carbon_aggregation_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!gRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Grup agregasi tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_REVIEWER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertMakerChecker(gRes.rows[0].created_by, user.id, 'persetujuan grup agregasi');
+    if (body.decision === 'APPROVED') {
+      if (!gRes.rows[0].methodology_version_id) {
+        await req.carbonCommitJson!(409, { error: 'Grup agregasi wajib memiliki metodologi APPROVED sebelum disetujui' });
+        return;
+      }
+      const mv = await client.query<{ status: string }>(
+        `SELECT status FROM carbon_method_versions WHERE tenant_id = $1 AND id = $2`,
+        [user.tenantId, gRes.rows[0].methodology_version_id]
+      );
+      if (mv.rows[0]?.status !== 'APPROVED') {
+        await req.carbonCommitJson!(409, { error: 'Versi metodologi grup belum berstatus APPROVED' });
+        return;
+      }
+    }
+    await client.query(
+      `UPDATE carbon_aggregation_groups SET grouping_approval_status = $3, approved_by = $4, approved_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id, body.decision, user.id]
+    );
+    await req.carbonCommitJson!(200, { id: req.params.id, groupingApprovalStatus: body.decision });
+  })
+);
+
+carbonMarketRouter.post(
   '/groups/:id/memberships',
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
@@ -81,6 +121,25 @@ carbonMarketRouter.post(
     if (await tryReplayCarbonIdempotency(req, res)) return;
     if (!body.consentEvidenceId) {
       await req.carbonCommitJson!(422, { error: 'Bukti consent peserta (consentEvidenceId) wajib untuk keanggotaan agregasi' });
+      return;
+    }
+    const gRes = await client.query<{ grouping_approval_status: string; methodology_version_id: string | null }>(
+      `SELECT grouping_approval_status, methodology_version_id FROM carbon_aggregation_groups WHERE tenant_id = $1 AND id = $2 FOR SHARE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!gRes.rowCount || gRes.rows[0].grouping_approval_status !== 'APPROVED' || !gRes.rows[0].methodology_version_id) {
+      await req.carbonCommitJson!(409, { error: 'Grup agregasi belum APPROVED atau metodologi belum ditetapkan' });
+      return;
+    }
+    const overlap = await client.query(
+      `SELECT id FROM carbon_aggregation_members
+       WHERE tenant_id = $1 AND facility_id = $2 AND status <> 'WITHDRAWN'
+         AND daterange(effective_from, COALESCE(effective_to, '9999-12-31'::date), '[]')
+             && daterange($3::date, COALESCE($4::date, '9999-12-31'::date), '[]')`,
+      [user.tenantId, body.facilityId, body.effectiveFrom, body.effectiveTo ?? null]
+    );
+    if (overlap.rowCount && overlap.rowCount > 0) {
+      await req.carbonCommitJson!(409, { error: 'Fasilitas sudah tergabung pada grup agregasi aktif di periode yang tumpang-tindih' });
       return;
     }
     const id = randomUUID();
@@ -369,20 +428,149 @@ carbonMarketRouter.post(
   })
 );
 
+carbonMarketRouter.post(
+  '/issuances/:id/revoke',
+  carbonHandler(async (req, res) => {
+    if (!isCarbonRegistryEnabled()) {
+      await req.carbonCommitJson!(503, { error: 'Fitur Registry Carbon belum diaktifkan' });
+      return;
+    }
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(
+      req.body,
+      { expectedVersion: isNonNegInt, reason: isRequiredText, officialEvidenceId: isUuid },
+      ['expectedVersion', 'reason']
+    );
+    const issRes = await client.query<{ id: string; project_id: string; status: string; version: number; certificate_ref: string }>(
+      `SELECT id, project_id, status, version, certificate_ref FROM carbon_issuances WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!issRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Penerbitan tidak ditemukan' });
+      return;
+    }
+    const iss = issRes.rows[0];
+    await assertCarbonAccess(client, user, ['REGISTRY_OPERATOR', 'MRV_REVIEWER'], { projectId: iss.project_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertExpectedVersion(iss.version, Number(body.expectedVersion), 'Issuance');
+    assertIssuanceTransition(iss.status as 'CONFIRMED', 'REVOKED');
+
+    const lotsRes = await client.query<{ id: string; available_qty: string; reserved_qty: string }>(
+      `SELECT id, available_qty::text, reserved_qty::text FROM carbon_unit_lots WHERE tenant_id = $1 AND issuance_id = $2 FOR UPDATE`,
+      [user.tenantId, iss.id]
+    );
+    for (const lot of lotsRes.rows) {
+      const rem = addDec(parseDecimal(lot.available_qty), parseDecimal(lot.reserved_qty));
+      if (rem > 0n) {
+        await postUnitMovement(client, {
+          tenantId: user.tenantId,
+          lotId: lot.id,
+          movementType: 'REVOKE',
+          qty: formatDecimal(rem),
+          externalRef: iss.certificate_ref,
+          postedBy: user.id,
+          idempotencyKey: `revoke_iss:${iss.id}:${lot.id}`,
+          notes: String(body.reason),
+        });
+      }
+      await client.query(`UPDATE carbon_unit_lots SET status = 'REVOKED', updated_at = now() WHERE tenant_id = $1 AND id = $2`, [
+        user.tenantId,
+        lot.id,
+      ]);
+    }
+    await client.query(`UPDATE carbon_issuances SET status = 'REVOKED', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
+      user.tenantId,
+      iss.id,
+    ]);
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      projectId: iss.project_id,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'ISSUANCE_REVOKED',
+      entityType: 'Issuance',
+      entityId: iss.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: iss.id, status: 'REVOKED', version: iss.version + 1 });
+  })
+);
+
+carbonMarketRouter.post(
+  '/units/:id/freeze',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(
+      req.body,
+      { action: oneOf('FREEZE', 'UNFREEZE'), reason: isRequiredText },
+      ['action', 'reason']
+    );
+    const lRes = await client.query<{ project_id: string }>(
+      `SELECT i.project_id FROM carbon_unit_lots u JOIN carbon_issuances i ON (i.tenant_id, i.id) = (u.tenant_id, u.issuance_id)
+       WHERE u.tenant_id = $1 AND u.id = $2`,
+      [user.tenantId, req.params.id]
+    );
+    if (!lRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Unit lot tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['REGISTRY_OPERATOR', 'MRV_REVIEWER'], { projectId: lRes.rows[0].project_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    const mv = await postUnitMovement(client, {
+      tenantId: user.tenantId,
+      lotId: req.params.id,
+      movementType: body.action as 'FREEZE' | 'UNFREEZE',
+      qty: '0',
+      postedBy: user.id,
+      idempotencyKey: `unit_${String(body.action)}:${req.params.id}:${req.carbonIdempotencyKey}`,
+      notes: String(body.reason),
+    });
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      projectId: lRes.rows[0].project_id,
+      actorId: user.id,
+      actorRole: user.role,
+      action: `UNIT_${String(body.action)}`,
+      entityType: 'UnitLot',
+      entityId: req.params.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { lot: mv.lot, eventId: mv.eventId });
+  })
+);
+
 carbonMarketRouter.get(
   '/units',
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'REGISTRY_OPERATOR', 'MARKET_RECONCILER', 'FINANCE_APPROVER', 'VERIFIER']);
-    const lots = await client.query(
-      `SELECT id, issuance_id AS "issuanceId", registry_system AS "registrySystem", official_serial_key AS "officialSerialKey",
-              vintage, account_ref AS "accountRef", original_qty::text AS "originalQty", available_qty::text AS "availableQty",
-              reserved_qty::text AS "reservedQty", transferred_qty::text AS "transferredQty", retired_qty::text AS "retiredQty",
-              revoked_qty::text AS "revokedQty", status, restrictions, version
-       FROM carbon_unit_lots WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100`,
-      [user.tenantId]
-    );
+    const caps = ['PROJECT_MANAGER', 'REGISTRY_OPERATOR', 'MARKET_RECONCILER', 'FINANCE_APPROVER', 'VERIFIER'] as const;
+    const grants = await assertCarbonAccess(client, user, [...caps]);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, [...caps]);
+    const lots =
+      scopedProjectIds === null
+        ? await client.query(
+            `SELECT id, issuance_id AS "issuanceId", registry_system AS "registrySystem", official_serial_key AS "officialSerialKey",
+                    vintage, account_ref AS "accountRef", original_qty::text AS "originalQty", available_qty::text AS "availableQty",
+                    reserved_qty::text AS "reservedQty", transferred_qty::text AS "transferredQty", retired_qty::text AS "retiredQty",
+                    revoked_qty::text AS "revokedQty", status, restrictions, version
+             FROM carbon_unit_lots WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100`,
+            [user.tenantId]
+          )
+        : await client.query(
+            `SELECT u.id, u.issuance_id AS "issuanceId", u.registry_system AS "registrySystem", u.official_serial_key AS "officialSerialKey",
+                    u.vintage, u.account_ref AS "accountRef", u.original_qty::text AS "originalQty", u.available_qty::text AS "availableQty",
+                    u.reserved_qty::text AS "reservedQty", u.transferred_qty::text AS "transferredQty", u.retired_qty::text AS "retiredQty",
+                    u.revoked_qty::text AS "revokedQty", u.status, u.restrictions, u.version
+             FROM carbon_unit_lots u
+             JOIN carbon_issuances i ON (i.tenant_id, i.id) = (u.tenant_id, u.issuance_id)
+             WHERE u.tenant_id = $1 AND i.project_id = ANY($2::uuid[]) ORDER BY u.created_at DESC LIMIT 100`,
+            [user.tenantId, scopedProjectIds]
+          );
     await req.carbonCommitJson!(200, { units: lots.rows });
   })
 );
@@ -509,7 +697,7 @@ carbonMarketRouter.post(
     await client.query(
       `INSERT INTO carbon_claims
          (tenant_id, id, project_id, lot_id, retirement_id, claim_type, beneficiary, buyer_actor_id, scope_description, period_start, period_end, claim_copy, status, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'APPROVED',$13)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'PENDING',$13)`,
       [
         user.tenantId,
         id,
@@ -526,7 +714,43 @@ carbonMarketRouter.post(
         user.id,
       ]
     );
-    await req.carbonCommitJson!(201, { id, claimType: body.claimType, disclosureLabel: check.disclosureLabel });
+    await req.carbonCommitJson!(201, { id, status: 'PENDING', claimType: body.claimType, disclosureLabel: check.disclosureLabel });
+  })
+);
+
+carbonMarketRouter.post(
+  '/claims/:id/approve',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { decision: oneOf('APPROVED', 'REVOKED'), reason: isRequiredText }, ['decision', 'reason']);
+    const cRes = await client.query<{ id: string; project_id: string; created_by: string; status: string }>(
+      `SELECT id, project_id, created_by, status FROM carbon_claims WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!cRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Klaim karbon tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_REVIEWER'], { projectId: cRes.rows[0].project_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertMakerChecker(cRes.rows[0].created_by, user.id, 'persetujuan klaim karbon');
+    await client.query(
+      `UPDATE carbon_claims SET status = $3, approved_by = $4, approved_at = now() WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id, body.decision, user.id]
+    );
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      projectId: cRes.rows[0].project_id,
+      actorId: user.id,
+      actorRole: user.role,
+      action: body.decision === 'APPROVED' ? 'CLAIM_APPROVED' : 'CLAIM_REVOKED',
+      entityType: 'Claim',
+      entityId: req.params.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: req.params.id, status: body.decision, approvedBy: user.id });
   })
 );
 
@@ -1083,6 +1307,188 @@ carbonMarketRouter.post(
       actorName: user.name,
     });
     await req.carbonCommitJson!(200, { id: payout.id, status: 'PAID', financeBridge: bridge });
+  })
+);
+
+carbonMarketRouter.post(
+  '/payouts/:id/fail',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { reason: isRequiredText, expectedVersion: isNonNegInt }, ['reason', 'expectedVersion']);
+    const pRes = await client.query<{ id: string; status: string; version: number }>(
+      `SELECT id, status, version FROM carbon_payouts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!pRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Payout tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertExpectedVersion(pRes.rows[0].version, Number(body.expectedVersion), 'Payout');
+    assertPayoutTransition(pRes.rows[0].status as 'APPROVED', 'FAILED');
+    await client.query(
+      `UPDATE carbon_payouts SET status = 'FAILED', failure_reason = $3, version = version + 1 WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id, body.reason]
+    );
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'PAYOUT_FAILED',
+      entityType: 'Payout',
+      entityId: req.params.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: req.params.id, status: 'FAILED', version: pRes.rows[0].version + 1 });
+  })
+);
+
+carbonMarketRouter.post(
+  '/payouts/:id/retry',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { expectedVersion: isNonNegInt, reason: isRequiredText }, ['expectedVersion', 'reason']);
+    const pRes = await client.query<{ id: string; status: string; version: number }>(
+      `SELECT id, status, version FROM carbon_payouts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!pRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Payout tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertExpectedVersion(pRes.rows[0].version, Number(body.expectedVersion), 'Payout');
+    assertPayoutTransition(pRes.rows[0].status as 'FAILED', 'DRAFT');
+    await client.query(
+      `UPDATE carbon_payouts SET status = 'DRAFT', approved_by = NULL, approved_at = NULL, created_by = $3, version = version + 1 WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id, user.id]
+    );
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'PAYOUT_RETRY_RESET',
+      entityType: 'Payout',
+      entityId: req.params.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: req.params.id, status: 'DRAFT', version: pRes.rows[0].version + 1 });
+  })
+);
+
+carbonMarketRouter.post(
+  '/payouts/:id/reverse',
+  carbonHandler(async (req, res) => {
+    if (!isCarbonFinanceEnabled()) {
+      await req.carbonCommitJson!(503, { error: 'Fitur Finance Carbon belum diaktifkan' });
+      return;
+    }
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { expectedVersion: isNonNegInt, reversalDate: isIsoDate, reason: isRequiredText }, ['expectedVersion', 'reversalDate', 'reason']);
+    const pRes = await client.query<{ id: string; allocation_id: string; beneficiary: string; amount_rp: string; status: string; version: number }>(
+      `SELECT id, allocation_id, beneficiary, amount_rp, status, version FROM carbon_payouts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!pRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Payout tidak ditemukan' });
+      return;
+    }
+    const payout = pRes.rows[0];
+    await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertExpectedVersion(payout.version, Number(body.expectedVersion), 'Payout');
+    assertPayoutTransition(payout.status as 'PAID', 'REVERSED');
+    await client.query(`UPDATE carbon_payouts SET status = 'REVERSED', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
+      user.tenantId,
+      payout.id,
+    ]);
+    await client.query(`UPDATE carbon_benefit_allocations SET status = 'REVERSED' WHERE tenant_id = $1 AND id = $2`, [
+      user.tenantId,
+      payout.allocation_id,
+    ]);
+    const bridge = await postCarbonFinanceBridge(client, {
+      tenantId: user.tenantId,
+      sourceType: 'PAYOUT',
+      sourceId: payout.id,
+      accountingEvent: 'REVERSED',
+      category: 'CARBON_REFUND_REVERSAL',
+      direction: 'INCOME',
+      amountRp: BigInt(payout.amount_rp),
+      title: `Reversal payout karbon ${payout.beneficiary}: ${String(body.reason)}`,
+      date: String(body.reversalDate),
+      actorId: user.id,
+      actorName: user.name,
+    });
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'PAYOUT_REVERSED_BRIDGED',
+      entityType: 'Payout',
+      entityId: payout.id,
+      afterObj: { bridge },
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: payout.id, status: 'REVERSED', financeBridge: bridge });
+  })
+);
+
+carbonMarketRouter.post(
+  '/finance/costs',
+  carbonHandler(async (req, res) => {
+    if (!isCarbonFinanceEnabled()) {
+      await req.carbonCommitJson!(503, { error: 'Fitur Finance Carbon belum diaktifkan' });
+      return;
+    }
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(
+      req.body,
+      {
+        category: oneOf('CARBON_PROJECT_COST', 'CARBON_VERIFICATION_COST', 'CARBON_EXCHANGE_FEE'),
+        title: isShortText,
+        amountRp: isIntStrOrNum,
+        date: isIsoDate,
+        referenceRef: isShortText,
+        evidenceId: isUuid,
+      },
+      ['category', 'title', 'amountRp', 'date', 'referenceRef']
+    );
+    await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    const costId = randomUUID();
+    const bridge = await postCarbonFinanceBridge(client, {
+      tenantId: user.tenantId,
+      sourceType: 'COST',
+      sourceId: costId,
+      accountingEvent: String(body.referenceRef),
+      category: body.category as 'CARBON_PROJECT_COST' | 'CARBON_VERIFICATION_COST' | 'CARBON_EXCHANGE_FEE',
+      direction: 'EXPENSE',
+      amountRp: BigInt(String(body.amountRp)),
+      title: `${String(body.title)} (${String(body.referenceRef)})`,
+      date: String(body.date),
+      actorId: user.id,
+      actorName: user.name,
+    });
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'CARBON_COST_POSTED',
+      entityType: 'FinancePosting',
+      entityId: bridge.postingId,
+      afterObj: { category: body.category, amountRp: String(body.amountRp), bridge },
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(201, { id: costId, category: body.category, amountRp: String(body.amountRp), financeBridge: bridge });
   })
 );
 

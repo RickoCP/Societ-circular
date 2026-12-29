@@ -34,6 +34,12 @@ function deriveStatus(
   return 'AVAILABLE';
 }
 
+function ledgerConflict(message: string): never {
+  const err = new Error(message) as Error & { statusCode?: number };
+  err.statusCode = 409;
+  throw err;
+}
+
 /**
  * Pure append-only unit ledger transition reducer.
  * - TRANSFER_OUT_FROM_RESERVE consumes reserved_qty into transferred_qty WITHOUT double subtracting available_qty.
@@ -58,18 +64,12 @@ export function applyUnitMovement(
   let revoked = parseDecimal(current.revokedQty);
   let status: CarbonUnitLotStatus = current.status;
 
-  if (status === 'REVOKED' && movementType !== 'UNFREEZE') {
-    throw new Error('Unit lot sudah berstatus REVOKED');
+  if (status === 'REVOKED') {
+    ledgerConflict('Unit lot sudah berstatus REVOKED');
   }
   if ((status === 'FROZEN' || status === 'DISPUTED') && !['UNFREEZE', 'REVOKE'].includes(movementType)) {
-    throw new Error(`Unit lot berstatus ${status}: pergerakan ${movementType} diblokir`);
+    ledgerConflict(`Unit lot berstatus ${status}: pergerakan ${movementType} diblokir`);
   }
-
-function ledgerConflict(message: string): never {
-  const err = new Error(message) as Error & { statusCode?: number };
-  err.statusCode = 409;
-  throw err;
-}
 
   switch (movementType) {
     case 'ISSUE_IN':

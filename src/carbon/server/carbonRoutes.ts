@@ -10,7 +10,7 @@ import { canonicalJson, sha256Hex } from '../domain/decimal.ts';
 import { evaluateProjectEligibility } from '../domain/eligibility.ts';
 import { assertExpectedVersion, assertMakerChecker } from '../domain/projectState.ts';
 import { getCarbonConfigPublic } from '../config.ts';
-import { assertCarbonAccess } from './carbonAuth.ts';
+import { assertCarbonAccess, isBuyerOnlyActor, loadActiveGrants, resolveScopedProjectIds } from './carbonAuth.ts';
 import {
   assertBodySchema,
   isBool,
@@ -36,13 +36,43 @@ export const carbonRouter = Router({ caseSensitive: true, strict: true });
 // Dedicated transaction + feature-flag + idempotency middleware
 carbonRouter.use(carbonTransaction);
 
+// --- Effective Access Discovery (used by LivePortal tab visibility) ---
+carbonRouter.get(
+  '/access',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const grants = await loadActiveGrants(client, user.tenantId, user.id);
+    const caps = new Set<string>(grants.map((g) => g.capability));
+    if (user.role === 'TPS_MANAGER' || user.role === 'SUPER_ADMIN') {
+      ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'REGISTRY_OPERATOR', 'MARKET_RECONCILER', 'FINANCE_APPROVER'].forEach((c) => caps.add(c));
+    } else if (user.role === 'TREASURER') {
+      ['FINANCE_APPROVER', 'MARKET_RECONCILER'].forEach((c) => caps.add(c));
+    }
+    const capabilities = Array.from(caps);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants);
+    const isBuyerOnly = isBuyerOnlyActor(user, grants);
+    const isVerifierOnly =
+      !['TPS_MANAGER', 'SUPER_ADMIN', 'TREASURER', 'VILLAGE_ADMIN'].includes(user.role) &&
+      grants.length > 0 &&
+      grants.every((g) => g.capability === 'VERIFIER');
+    await req.carbonCommitJson!(200, {
+      canAccess: capabilities.length > 0,
+      capabilities,
+      scopedProjectIds,
+      isBuyerOnly,
+      isVerifierOnly,
+    });
+  })
+);
+
 // --- Dashboard ---
 carbonRouter.get(
   '/dashboard',
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    await assertCarbonAccess(client, user, [
+    const dashCaps = [
       'PROJECT_MANAGER',
       'MRV_ANALYST',
       'MRV_REVIEWER',
@@ -51,27 +81,78 @@ carbonRouter.get(
       'MARKET_RECONCILER',
       'FINANCE_APPROVER',
       'ESG_VIEWER',
-    ]);
+    ] as const;
+    const grants = await assertCarbonAccess(client, user, [...dashCaps]);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, [...dashCaps]);
 
-    const projectId = typeof req.query.projectId === 'string' && isUuid(req.query.projectId) ? req.query.projectId : null;
+    const reqProjectId = typeof req.query.projectId === 'string' && isUuid(req.query.projectId) ? req.query.projectId : null;
+    const fromDate = typeof req.query.from === 'string' && isIsoDate(req.query.from) ? req.query.from : null;
+    const toDate = typeof req.query.to === 'string' && isIsoDate(req.query.to) ? req.query.to : null;
+
+    if (reqProjectId && scopedProjectIds !== null && !scopedProjectIds.includes(reqProjectId)) {
+      await req.carbonCommitJson!(403, { error: 'Akses ditolak untuk proyek di luar cakupan grant Anda' });
+      return;
+    }
+
+    const effectiveProjectIds: string[] | null = reqProjectId
+      ? [reqProjectId]
+      : scopedProjectIds;
+
+    const projectFilterClause = effectiveProjectIds !== null ? 'AND p.id = ANY($2::uuid[])' : '';
+    const projectFilterParams: unknown[] = effectiveProjectIds !== null ? [user.tenantId, effectiveProjectIds] : [user.tenantId];
+
+    const lotParams: unknown[] = [user.tenantId];
+    const lotClauses = [`l.tenant_id = $1`, `l.eligibility_status IN ('CANDIDATE','FROZEN')`];
+    if (effectiveProjectIds !== null) {
+      lotParams.push(effectiveProjectIds);
+      lotClauses.push(`EXISTS (SELECT 1 FROM carbon_project_sites ps WHERE ps.tenant_id = l.tenant_id AND ps.facility_id = l.facility_id AND ps.project_id = ANY($${lotParams.length}::uuid[]))`);
+    }
+    if (fromDate) {
+      lotParams.push(fromDate);
+      lotClauses.push(`l.observed_at >= $${lotParams.length}::date`);
+    }
+    if (toDate) {
+      lotParams.push(toDate);
+      lotClauses.push(`l.observed_at < ($${lotParams.length}::date + interval '1 day')`);
+    }
     const lotAgg = await client.query<{ eligible_gram: string }>(
-      `SELECT COALESCE(SUM(quantity_gram), 0)::text AS eligible_gram
-       FROM carbon_source_lots WHERE tenant_id = $1 AND eligibility_status IN ('CANDIDATE','FROZEN')`,
-      [user.tenantId]
+      `SELECT COALESCE(SUM(l.quantity_gram), 0)::text AS eligible_gram
+       FROM carbon_source_lots l WHERE ${lotClauses.join(' AND ')}`,
+      lotParams
     );
+
+    const calcParams: unknown[] = [user.tenantId];
+    const calcClauses: string[] = [];
+    if (effectiveProjectIds !== null) {
+      calcParams.push(effectiveProjectIds);
+      calcClauses.push(`per.project_id = ANY($${calcParams.length}::uuid[])`);
+    }
+    if (fromDate) {
+      calcParams.push(fromDate);
+      calcClauses.push(`per.period_end >= $${calcParams.length}::date`);
+    }
+    if (toDate) {
+      calcParams.push(toDate);
+      calcClauses.push(`per.period_start <= $${calcParams.length}::date`);
+    }
+    const calcExtra = calcClauses.length ? `AND ${calcClauses.join(' AND ')}` : '';
     const calcAgg = await client.query<{ sim_qty: string | null; mrv_qty: string | null }>(
       `SELECT
-         (SELECT candidate_credit_qty::text FROM carbon_calc_runs WHERE tenant_id = $1 AND mode = 'SANDBOX' AND status = 'COMPLETED' ORDER BY created_at DESC LIMIT 1) AS sim_qty,
-         (SELECT candidate_credit_qty::text FROM carbon_calc_runs WHERE tenant_id = $1 AND mode = 'MRV_CANDIDATE' AND status = 'COMPLETED' ORDER BY created_at DESC LIMIT 1) AS mrv_qty`,
-      [user.tenantId]
+         (SELECT c.candidate_credit_qty::text FROM carbon_calc_runs c JOIN carbon_periods per ON (per.tenant_id, per.id) = (c.tenant_id, c.period_id) WHERE c.tenant_id = $1 AND c.mode = 'SANDBOX' AND c.status = 'COMPLETED' ${calcExtra} ORDER BY c.created_at DESC LIMIT 1) AS sim_qty,
+         (SELECT c.candidate_credit_qty::text FROM carbon_calc_runs c JOIN carbon_periods per ON (per.tenant_id, per.id) = (c.tenant_id, c.period_id) WHERE c.tenant_id = $1 AND c.mode = 'MRV_CANDIDATE' AND c.status = 'COMPLETED' ${calcExtra} ORDER BY c.created_at DESC LIMIT 1) AS mrv_qty`,
+      calcParams
     );
+
     const verAgg = await client.query<{ verified_qty: string | null }>(
       `SELECT SUM(c.candidate_credit_qty)::text AS verified_qty
        FROM carbon_mrv_reports r
        JOIN carbon_calc_runs c ON (c.tenant_id, c.id) = (r.tenant_id, r.run_id)
-       WHERE r.tenant_id = $1 AND r.status = 'VERIFIED'`,
-      [user.tenantId]
+       JOIN carbon_periods per ON (per.tenant_id, per.id) = (r.tenant_id, r.period_id)
+       WHERE r.tenant_id = $1 AND r.status = 'VERIFIED' ${calcExtra}`,
+      calcParams
     );
+
+    const unitFilter = effectiveProjectIds !== null ? 'AND i.project_id = ANY($2::uuid[])' : '';
     const unitAgg = await client.query<{
       issued: string | null;
       available: string | null;
@@ -79,21 +160,53 @@ carbonRouter.get(
       retired: string | null;
     }>(
       `SELECT
-         SUM(original_qty)::text AS issued,
-         SUM(available_qty)::text AS available,
-         SUM(transferred_qty)::text AS sold,
-         SUM(retired_qty)::text AS retired
-       FROM carbon_unit_lots WHERE tenant_id = $1`,
-      [user.tenantId]
+         SUM(u.original_qty)::text AS issued,
+         SUM(u.available_qty)::text AS available,
+         SUM(u.transferred_qty)::text AS sold,
+         SUM(u.retired_qty)::text AS retired
+       FROM carbon_unit_lots u
+       JOIN carbon_issuances i ON (i.tenant_id, i.id) = (u.tenant_id, u.issuance_id)
+       WHERE u.tenant_id = $1 ${unitFilter}`,
+      projectFilterParams
     );
+
+    const finParams: unknown[] = [user.tenantId];
+    const finClauses = [`s.tenant_id = $1`, `s.status = 'CONFIRMED'`];
+    if (effectiveProjectIds !== null) {
+      finParams.push(effectiveProjectIds);
+      finClauses.push(`EXISTS (SELECT 1 FROM carbon_trades t JOIN carbon_unit_lots u ON (u.tenant_id, u.id) = (t.tenant_id, t.unit_lot_id) JOIN carbon_issuances i ON (i.tenant_id, i.id) = (u.tenant_id, u.issuance_id) WHERE t.tenant_id = s.tenant_id AND t.id = s.trade_id AND i.project_id = ANY($${finParams.length}::uuid[]))`);
+    }
+    if (fromDate) {
+      finParams.push(fromDate);
+      finClauses.push(`s.confirmed_at >= $${finParams.length}::date`);
+    }
+    if (toDate) {
+      finParams.push(toDate);
+      finClauses.push(`s.confirmed_at < ($${finParams.length}::date + interval '1 day')`);
+    }
     const finAgg = await client.query<{ settled_rp: string | null }>(
-      `SELECT SUM(net_rp)::text AS settled_rp FROM carbon_settlements WHERE tenant_id = $1 AND status = 'CONFIRMED'`,
-      [user.tenantId]
+      `SELECT SUM(s.net_rp)::text AS settled_rp FROM carbon_settlements s WHERE ${finClauses.join(' AND ')}`,
+      finParams
     );
+
+    const critParams: unknown[] = [user.tenantId];
+    const critFilter = effectiveProjectIds !== null ? 'AND per.project_id = ANY($2::uuid[])' : '';
+    if (effectiveProjectIds !== null) critParams.push(effectiveProjectIds);
     const healthAgg = await client.query<{ crit: string; outbox: string }>(
       `SELECT
-         (SELECT COUNT(*)::text FROM carbon_qa_findings WHERE tenant_id = $1 AND severity = 'CRITICAL' AND status = 'OPEN') AS crit,
+         (SELECT COUNT(*)::text FROM carbon_qa_findings q JOIN carbon_periods per ON (per.tenant_id, per.id) = (q.tenant_id, q.period_id) WHERE q.tenant_id = $1 AND q.severity = 'CRITICAL' AND q.status = 'OPEN' ${critFilter}) AS crit,
          (SELECT COUNT(*)::text FROM carbon_operational_outbox WHERE tenant_id = $1 AND status IN ('PENDING','PROCESSING')) AS outbox`,
+      critParams
+    );
+
+    const reconAgg = await client.query<{ total: string }>(
+      `SELECT (
+         (SELECT COUNT(*) FROM carbon_unit_lots WHERE tenant_id = $1 AND original_qty <> available_qty + reserved_qty + transferred_qty + retired_qty + revoked_qty) +
+         (SELECT COUNT(*) FROM (SELECT l.id FROM carbon_source_lots l JOIN carbon_source_allocations a ON (a.tenant_id, a.lot_id) = (l.tenant_id, l.id) AND a.status = 'ACTIVE' WHERE l.tenant_id = $1 GROUP BY l.id, l.quantity_gram HAVING SUM(a.quantity_gram) > l.quantity_gram) x) +
+         (SELECT COUNT(*) FROM carbon_trades WHERE tenant_id = $1 AND status = 'DISPUTED') +
+         (SELECT COUNT(*) FROM carbon_settlements WHERE tenant_id = $1 AND status = 'DISPUTED') +
+         (SELECT COUNT(*) FROM carbon_issuances WHERE tenant_id = $1 AND status = 'DISPUTED')
+       )::text AS total`,
       [user.tenantId]
     );
 
@@ -103,12 +216,18 @@ carbonRouter.get(
     const mrv = calcAgg.rows[0]?.mrv_qty ?? null;
     const ver = verAgg.rows[0]?.verified_qty ?? null;
     const u = unitAgg.rows[0] ?? { issued: null, available: null, sold: null, retired: null };
+    const unreconciledCount = Number(reconAgg.rows[0]?.total ?? 0);
+
+    // Silence unused-var lint if helper is kept concise
+    void projectFilterClause;
 
     await req.carbonCommitJson!(200, {
       mode: 'live',
       generatedAt: new Date().toISOString(),
       config: getCarbonConfigPublic(),
-      projectId,
+      projectId: reqProjectId,
+      from: fromDate,
+      to: toDate,
       eligibleWasteKg,
       simulationEstimateTco2e: sim,
       mrvEstimateTco2e: mrv,
@@ -120,7 +239,7 @@ carbonRouter.get(
       settledCashRp: finAgg.rows[0]?.settled_rp ?? null,
       openCriticalFindings: Number(healthAgg.rows[0]?.crit ?? 0),
       pendingOutboxEvents: Number(healthAgg.rows[0]?.outbox ?? 0),
-      unreconciledCount: 0,
+      unreconciledCount,
       kpis: [
         { label: 'Simulasi', value: sim, unit: 'tCO2e', note: 'Bukan estimasi resmi' },
         { label: 'Estimasi MRV', value: mrv, unit: 'tCO2e', note: 'Menunggu verifikasi independen' },
@@ -140,21 +259,46 @@ carbonRouter.get(
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'VERIFIER']);
+    const caps = ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'VERIFIER'] as const;
+    const grants = await assertCarbonAccess(client, user, [...caps]);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, [...caps]);
     const limit = parsePaginationLimit(req.query.limit);
-    const facs = await client.query(
-      `SELECT id, organization_ref AS "organizationRef", site_code AS "siteCode", name, legal_operator AS "legalOperator",
-              lat, lng, timezone, capacity_gram_day::text AS "capacityGramDay", active, legacy_tps_id AS "legacyTpsId",
-              reviewed_by AS "reviewedBy", reviewed_at AS "reviewedAt"
-       FROM carbon_facilities WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2`,
-      [user.tenantId, limit]
-    );
-    const maps = await client.query(
-      `SELECT id, facility_id AS "facilityId", source_system AS "sourceSystem", source_kind AS "sourceKind",
-              legacy_id AS "legacyId", status, created_by AS "createdBy", approved_by AS "approvedBy"
-       FROM carbon_source_mappings WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200`,
-      [user.tenantId]
-    );
+    const facs =
+      scopedProjectIds === null
+        ? await client.query(
+            `SELECT id, organization_ref AS "organizationRef", site_code AS "siteCode", name, legal_operator AS "legalOperator",
+                    lat, lng, timezone, capacity_gram_day::text AS "capacityGramDay", active, legacy_tps_id AS "legacyTpsId",
+                    reviewed_by AS "reviewedBy", reviewed_at AS "reviewedAt"
+             FROM carbon_facilities WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2`,
+            [user.tenantId, limit]
+          )
+        : await client.query(
+            `SELECT DISTINCT f.id, f.organization_ref AS "organizationRef", f.site_code AS "siteCode", f.name, f.legal_operator AS "legalOperator",
+                    f.lat, f.lng, f.timezone, f.capacity_gram_day::text AS "capacityGramDay", f.active, f.legacy_tps_id AS "legacyTpsId",
+                    f.reviewed_by AS "reviewedBy", f.reviewed_at AS "reviewedAt"
+             FROM carbon_facilities f
+             JOIN carbon_project_sites ps ON (ps.tenant_id, ps.facility_id) = (f.tenant_id, f.id)
+             WHERE f.tenant_id = $1 AND ps.project_id = ANY($2::uuid[])
+             LIMIT $3`,
+            [user.tenantId, scopedProjectIds, limit]
+          );
+    const maps =
+      scopedProjectIds === null
+        ? await client.query(
+            `SELECT id, facility_id AS "facilityId", source_system AS "sourceSystem", source_kind AS "sourceKind",
+                    legacy_id AS "legacyId", status, created_by AS "createdBy", approved_by AS "approvedBy"
+             FROM carbon_source_mappings WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200`,
+            [user.tenantId]
+          )
+        : await client.query(
+            `SELECT DISTINCT m.id, m.facility_id AS "facilityId", m.source_system AS "sourceSystem", m.source_kind AS "sourceKind",
+                    m.legacy_id AS "legacyId", m.status, m.created_by AS "createdBy", m.approved_by AS "approvedBy"
+             FROM carbon_source_mappings m
+             JOIN carbon_project_sites ps ON (ps.tenant_id, ps.facility_id) = (m.tenant_id, m.facility_id)
+             WHERE m.tenant_id = $1 AND ps.project_id = ANY($2::uuid[])
+             LIMIT 200`,
+            [user.tenantId, scopedProjectIds]
+          );
     await req.carbonCommitJson!(200, { facilities: facs.rows, mappings: maps.rows });
   })
 );
@@ -235,20 +379,60 @@ carbonRouter.post(
     await client.query(
       `INSERT INTO carbon_source_mappings
          (tenant_id, id, facility_id, source_system, source_kind, legacy_id, status, notes, created_by)
-       VALUES ($1,$2,$3,'SOCIET_CIRCULAR',$4,$5,'ACTIVE',$6,$7)`,
+       VALUES ($1,$2,$3,'SOCIET_CIRCULAR',$4,$5,'PENDING',$6,$7)`,
       [user.tenantId, id, req.params.id, body.sourceKind, body.legacyId, body.notes ?? null, user.id]
     );
     await appendCarbonAudit(client, {
       tenantId: user.tenantId,
       actorId: user.id,
       actorRole: user.role,
-      action: 'FACILITY_MAPPING_CREATED',
+      action: 'FACILITY_MAPPING_PROPOSED',
       entityType: 'SourceMapping',
       entityId: id,
-      afterObj: { facilityId: req.params.id, ...body },
+      afterObj: { facilityId: req.params.id, status: 'PENDING', ...body },
       correlationId: req.correlationId!,
     });
-    await req.carbonCommitJson!(201, { id, facilityId: req.params.id, status: 'ACTIVE' });
+    await req.carbonCommitJson!(201, { id, facilityId: req.params.id, status: 'PENDING' });
+  })
+);
+
+carbonRouter.post(
+  '/facilities/mappings/:id/approve',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(
+      req.body,
+      { decision: oneOf('ACTIVE', 'REVOKED'), reason: isRequiredText },
+      ['decision', 'reason']
+    );
+    const mRes = await client.query<{ id: string; facility_id: string; created_by: string; status: string }>(
+      `SELECT id, facility_id, created_by, status FROM carbon_source_mappings WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!mRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Mapping fasilitas tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_REVIEWER'], { facilityId: mRes.rows[0].facility_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertMakerChecker(mRes.rows[0].created_by, user.id, 'persetujuan mapping fasilitas');
+    await client.query(
+      `UPDATE carbon_source_mappings SET status = $3, approved_by = $4, approved_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id, body.decision, user.id]
+    );
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: body.decision === 'ACTIVE' ? 'FACILITY_MAPPING_APPROVED' : 'FACILITY_MAPPING_REVOKED',
+      entityType: 'SourceMapping',
+      entityId: req.params.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: req.params.id, status: body.decision, approvedBy: user.id });
   })
 );
 
@@ -371,16 +555,28 @@ carbonRouter.get(
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'VERIFIER', 'REGISTRY_OPERATOR', 'MARKET_RECONCILER', 'FINANCE_APPROVER']);
+    const caps = ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'VERIFIER', 'REGISTRY_OPERATOR', 'MARKET_RECONCILER', 'FINANCE_APPROVER'] as const;
+    const grants = await assertCarbonAccess(client, user, [...caps]);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, [...caps]);
     const limit = parsePaginationLimit(req.query.limit);
-    const rows = await client.query(
-      `SELECT id, proponent_ref AS "proponentRef", title, project_type AS "projectType", status,
-              country, start_date AS "startDate", eligibility_decision AS "eligibilityDecision",
-              eligibility_reason AS "eligibilityReason", registry_system AS "registrySystem",
-              registry_reference AS "registryReference", version, created_at AS "createdAt"
-       FROM carbon_projects WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2`,
-      [user.tenantId, limit]
-    );
+    const rows =
+      scopedProjectIds === null
+        ? await client.query(
+            `SELECT id, proponent_ref AS "proponentRef", title, project_type AS "projectType", status,
+                    country, start_date AS "startDate", eligibility_decision AS "eligibilityDecision",
+                    eligibility_reason AS "eligibilityReason", registry_system AS "registrySystem",
+                    registry_reference AS "registryReference", version, created_at AS "createdAt"
+             FROM carbon_projects WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2`,
+            [user.tenantId, limit]
+          )
+        : await client.query(
+            `SELECT id, proponent_ref AS "proponentRef", title, project_type AS "projectType", status,
+                    country, start_date AS "startDate", eligibility_decision AS "eligibilityDecision",
+                    eligibility_reason AS "eligibilityReason", registry_system AS "registrySystem",
+                    registry_reference AS "registryReference", version, created_at AS "createdAt"
+             FROM carbon_projects WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ORDER BY created_at DESC LIMIT $3`,
+            [user.tenantId, scopedProjectIds, limit]
+          );
     await req.carbonCommitJson!(200, { projects: rows.rows });
   })
 );
@@ -723,8 +919,34 @@ carbonRouter.get(
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'VERIFIER']);
+    const caps = ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER', 'VERIFIER'] as const;
+    const grants = await assertCarbonAccess(client, user, [...caps]);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, [...caps]);
     const limit = parsePaginationLimit(req.query.limit);
+    const siteId = typeof req.query.siteId === 'string' && isUuid(req.query.siteId) ? req.query.siteId : null;
+    const statusFilter =
+      typeof req.query.status === 'string' && ['CANDIDATE', 'NEEDS_EVIDENCE', 'EXCLUDED', 'FROZEN'].includes(req.query.status)
+        ? req.query.status
+        : null;
+
+    const params: unknown[] = [user.tenantId];
+    const clauses = ['l.tenant_id = $1'];
+    if (siteId) {
+      params.push(siteId);
+      clauses.push(`l.facility_id = $${params.length}::uuid`);
+    }
+    if (statusFilter) {
+      params.push(statusFilter);
+      clauses.push(`l.eligibility_status = $${params.length}`);
+    }
+    if (scopedProjectIds !== null) {
+      params.push(scopedProjectIds);
+      clauses.push(
+        `EXISTS (SELECT 1 FROM carbon_project_sites ps WHERE ps.tenant_id = l.tenant_id AND ps.facility_id = l.facility_id AND ps.project_id = ANY($${params.length}::uuid[]))`
+      );
+    }
+    params.push(limit);
+
     const lots = await client.query(
       `SELECT l.id, l.facility_id AS "facilityId", l.source_kind AS "sourceKind", l.source_id AS "sourceId",
               l.revision, l.physical_lot_key AS "physicalLotKey", l.observed_at AS "observedAt",
@@ -732,8 +954,8 @@ carbonRouter.get(
               l.quality_status AS "qualityStatus", l.eligibility_status AS "eligibilityStatus",
               l.is_frozen AS "isFrozen", l.snapshot_hash AS "snapshotHash",
               COALESCE((SELECT SUM(a.quantity_gram) FROM carbon_source_allocations a WHERE a.tenant_id = l.tenant_id AND a.lot_id = l.id AND a.status = 'ACTIVE'), 0)::text AS "allocatedGram"
-       FROM carbon_source_lots l WHERE l.tenant_id = $1 ORDER BY l.observed_at DESC LIMIT $2`,
-      [user.tenantId, limit]
+       FROM carbon_source_lots l WHERE ${clauses.join(' AND ')} ORDER BY l.observed_at DESC LIMIT $${params.length}`,
+      params
     );
     await req.carbonCommitJson!(200, { sources: lots.rows });
   })
@@ -988,26 +1210,32 @@ carbonRouter.get(
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_REVIEWER', 'FINANCE_APPROVER', 'VERIFIER']);
+    const caps = ['PROJECT_MANAGER', 'MRV_REVIEWER', 'FINANCE_APPROVER', 'VERIFIER'] as const;
+    const grants = await assertCarbonAccess(client, user, [...caps]);
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, [...caps]);
     const limit = parsePaginationLimit(req.query.limit);
     const cursor = typeof req.query.cursor === 'string' && /^\d+$/.test(req.query.cursor) ? req.query.cursor : null;
-    const rows = cursor
-      ? await client.query(
-          `SELECT id::text, project_id AS "projectId", actor_id AS "actorId", actor_role AS "actorRole",
-                  action, entity_type AS "entityType", entity_id AS "entityId", entity_version AS "entityVersion",
-                  before_hash AS "beforeHash", after_hash AS "afterHash", reason, correlation_id AS "correlationId",
-                  event_digest AS "eventDigest", created_at AS "createdAt"
-           FROM carbon_audit_events WHERE tenant_id = $1 AND id < $2::bigint ORDER BY id DESC LIMIT $3`,
-          [user.tenantId, cursor, limit]
-        )
-      : await client.query(
-          `SELECT id::text, project_id AS "projectId", actor_id AS "actorId", actor_role AS "actorRole",
-                  action, entity_type AS "entityType", entity_id AS "entityId", entity_version AS "entityVersion",
-                  before_hash AS "beforeHash", after_hash AS "afterHash", reason, correlation_id AS "correlationId",
-                  event_digest AS "eventDigest", created_at AS "createdAt"
-           FROM carbon_audit_events WHERE tenant_id = $1 ORDER BY id DESC LIMIT $2`,
-          [user.tenantId, limit]
-        );
+
+    const params: unknown[] = [user.tenantId];
+    const clauses = ['tenant_id = $1'];
+    if (scopedProjectIds !== null) {
+      params.push(scopedProjectIds);
+      clauses.push(`project_id = ANY($${params.length}::uuid[])`);
+    }
+    if (cursor) {
+      params.push(cursor);
+      clauses.push(`id < $${params.length}::bigint`);
+    }
+    params.push(limit);
+
+    const rows = await client.query(
+      `SELECT id::text, project_id AS "projectId", actor_id AS "actorId", actor_role AS "actorRole",
+              action, entity_type AS "entityType", entity_id AS "entityId", entity_version AS "entityVersion",
+              before_hash AS "beforeHash", after_hash AS "afterHash", reason, correlation_id AS "correlationId",
+              event_digest AS "eventDigest", created_at AS "createdAt"
+       FROM carbon_audit_events WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT $${params.length}`,
+      params
+    );
     const nextCursor = rows.rows.length === limit ? rows.rows[rows.rows.length - 1].id : null;
     await req.carbonCommitJson!(200, { events: rows.rows, nextCursor });
   })

@@ -2,9 +2,15 @@ import React from 'react';
 import type { CarbonDashboardSummary } from '../types.ts';
 
 interface Props {
+  mode: 'live' | 'demo';
   summary: CarbonDashboardSummary | null;
   loading: boolean;
   error: string | null;
+  projects?: Array<Record<string, unknown>>;
+  filterProjectId?: string;
+  filterFrom?: string;
+  filterTo?: string;
+  onFilterChange?: (next: { projectId: string; from: string; to: string }) => void;
   onRetry?: () => void;
 }
 
@@ -18,7 +24,18 @@ const BADGE_STYLE: Record<string, string> = {
   Retired: 'bg-purple-100 text-purple-900 border-purple-200',
 };
 
-export const CarbonOverview: React.FC<Props> = ({ summary, loading, error, onRetry }) => {
+export const CarbonOverview: React.FC<Props> = ({
+  mode,
+  summary,
+  loading,
+  error,
+  projects = [],
+  filterProjectId = '',
+  filterFrom = '',
+  filterTo = '',
+  onFilterChange,
+  onRetry,
+}) => {
   if (loading) return <div role="status" className="bg-white border rounded-xl p-4 text-sm">Memuat ringkasan SOCIET Carbon…</div>;
   if (error) {
     return (
@@ -32,12 +49,52 @@ export const CarbonOverview: React.FC<Props> = ({ summary, loading, error, onRet
 
   return (
     <section className="space-y-3">
-      <div className="bg-white border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-bold text-slate-900 text-sm">Status Siklus Karbon (Terpisah, Tidak Dijumlahkan)</h3>
-          <p className="text-xs text-slate-600">Data operasional ≠ Estimasi MRV ≠ Terverifikasi ≠ Diterbitkan ≠ Tersedia ≠ Terjual ≠ Retired.</p>
+      <div className="bg-white border rounded-xl p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-slate-900 text-sm">Status Siklus Karbon (Terpisah, Tidak Dijumlahkan)</h3>
+            <p className="text-xs text-slate-600">Data operasional ≠ Estimasi MRV ≠ Terverifikasi ≠ Diterbitkan ≠ Tersedia ≠ Terjual ≠ Retired.</p>
+          </div>
+          <span className="text-xs text-slate-500">Pembaruan: {new Date(summary.generatedAt).toLocaleString('id-ID')}</span>
         </div>
-        <span className="text-xs text-slate-500">Pembaruan: {new Date(summary.generatedAt).toLocaleString('id-ID')}</span>
+
+        {mode === 'live' && onFilterChange && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t">
+            <label className="text-xs text-slate-700">
+              Proyek
+              <select
+                className="mt-1 w-full border rounded-lg p-2 text-sm min-h-[44px]"
+                value={filterProjectId}
+                onChange={(e) => onFilterChange({ projectId: e.target.value, from: filterFrom, to: filterTo })}
+              >
+                <option value="">Semua proyek dalam cakupan</option>
+                {projects.map((p) => (
+                  <option key={String(p.id)} value={String(p.id)}>
+                    {String(p.title)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs text-slate-700">
+              Dari tanggal
+              <input
+                type="date"
+                className="mt-1 w-full border rounded-lg p-2 text-sm min-h-[44px]"
+                value={filterFrom}
+                onChange={(e) => onFilterChange({ projectId: filterProjectId, from: e.target.value, to: filterTo })}
+              />
+            </label>
+            <label className="text-xs text-slate-700">
+              Sampai tanggal
+              <input
+                type="date"
+                className="mt-1 w-full border rounded-lg p-2 text-sm min-h-[44px]"
+                value={filterTo}
+                onChange={(e) => onFilterChange({ projectId: filterProjectId, from: filterFrom, to: e.target.value })}
+              />
+            </label>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
@@ -83,7 +140,7 @@ export const CarbonOverview: React.FC<Props> = ({ summary, loading, error, onRet
         </div>
         <div className="bg-white border rounded-xl p-3">
           <p className="text-xs text-slate-600">Perlu Rekonsiliasi</p>
-          <p className="text-base font-bold text-amber-800">{summary.unreconciledCount}</p>
+          <p className={`text-base font-bold ${summary.unreconciledCount > 0 ? 'text-red-700' : 'text-emerald-800'}`}>{summary.unreconciledCount}</p>
         </div>
       </div>
     </section>

@@ -14,7 +14,7 @@ export interface CarbonRequest extends AuthenticatedRequest {
   carbonIdempotencyKey?: string;
   carbonFingerprint?: string;
   carbonWrite?: boolean;
-  carbonCommitJson?: (status: number, body: unknown) => Promise<void>;
+  carbonCommitJson?: (status: number, body: unknown, options?: { forceCommit?: boolean }) => Promise<void>;
   carbonSendBuffer?: (headers: Record<string, string>, bytes: Buffer) => Promise<void>;
 }
 
@@ -119,9 +119,10 @@ export function carbonTransaction(req: CarbonRequest, res: Response, next: NextF
       }
 
       req.carbonClient = client;
-      req.carbonCommitJson = async (status: number, body: unknown) => {
+      req.carbonCommitJson = async (status: number, body: unknown, options?: { forceCommit?: boolean }) => {
         if (finalized) return;
         const ok = status < 400;
+        const shouldCommit = ok || Boolean(options?.forceCommit);
         if (ok && req.carbonWrite && key) {
           await client.query(
             `INSERT INTO carbon_idempotency
@@ -131,7 +132,7 @@ export function carbonTransaction(req: CarbonRequest, res: Response, next: NextF
             [user.tenantId, user.id, `${req.method} ${req.path}`, key, fingerprint, status, JSON.stringify(body)]
           );
         }
-        await release(ok);
+        await release(shouldCommit);
         if (!res.destroyed && !res.headersSent) {
           res.set('X-Correlation-Id', correlationId).status(status).json(body);
         }

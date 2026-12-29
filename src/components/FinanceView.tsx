@@ -115,6 +115,20 @@ function getCategoryDisplay(entry: CashflowEntry): {
           iconBg: 'bg-[#E7F9EF] text-[#029459]',
           icon: <Leaf className="w-4.5 h-4.5" />,
         };
+      case 'CARBON_SALE_RECEIPT':
+        return {
+          label: 'Carbon (Bridge)',
+          pillClass: 'bg-[#CCFBF1] text-[#0F766E]',
+          iconBg: 'bg-[#E6FFFA] text-[#0D9488]',
+          icon: <ShieldCheck className="w-4.5 h-4.5" />,
+        };
+      case 'CARBON_REFUND_REVERSAL':
+        return {
+          label: 'Pembalik Carbon',
+          pillClass: 'bg-[#FEF3C7] text-[#92400E]',
+          iconBg: 'bg-[#FFFBEB] text-[#D97706]',
+          icon: <ArrowLeftRight className="w-4.5 h-4.5" />,
+        };
       default:
         return {
           label: 'Pemasukan',
@@ -146,6 +160,34 @@ function getCategoryDisplay(entry: CashflowEntry): {
         pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
         iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
         icon: <Zap className="w-4.5 h-4.5" />,
+      };
+    case 'CARBON_PROJECT_COST':
+      return {
+        label: 'Biaya Proyek Carbon',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <Leaf className="w-4.5 h-4.5" />,
+      };
+    case 'CARBON_VERIFICATION_COST':
+      return {
+        label: 'Biaya Verifikasi Carbon',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <ShieldCheck className="w-4.5 h-4.5" />,
+      };
+    case 'CARBON_EXCHANGE_FEE':
+      return {
+        label: 'Biaya Bursa Carbon',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <ArrowLeftRight className="w-4.5 h-4.5" />,
+      };
+    case 'CARBON_BENEFIT_PAYOUT':
+      return {
+        label: 'Bagi Hasil Carbon',
+        pillClass: 'bg-[#FFE4E6] text-[#BE123C]',
+        iconBg: 'bg-[#FFF0F1] text-[#E11D48]',
+        icon: <Coins className="w-4.5 h-4.5" />,
       };
     default:
       return {

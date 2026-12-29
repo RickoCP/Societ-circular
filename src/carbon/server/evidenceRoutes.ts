@@ -173,12 +173,16 @@ evidenceRouter.put(
         });
 
         if (scan.scanState === 'QUARANTINED') {
-          await req.carbonCommitJson!(422, {
-            evidenceId: ev.id,
-            status: 'QUARANTINED',
-            scanState: 'QUARANTINED',
-            error: scan.reason,
-          });
+          await req.carbonCommitJson!(
+            422,
+            {
+              evidenceId: ev.id,
+              status: 'QUARANTINED',
+              scanState: 'QUARANTINED',
+              error: scan.reason,
+            },
+            { forceCommit: true }
+          );
           return;
         }
         await req.carbonCommitJson!(200, {

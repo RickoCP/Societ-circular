@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { databasePool } from '../src/db/pool.ts';
 import { isCarbonEnabled } from '../src/carbon/config.ts';
-import { runCarbonOutboxCycle } from '../src/carbon/workers/carbonWorker.ts';
+import { runCarbonIntegrationJobsCycle, runCarbonOutboxCycle } from '../src/carbon/workers/carbonWorker.ts';
 
 async function main() {
   if (!isCarbonEnabled()) {
@@ -10,8 +10,9 @@ async function main() {
   }
   const pool = databasePool();
   try {
-    const res = await runCarbonOutboxCycle(pool);
-    console.log('[carbon-worker] cycle complete:', JSON.stringify(res));
+    const outbox = await runCarbonOutboxCycle(pool);
+    const jobs = await runCarbonIntegrationJobsCycle(pool);
+    console.log('[carbon-worker] cycle complete:', JSON.stringify({ outbox, jobs }));
   } finally {
     await pool.end();
   }

@@ -13,6 +13,7 @@ import { CarbonFinance } from './CarbonFinance.tsx';
 import { CarbonEsg } from './CarbonEsg.tsx';
 import { CarbonAudit } from './CarbonAudit.tsx';
 import { VerifierWorkspace } from './VerifierWorkspace.tsx';
+import { HighRiskConfirmModal, type HighRiskConfirmRequest } from './HighRiskConfirmModal.tsx';
 
 type CarbonTab =
   | 'overview'
@@ -61,6 +62,10 @@ export const CarbonWorkspace: React.FC<Props> = ({ mode, token, carbonConfig, on
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [filterProjectId, setFilterProjectId] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
+  const [highRiskReq, setHighRiskReq] = useState<HighRiskConfirmRequest | null>(null);
 
   const liveDisabled = mode === 'live' && carbonConfig && !carbonConfig.enabled;
 
@@ -69,7 +74,12 @@ export const CarbonWorkspace: React.FC<Props> = ({ mode, token, carbonConfig, on
     setLoading(true);
     setError(null);
     try {
-      const dash = (await api.get('/dashboard')) as unknown as CarbonDashboardSummary;
+      const qs = new URLSearchParams();
+      if (filterProjectId) qs.set('projectId', filterProjectId);
+      if (filterFrom) qs.set('from', filterFrom);
+      if (filterTo) qs.set('to', filterTo);
+      const query = qs.toString() ? `?${qs.toString()}` : '';
+      const dash = (await api.get(`/dashboard${query}`)) as unknown as CarbonDashboardSummary;
       setSummary(dash);
       const [projRes, facRes, srcRes, methRes, unitRes, esgRes, audRes, recRes] = await Promise.allSettled([
         api.get('/projects'),
@@ -94,7 +104,7 @@ export const CarbonWorkspace: React.FC<Props> = ({ mode, token, carbonConfig, on
     } finally {
       setLoading(false);
     }
-  }, [mode, token, liveDisabled, api]);
+  }, [mode, token, liveDisabled, api, filterProjectId, filterFrom, filterTo]);
 
   useEffect(() => {
     void loadLive();
@@ -156,16 +166,96 @@ export const CarbonWorkspace: React.FC<Props> = ({ mode, token, carbonConfig, on
         ))}
       </nav>
 
-      {tab === 'overview' && <CarbonOverview summary={summary} loading={loading} error={error} onRetry={() => void loadLive()} />}
+      {tab === 'overview' && (
+        <CarbonOverview
+          mode={mode}
+          summary={summary}
+          loading={loading}
+          error={error}
+          projects={projects}
+          filterProjectId={filterProjectId}
+          filterFrom={filterFrom}
+          filterTo={filterTo}
+          onFilterChange={(f) => {
+            setFilterProjectId(f.projectId);
+            setFilterFrom(f.from);
+            setFilterTo(f.to);
+          }}
+          onRetry={() => void loadLive()}
+        />
+      )}
       {tab === 'projects' && <CarbonProjects mode={mode} api={api} projects={projects} facilities={facilities} onRefresh={() => void loadLive()} onStatus={setStatusMsg} />}
-      {tab === 'operations' && <CarbonOperations mode={mode} api={api} sources={sources} onStatus={setStatusMsg} />}
-      {tab === 'mrv' && <CarbonMrv mode={mode} methodologies={methodologies} />}
-      {tab === 'verifier' && <VerifierWorkspace mode={mode} projectsCount={projects.length} />}
-      {tab === 'registry' && <CarbonRegistry mode={mode} units={units} registryMode={carbonConfig?.registryMode ?? 'manual'} />}
-      {tab === 'market' && <CarbonMarket exchangeMode={carbonConfig?.exchangeMode ?? 'manual'} />}
-      {tab === 'finance' && <CarbonFinance mode={mode} settledCashRp={summary?.settledCashRp ?? null} />}
+      {tab === 'operations' && <CarbonOperations mode={mode} token={token} api={api} sources={sources} onRefresh={() => void loadLive()} onStatus={setStatusMsg} />}
+      {tab === 'mrv' && (
+        <CarbonMrv
+          mode={mode}
+          api={api}
+          methodologies={methodologies}
+          projects={projects}
+          facilities={facilities}
+          onRefresh={() => void loadLive()}
+          onStatus={setStatusMsg}
+          onConfirmHighRisk={setHighRiskReq}
+        />
+      )}
+      {tab === 'verifier' && (
+        <VerifierWorkspace
+          mode={mode}
+          api={api}
+          projectsCount={projects.length}
+          onStatus={setStatusMsg}
+          onConfirmHighRisk={setHighRiskReq}
+        />
+      )}
+      {tab === 'registry' && (
+        <CarbonRegistry
+          mode={mode}
+          api={api}
+          units={units}
+          projects={projects}
+          registryMode={carbonConfig?.registryMode ?? 'manual'}
+          onRefresh={() => void loadLive()}
+          onStatus={setStatusMsg}
+          onConfirmHighRisk={setHighRiskReq}
+        />
+      )}
+      {tab === 'market' && (
+        <CarbonMarket
+          mode={mode}
+          api={api}
+          units={units}
+          exchangeMode={carbonConfig?.exchangeMode ?? 'manual'}
+          onRefresh={() => void loadLive()}
+          onStatus={setStatusMsg}
+          onConfirmHighRisk={setHighRiskReq}
+        />
+      )}
+      {tab === 'finance' && (
+        <CarbonFinance
+          mode={mode}
+          api={api}
+          projects={projects}
+          settledCashRp={summary?.settledCashRp ?? null}
+          onRefresh={() => void loadLive()}
+          onStatus={setStatusMsg}
+          onConfirmHighRisk={setHighRiskReq}
+        />
+      )}
       {tab === 'esg' && <CarbonEsg mode={mode} esgReports={esgReports} />}
-      {tab === 'audit' && <CarbonAudit mode={mode} auditEvents={auditEvents} reconciliation={reconciliation} />}
+      {tab === 'audit' && (
+        <CarbonAudit
+          mode={mode}
+          api={api}
+          auditEvents={auditEvents}
+          reconciliation={reconciliation}
+          projects={projects}
+          onRefresh={() => void loadLive()}
+          onStatus={setStatusMsg}
+          onConfirmHighRisk={setHighRiskReq}
+        />
+      )}
+
+      <HighRiskConfirmModal request={highRiskReq} onClose={() => setHighRiskReq(null)} />
     </div>
   );
 };

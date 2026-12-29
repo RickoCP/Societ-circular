@@ -4,13 +4,20 @@ import { DEMO_CARBON_MASS_FLOW } from '../mock/demoCarbonSandbox.ts';
 
 interface Props {
   mode: 'live' | 'demo';
+  token?: string;
   api: CarbonApiClient;
   sources: Array<Record<string, unknown>>;
+  onRefresh: () => void;
   onStatus: (msg: string) => void;
 }
 
-export const CarbonOperations: React.FC<Props> = ({ mode, api, sources, onStatus }) => {
+export const CarbonOperations: React.FC<Props> = ({ mode, token, api, sources, onRefresh, onStatus }) => {
   const [dryRun, setDryRun] = useState<Record<string, unknown> | null>(null);
+  const [lotId, setLotId] = useState('');
+  const [destId, setDestId] = useState('');
+  const [destKind, setDestKind] = useState('COMPOST_BATCH');
+  const [qtyGram, setQtyGram] = useState('');
+  const [evFile, setEvFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function runDryRun() {
@@ -22,6 +29,59 @@ export const CarbonOperations: React.FC<Props> = ({ mode, api, sources, onStatus
       onStatus('Dry-run klasifikasi historis selesai (read-only).');
     } catch (err) {
       onStatus(err instanceof Error ? err.message : 'Gagal menjalankan dry-run.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitAllocation(e: React.FormEvent) {
+    e.preventDefault();
+    if (mode === 'demo' || !lotId) return;
+    setBusy(true);
+    try {
+      await api.post(`/sources/${lotId}/allocations`, {
+        destinationActivityId: destId,
+        destinationKind: destKind,
+        quantityGram: Number(qtyGram),
+      });
+      setDestId('');
+      setQtyGram('');
+      onStatus('Alokasi lot berhasil dicatat.');
+      onRefresh();
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : 'Alokasi lot gagal.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadEvidence(e: React.FormEvent) {
+    e.preventDefault();
+    if (mode === 'demo' || !evFile || !token) return;
+    setBusy(true);
+    try {
+      const intent = await api.post('/evidence/uploads', {
+        filename: evFile.name,
+        mimeType: evFile.type || 'application/pdf',
+        byteCount: evFile.size,
+      });
+      const uploadUrl = String(intent.uploadUrl ?? '');
+      const evidenceId = String(intent.evidenceId ?? '');
+      const putRes = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': evFile.type || 'application/pdf',
+        },
+        body: await evFile.arrayBuffer(),
+      });
+      const putJson = (await putRes.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!putRes.ok) throw new Error(String(putJson.error ?? `Upload bukti gagal (${putRes.status})`));
+      await api.post(`/evidence/${evidenceId}/complete`, {});
+      setEvFile(null);
+      onStatus(`Bukti ${evFile.name} lolos pemindaian & diterima (ID: ${evidenceId}).`);
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : 'Upload bukti gagal.');
     } finally {
       setBusy(false);
     }
@@ -53,7 +113,7 @@ export const CarbonOperations: React.FC<Props> = ({ mode, api, sources, onStatus
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-3">
             {dryRun && (
               <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs space-y-1">
                 <p className="font-bold text-sky-900">Hasil Dry-Run Historis (Read-Only)</p>
@@ -74,6 +134,37 @@ export const CarbonOperations: React.FC<Props> = ({ mode, api, sources, onStatus
                 ))}
               </div>
             )}
+
+            <form onSubmit={(e) => void submitAllocation(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2 border-t">
+              <select className="border rounded-lg p-2 text-xs min-h-[44px]" required value={lotId} onChange={(e) => setLotId(e.target.value)}>
+                <option value="">Pilih source lot</option>
+                {sources.map((s) => (
+                  <option key={String(s.id)} value={String(s.id)}>{String(s.sourceKind)}:{String(s.sourceId)}</option>
+                ))}
+              </select>
+              <input className="border rounded-lg p-2 text-xs min-h-[44px]" required placeholder="ID aktivitas tujuan" value={destId} onChange={(e) => setDestId(e.target.value)} />
+              <select className="border rounded-lg p-2 text-xs min-h-[44px]" value={destKind} onChange={(e) => setDestKind(e.target.value)}>
+                <option value="COMPOST_BATCH">COMPOST_BATCH</option>
+                <option value="MAGGOT_BATCH">MAGGOT_BATCH</option>
+                <option value="RESIDUE_TRANSFER">RESIDUE_TRANSFER</option>
+                <option value="MATERIAL_SALE">MATERIAL_SALE</option>
+                <option value="PROJECT_PERIOD">PROJECT_PERIOD</option>
+              </select>
+              <input className="border rounded-lg p-2 text-xs min-h-[44px]" type="number" min={1} required placeholder="Berat (gram)" value={qtyGram} onChange={(e) => setQtyGram(e.target.value)} />
+              <button disabled={busy} className="bg-emerald-700 text-white rounded-lg px-3 py-2 text-xs font-semibold min-h-[44px] disabled:opacity-50">Alokasikan Lot</button>
+            </form>
+
+            <form onSubmit={(e) => void uploadEvidence(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t items-center">
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.csv,.json,.xlsx"
+                className="border rounded-lg p-2 text-xs min-h-[44px] sm:col-span-2"
+                onChange={(e) => setEvFile(e.target.files?.[0] ?? null)}
+              />
+              <button disabled={busy || !evFile} className="border border-emerald-700 text-emerald-800 rounded-lg px-3 py-2 text-xs font-semibold min-h-[44px] disabled:opacity-50">
+                Unggah Bukti Privat
+              </button>
+            </form>
           </div>
         )}
       </div>

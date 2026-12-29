@@ -126,6 +126,50 @@ export async function runCarbonOutboxCycle(
                 JSON.stringify({ eventType: row.event_type, outboxId: row.id }),
               ]
             );
+
+            if (row.event_type === 'batch.harvested' || row.event_type === 'residue.transferred') {
+              const inputGram =
+                row.event_type === 'batch.harvested'
+                  ? kgToGramsExact(Number(payload.inputKg ?? 0))
+                  : quantityGram;
+              const outputGram =
+                row.event_type === 'batch.harvested'
+                  ? kgToGramsExact(Number(payload.outputKg ?? 0))
+                  : 0n;
+              const residueGram =
+                row.event_type === 'batch.harvested'
+                  ? kgToGramsExact(Number(payload.residueKg ?? 0))
+                  : quantityGram;
+              const processKind =
+                row.event_type === 'residue.transferred'
+                  ? 'RESIDUE_TRANSFER'
+                  : String(payload.method ?? 'COMPOST_AEROBIC');
+              const existingEv = await rowClient.query(
+                `SELECT id FROM carbon_process_events WHERE tenant_id = $1 AND activity_id = $2 AND source_hash = $3 LIMIT 1`,
+                [row.tenant_id, row.source_id, snapshotHash]
+              );
+              if (!existingEv.rowCount) {
+                await rowClient.query(
+                  `INSERT INTO carbon_process_events
+                     (tenant_id, id, facility_id, activity_id, process_kind, started_at, finished_at, input_gram, output_gram, residue_gram, processing_stage, source_hash, created_by)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'carbon_worker')`,
+                  [
+                    row.tenant_id,
+                    randomUUID(),
+                    facilityId,
+                    row.source_id,
+                    processKind,
+                    typeof payload.startDate === 'string' && Number.isFinite(Date.parse(payload.startDate)) ? new Date(payload.startDate).toISOString() : null,
+                    observedAt,
+                    inputGram.toString(),
+                    outputGram.toString(),
+                    residueGram.toString(),
+                    row.event_type === 'batch.harvested' ? 'HARVESTED' : 'TRANSFERRED',
+                    snapshotHash,
+                  ]
+                );
+              }
+            }
           } else {
             result.skippedUnmapped++;
           }
@@ -157,6 +201,94 @@ export async function runCarbonOutboxCycle(
         else result.retried++;
       } finally {
         rowClient.release();
+      }
+    }
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+
+  return result;
+}
+
+export interface IntegrationJobsCycleResult {
+  claimed: number;
+  completed: number;
+  retried: number;
+  dlq: number;
+}
+
+/**
+ * Claims and processes carbon_integration_jobs using SKIP LOCKED, bounded
+ * leasing, exponential backoff, and DLQ on max attempts.
+ * Never fabricates remote provider success when an authorized endpoint is unconfigured.
+ */
+export async function runCarbonIntegrationJobsCycle(
+  pool: pg.Pool,
+  batchSize = getCarbonWorkerBatchSize()
+): Promise<IntegrationJobsCycleResult> {
+  const result: IntegrationJobsCycleResult = { claimed: 0, completed: 0, retried: 0, dlq: 0 };
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    const claimedRes = await client.query<{
+      tenant_id: string;
+      id: string;
+      provider: string;
+      job_type: string;
+      attempts: number;
+      max_attempts: number;
+    }>(
+      `WITH picked AS (
+         SELECT tenant_id, id FROM carbon_integration_jobs
+         WHERE (state IN ('PENDING','RETRY') AND next_retry_at <= now())
+            OR (state = 'RUNNING' AND lease_until < now())
+         ORDER BY created_at ASC
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE carbon_integration_jobs j
+       SET state = 'RUNNING',
+           lease_until = now() + interval '60 seconds',
+           attempts = j.attempts + 1,
+           updated_at = now()
+       FROM picked
+       WHERE (j.tenant_id, j.id) = (picked.tenant_id, picked.id)
+       RETURNING j.tenant_id, j.id, j.provider, j.job_type, j.attempts, j.max_attempts`,
+      [batchSize]
+    );
+    await client.query('COMMIT');
+    result.claimed = claimedRes.rowCount ?? 0;
+
+    for (const job of claimedRes.rows) {
+      const isManual = job.provider.toLowerCase() === 'manual' || job.provider.toLowerCase() === 'test-only';
+      if (isManual) {
+        await pool.query(
+          `UPDATE carbon_integration_jobs
+           SET state = 'COMPLETED', lease_until = NULL, error_code = NULL, error_message = NULL, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [job.tenant_id, job.id]
+        );
+        result.completed++;
+      } else {
+        const isDlq = job.attempts >= job.max_attempts;
+        const backoffSec = Math.min(300, 2 ** job.attempts * 5);
+        await pool.query(
+          `UPDATE carbon_integration_jobs
+           SET state = $3,
+               lease_until = NULL,
+               next_retry_at = now() + ($4 || ' seconds')::interval,
+               error_code = 'PROVIDER_NOT_CONFIGURED',
+               error_message = 'Integrasi API resmi provider belum dikonfigurasi; gunakan alur manual-first.',
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [job.tenant_id, job.id, isDlq ? 'DLQ' : 'RETRY', String(backoffSec)]
+        );
+        if (isDlq) result.dlq++;
+        else result.retried++;
       }
     }
   } catch (e) {

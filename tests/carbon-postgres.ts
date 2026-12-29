@@ -9,7 +9,7 @@ import { apiRouter } from '../src/server/routes.ts';
 import { initPersistence } from '../src/server/persistence.ts';
 import { validateAuthConfig } from '../src/server/authMiddleware.ts';
 import { databasePool } from '../src/db/pool.ts';
-import { runCarbonOutboxCycle } from '../src/carbon/workers/carbonWorker.ts';
+import { runCarbonOutboxCycle, runCarbonIntegrationJobsCycle } from '../src/carbon/workers/carbonWorker.ts';
 import { sha256Hex } from '../src/carbon/domain/decimal.ts';
 
 async function main() {
@@ -135,6 +135,12 @@ async function main() {
     // Operational weighing -> transactional outbox -> worker ingestion (idempotent replay)
     const mapRes = await call(`/carbon/facilities/${facId}/mappings`, 'POST', { sourceKind: 'TPS_LEGACY', legacyId: 'tps_001' }, tokA1, randomUUID());
     assert.equal(mapRes.status, 201);
+    assert.equal(mapRes.body.status, 'PENDING');
+    const mappingId = String(mapRes.body.id);
+    assert.equal((await call(`/carbon/facilities/mappings/${mappingId}/approve`, 'POST', { decision: 'ACTIVE', reason: 'self' }, tokA1, randomUUID())).status, 403);
+    const mapApprove = await call(`/carbon/facilities/mappings/${mappingId}/approve`, 'POST', { decision: 'ACTIVE', reason: 'Verified mapping' }, tokA2, randomUUID());
+    assert.equal(mapApprove.status, 200);
+    assert.equal(mapApprove.body.status, 'ACTIVE');
 
     const wRes = await call('/tps/weighing', 'POST', {
       vehiclePlate: 'T 1234 XX',
@@ -182,6 +188,21 @@ async function main() {
 
     // Cross-tenant evidence access denied (404)
     assert.equal((await call(`/carbon/evidence/${evId}/access`, 'GET', undefined, tokB1)).status, 404);
+
+    // T13: EICAR upload quarantined (422) and access blocked (403)
+    const eicarBytes = Buffer.from('X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*');
+    const eicarIntent = await call('/carbon/evidence/uploads', 'POST', { filename: 'eicar.pdf', mimeType: 'application/pdf', byteCount: eicarBytes.length }, tokA1, randomUUID());
+    assert.equal(eicarIntent.status, 201);
+    const eicarId = String(eicarIntent.body.evidenceId);
+    const eicarUp = await fetch(`http://127.0.0.1:${addr.port}${String(eicarIntent.body.uploadUrl)}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${tokA1}`, 'Content-Type': 'application/pdf' },
+      body: eicarBytes,
+    });
+    assert.equal(eicarUp.status, 422);
+    const eicarJson = (await eicarUp.json()) as Record<string, unknown>;
+    assert.equal(eicarJson.status, 'QUARANTINED');
+    assert.equal((await call(`/carbon/evidence/${eicarId}/access`, 'GET', undefined, tokA1)).status, 403);
 
     // T21 Full lifecycle: Project -> Version -> Rights (maker-checker) -> Method -> Factors -> Baseline -> Period -> Obs -> QA -> Freeze -> Calc -> Report -> Verify
     const proj = await call('/carbon/projects', 'POST', { proponentRef: 'KSM-BERKAH', title: 'Kompos Karawang', projectType: 'COMPOST_AEROBIC' }, tokA1, randomUUID());
@@ -320,6 +341,116 @@ async function main() {
     // Assigned independent verifier verifies report
     assert.equal((await call(`/carbon/reports/${repId}/verification-record`, 'POST', { reviewType: 'VERIFICATION', decision: 'VERIFIED', verifierOrgRef: 'LVV-INDEP-01', summary: 'Verified test' }, tokVer, randomUUID())).status, 201);
 
+    // DRAFT report cannot be verified directly (409)
+    const draftRep = await call(`/carbon/periods/${perId}/reports`, 'POST', { runId: calc.body.id }, tokA1, randomUUID());
+    assert.equal(draftRep.status, 201);
+    const draftRepId = String(draftRep.body.id);
+    assert.equal((await call(`/carbon/reports/${draftRepId}/verification-record`, 'POST', { reviewType: 'VERIFICATION', decision: 'VERIFIED', verifierOrgRef: 'LVV-INDEP-01', summary: 'Should fail on DRAFT' }, tokVer, randomUUID())).status, 409);
+
+    // Export manifest includes linked evidence & HTML export includes review watermark
+    const expJson = await call(`/carbon/reports/${repId}/export`, 'GET', undefined, tokVer);
+    assert.equal(expJson.status, 200);
+    assert.ok(Array.isArray(expJson.body.evidenceManifest) && (expJson.body.evidenceManifest as unknown[]).length > 0, 'evidenceManifest must be populated');
+    const expHtml = await fetch(`${root}/carbon/reports/${repId}/export?format=html`, {
+      headers: { Authorization: `Bearer ${tokVer}` },
+    });
+    assert.equal(expHtml.status, 200);
+    const htmlText = await expHtml.text();
+    assert.ok(htmlText.includes('DOKUMEN REVIEW INTERNAL'), 'HTML export must include watermark');
+
+    // Project-scoped VERIFIER isolation (Project A vs Project B in same tenant)
+    const projB = await call('/carbon/projects', 'POST', { proponentRef: 'KSM-OTHER', title: 'Proyek Rahasia B', projectType: 'COMPOST_AEROBIC' }, tokA1, randomUUID());
+    assert.equal(projB.status, 201);
+    const projBId = String(projB.body.id);
+    const verAccess = await call('/carbon/access', 'GET', undefined, tokVer);
+    assert.equal(verAccess.status, 200);
+    assert.equal(verAccess.body.canAccess, true);
+    assert.ok((verAccess.body.scopedProjectIds as string[]).includes(projId));
+    assert.equal((verAccess.body.scopedProjectIds as string[]).includes(projBId), false);
+    const verProjects = await call('/carbon/projects', 'GET', undefined, tokVer);
+    assert.equal(verProjects.status, 200);
+    assert.ok((verProjects.body.projects as Array<{ id: string }>).some((p) => p.id === projId));
+    assert.equal((verProjects.body.projects as Array<{ id: string }>).some((p) => p.id === projBId), false);
+    assert.equal((await call(`/carbon/projects/${projBId}`, 'GET', undefined, tokVer)).status, 403);
+    assert.equal((await call(`/carbon/dashboard?projectId=${projBId}`, 'GET', undefined, tokVer)).status, 403);
+    assert.equal((await call(`/carbon/dashboard?projectId=${projId}`, 'GET', undefined, tokVer)).status, 200);
+    const verAudit = await call('/carbon/audit', 'GET', undefined, tokVer);
+    assert.equal(verAudit.status, 200);
+    assert.equal((verAudit.body.events as Array<{ projectId?: string | null }>).some((e) => e.projectId === projBId), false);
+
+    // IoT device + calibration + telemetry valid (201) + counter replay quarantined (202)
+    const perIot = await call(`/carbon/projects/${projId}/periods`, 'POST', {
+      projectVersionId: pvId,
+      periodStart: '2025-01-01',
+      periodEnd: '2025-12-31',
+    }, tokA1, randomUUID());
+    assert.equal(perIot.status, 201);
+    const perIotId = String(perIot.body.id);
+    const dev = await call('/carbon/devices', 'POST', {
+      facilityId: facId,
+      serial: `SCALE-${suf}`,
+      deviceKind: 'SCALE',
+      allowedUnits: ['kg'],
+    }, tokA1, randomUUID());
+    assert.equal(dev.status, 201);
+    const devId = String(dev.body.id);
+    const cal = await call(`/carbon/devices/${devId}/calibrations`, 'POST', {
+      issuer: 'BALAI-METROLOGI',
+      certificateRef: `CAL-${suf}`,
+      validFrom: '2025-01-01',
+      validTo: '2027-12-31',
+      tolerancePct: '1.0',
+    }, tokA2, randomUUID());
+    assert.equal(cal.status, 201);
+    const tel1 = await call(`/carbon/devices/${devId}/telemetry`, 'POST', {
+      periodId: perIotId,
+      parameterCode: 'ORGANIC_INPUT',
+      observedAt: '2025-06-16T05:00:00Z',
+      value: '50.000',
+      unit: 'kg',
+      deviceCounter: 1,
+    }, tokA1, randomUUID());
+    assert.equal(tel1.status, 201, JSON.stringify(tel1));
+    const telReplay = await call(`/carbon/devices/${devId}/telemetry`, 'POST', {
+      periodId: perIotId,
+      parameterCode: 'ORGANIC_INPUT',
+      observedAt: '2025-06-16T06:00:00Z',
+      value: '55.000',
+      unit: 'kg',
+      deviceCounter: 1,
+    }, tokA1, randomUUID());
+    assert.equal(telReplay.status, 202, JSON.stringify(telReplay));
+    assert.equal(telReplay.body.qualityStatus, 'QUARANTINED');
+
+    // Aggregation group maker-checker & non-overlapping membership check (409)
+    const grp = await call('/carbon/groups', 'POST', {
+      name: `Grup Karawang ${suf}`,
+      leadProponent: 'KSM-BERKAH',
+      termsSummary: 'Perjanjian agregasi TPS3R',
+      eligibilityScope: 'ORGANIC_COMPOST',
+      methodologyVersionId: mvId,
+    }, tokA1, randomUUID());
+    assert.equal(grp.status, 201);
+    const grpId = String(grp.body.id);
+    assert.equal((await call(`/carbon/groups/${grpId}/approve`, 'POST', { decision: 'APPROVED', reason: 'self' }, tokA1, randomUUID())).status, 403);
+    assert.equal((await call(`/carbon/groups/${grpId}/approve`, 'POST', { decision: 'APPROVED', reason: 'Group reviewed' }, tokA2, randomUUID())).status, 200);
+    const mem1 = await call(`/carbon/groups/${grpId}/memberships`, 'POST', {
+      projectId: projId,
+      facilityId: facId,
+      consentEvidenceId: evId,
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-12-31',
+    }, tokA1, randomUUID());
+    assert.equal(mem1.status, 201);
+    const memOverlap = await call(`/carbon/groups/${grpId}/memberships`, 'POST', {
+      projectId: projId,
+      facilityId: facId,
+      consentEvidenceId: evId,
+      effectiveFrom: '2026-06-01',
+      effectiveTo: '2026-12-31',
+    }, tokA1, randomUUID());
+    assert.equal(memOverlap.status, 409);
+
     // T14 & T16: Registry record + issuance + global serial uniqueness
     const regRec = await call(`/carbon/projects/${projId}/registry-records`, 'POST', { registrySystem: 'TEST-ONLY', officialProjectRef: `REG-${suf}`, evidenceId: evId }, tokA1, randomUUID());
     assert.equal(regRec.status, 201);
@@ -430,7 +561,45 @@ async function main() {
     assert.equal((await call(`/carbon/payouts/${firstPayoutId}/approve`, 'POST', { expectedVersion: 1 }, tokA1, randomUUID())).status, 200);
     assert.equal((await call(`/carbon/payouts/${firstPayoutId}/confirm`, 'POST', { paymentRef: `PAY-${suf}`, paidDate: '2026-12-24', expectedVersion: 2 }, tokA1, randomUUID())).status, 200);
 
-    // Retirement + anti-double claim + corporate ESG scoped access
+    // Payout fail -> retry -> re-approve -> confirm -> reverse (atomic CARBON_REFUND_REVERSAL INCOME bridge)
+    const secondPayoutId = String((allocs.body.shares as Array<{ payoutId: string }>)[1].payoutId);
+    assert.equal((await call(`/carbon/payouts/${secondPayoutId}/approve`, 'POST', { expectedVersion: 1 }, tokA1, randomUUID())).status, 200);
+    assert.equal((await call(`/carbon/payouts/${secondPayoutId}/fail`, 'POST', { expectedVersion: 2, reason: 'Bank rejected' }, tokA1, randomUUID())).status, 200);
+    assert.equal((await call(`/carbon/payouts/${secondPayoutId}/retry`, 'POST', { expectedVersion: 3, reason: 'Account fixed' }, tokA1, randomUUID())).status, 200);
+    assert.equal((await call(`/carbon/payouts/${secondPayoutId}/approve`, 'POST', { expectedVersion: 4 }, tokA2, randomUUID())).status, 200);
+    assert.equal((await call(`/carbon/payouts/${secondPayoutId}/confirm`, 'POST', { paymentRef: `PAY2-${suf}`, paidDate: '2026-12-24', expectedVersion: 5 }, tokA2, randomUUID())).status, 200);
+    const revPay = await call(`/carbon/payouts/${secondPayoutId}/reverse`, 'POST', { expectedVersion: 6, reversalDate: '2026-12-26', reason: 'Returned transfer' }, tokA2, randomUUID());
+    assert.equal(revPay.status, 200, JSON.stringify(revPay));
+    assert.equal(revPay.body.status, 'REVERSED');
+    const revCf = await pool.query<{ payload: { category: string; type: string } }>(
+      `SELECT payload FROM societ_v2_cashflow WHERE tenant_id = $1 AND payload->>'category' = 'CARBON_REFUND_REVERSAL'`,
+      [tA]
+    );
+    assert.equal(revCf.rowCount, 1);
+    assert.equal(revCf.rows[0].payload.type, 'INCOME');
+
+    // Finance cost bridge (CARBON_VERIFICATION_COST)
+    const costRes = await call('/carbon/finance/costs', 'POST', {
+      category: 'CARBON_VERIFICATION_COST',
+      title: 'Biaya LVV',
+      amountRp: 120000,
+      date: '2026-12-25',
+      referenceRef: `INV-LVV-${suf}`,
+      evidenceId: evId,
+    }, tokA2, randomUUID());
+    assert.equal(costRes.status, 201, JSON.stringify(costRes));
+    const costCf = await pool.query(
+      `SELECT payload FROM societ_v2_cashflow WHERE tenant_id = $1 AND payload->>'category' = 'CARBON_VERIFICATION_COST'`,
+      [tA]
+    );
+    assert.equal(costCf.rowCount, 1);
+
+    // Unit freeze/unfreeze blocks reserve/listing (409) while frozen
+    assert.equal((await call(`/carbon/units/${unitLotId}/freeze`, 'POST', { action: 'FREEZE', reason: 'Audit hold' }, tokA2, randomUUID())).status, 200);
+    assert.equal((await call('/carbon/listings', 'POST', { unitLotId, qty: '1.000000000', channel: 'TEST-ONLY', evidenceId: evId }, tokA1, randomUUID())).status, 409);
+    assert.equal((await call(`/carbon/units/${unitLotId}/freeze`, 'POST', { action: 'UNFREEZE', reason: 'Audit clear' }, tokA2, randomUUID())).status, 200);
+
+    // Retirement + anti-double claim + maker-checker + corporate ESG scoped access
     const ret = await call(`/carbon/units/${unitLotId}/retirements`, 'POST', { qty: '1.000000000', beneficiary: 'Buyer Corp', purpose: 'Voluntary offset test', retirementRef: `RET-${suf}`, officialEvidenceId: evId }, tokA1, randomUUID());
     assert.equal(ret.status, 201);
     const retId = String(ret.body.id);
@@ -449,6 +618,8 @@ async function main() {
       claimCopy: 'Retired test claim',
     }, tokA1, randomUUID());
     assert.equal(claim1.status, 201);
+    assert.equal(claim1.body.status, 'PENDING');
+    const claimId = String(claim1.body.id);
     // Duplicate offset claim blocked (409)
     const claimDup = await call('/carbon/claims', 'POST', {
       projectId: projId,
@@ -463,22 +634,77 @@ async function main() {
     }, tokA1, randomUUID());
     assert.equal(claimDup.status, 409);
 
-    // Buyer ESG grant sees claim, zero PII
+    // Buyer ESG grant sees 0 claims while PENDING, then 1 after maker-checker approval
     assert.equal((await call('/carbon/grants', 'POST', { actorId: 'buyerA', capability: 'ESG_VIEWER', projectId: projId }, tokA1, randomUUID())).status, 201);
+    const esgPending = await call('/carbon/esg/reports', 'GET', undefined, tokBuyer);
+    assert.equal(esgPending.status, 200);
+    assert.equal((esgPending.body.reports as unknown[]).length, 0);
+    assert.equal((await call(`/carbon/claims/${claimId}/approve`, 'POST', { decision: 'APPROVED', reason: 'self' }, tokA1, randomUUID())).status, 403);
+    assert.equal((await call(`/carbon/claims/${claimId}/approve`, 'POST', { decision: 'APPROVED', reason: 'Claim verified' }, tokA2, randomUUID())).status, 200);
     const esg = await call('/carbon/esg/reports', 'GET', undefined, tokBuyer);
     assert.equal(esg.status, 200);
     assert.equal((esg.body.reports as unknown[]).length, 1);
 
-    // Reconciliation must be balanced
+    // Reconciliation must be balanced before revocation
     const rec = await call('/carbon/reconciliation', 'GET', undefined, tokA1);
     assert.equal(rec.status, 200);
     assert.equal(rec.body.balanced, true);
+
+    // Regulatory issuance revocation revokes remaining balance & blocks listing (409), keeping ledger balanced
+    const revokeIss = await call(`/carbon/issuances/${issId}/revoke`, 'POST', { expectedVersion: 2, reason: 'Regulatory recall test' }, tokA2, randomUUID());
+    assert.equal(revokeIss.status, 200, JSON.stringify(revokeIss));
+    assert.equal(revokeIss.body.status, 'REVOKED');
+    assert.equal((await call('/carbon/listings', 'POST', { unitLotId, qty: '1.000000000', channel: 'TEST-ONLY', evidenceId: evId }, tokA1, randomUUID())).status, 409);
+    const recAfterRevoke = await call('/carbon/reconciliation', 'GET', undefined, tokA1);
+    assert.equal(recAfterRevoke.status, 200);
+    assert.equal(recAfterRevoke.body.balanced, true);
+
+    // Worker: batch.harvested -> carbon_process_events
+    const harvestPayload = {
+      facilityId: facId,
+      method: 'COMPOST_AEROBIC',
+      inputKg: 200,
+      outputKg: 80,
+      residueKg: 10,
+      actualHarvestedAt: '2026-12-20T05:00:00Z',
+    };
+    const harvestSourceId = `batch-h-${suf}`;
+    await pool.query(
+      `INSERT INTO carbon_operational_outbox
+         (tenant_id, source_type, source_id, revision, event_type, payload, payload_hash, status)
+       VALUES ($1, 'BATCH_OUTPUT', $2, 1, 'batch.harvested', $3::jsonb, $4, 'PENDING')`,
+      [tA, harvestSourceId, JSON.stringify(harvestPayload), sha256Hex(JSON.stringify(harvestPayload))]
+    );
+    await runCarbonOutboxCycle(pool);
+    const peRes = await pool.query(
+      `SELECT id FROM carbon_process_events WHERE tenant_id = $1 AND activity_id = $2`,
+      [tA, harvestSourceId]
+    );
+    assert.equal(peRes.rowCount, 1, 'Worker must insert carbon_process_events for batch.harvested');
+
+    // Worker: unconfigured external integration job moves cleanly to DLQ (PROVIDER_NOT_CONFIGURED)
+    const jobId = randomUUID();
+    const jobPayload = { ref: `sync-${suf}` };
+    await pool.query(
+      `INSERT INTO carbon_integration_jobs
+         (tenant_id, id, provider, event_key, job_type, payload, payload_hash, state, attempts, max_attempts)
+       VALUES ($1, $2, 'SRUK_OFFICIAL', $3, 'SYNC_ISSUANCE', $4::jsonb, $5, 'PENDING', 0, 1)`,
+      [tA, jobId, `ev-${suf}`, JSON.stringify(jobPayload), sha256Hex(JSON.stringify(jobPayload))]
+    );
+    const jobCycle = await runCarbonIntegrationJobsCycle(pool);
+    assert.ok(jobCycle.dlq >= 1);
+    const jobRow = await pool.query<{ state: string; error_code: string }>(
+      `SELECT state, error_code FROM carbon_integration_jobs WHERE tenant_id = $1 AND id = $2`,
+      [tA, jobId]
+    );
+    assert.equal(jobRow.rows[0].state, 'DLQ');
+    assert.equal(jobRow.rows[0].error_code, 'PROVIDER_NOT_CONFIGURED');
 
     // Append-only trigger blocks DELETE on carbon_audit_events and carbon_unit_events
     await assert.rejects(() => pool.query(`DELETE FROM carbon_audit_events WHERE tenant_id = $1`, [tA]));
     await assert.rejects(() => pool.query(`DELETE FROM carbon_unit_events WHERE tenant_id = $1`, [tA]));
 
-    console.log('Carbon PostgreSQL operational tests passed: T02, T09–T12, T14–T19, T21, outbox worker, atomic cashflow bridge, append-only triggers');
+    console.log('Carbon PostgreSQL operational tests passed: T02, T09–T19, T21, scoping, maker-checker, IoT telemetry, HTML export, payout recovery/reversal, issuance revoke, worker process events & integration DLQ, atomic cashflow bridge, append-only triggers');
   } finally {
     server.close();
     fs.rmSync(tmpEvDir, { recursive: true, force: true });

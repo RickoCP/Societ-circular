@@ -378,6 +378,13 @@ export const TpsOperationsView: React.FC = () => {
               <span>Mode Pantau</span>
             </span>
           )}
+          <span
+            title="Jika SOCIET Carbon aktif, data penimbangan dan panen terhubung ke outbox traceability (bukan klaim kredit resmi)."
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-semibold leading-none whitespace-nowrap"
+          >
+            <Leaf className="w-3 h-3" />
+            <span>Outbox Traceability Carbon</span>
+          </span>
         </div>
 
         <button
