@@ -235,7 +235,10 @@ carbonRewardRouter.post(
     );
     await assertCarbonAccess(client, user, ['SPONSOR_MANAGER', 'PROJECT_MANAGER', 'FINANCE_APPROVER']);
     if (await tryReplayCarbonIdempotency(req, res)) return;
-    const liveEnabled = isPartnerConnectorEnabled(String(body.partnerCode));
+    const normCode = String(body.partnerCode).trim().toUpperCase().replace(/[^A-Z0-9]/g, '_');
+    const liveEnabled =
+      isPartnerConnectorEnabled(String(body.partnerCode)) &&
+      Boolean(process.env[`CARBON_PARTNER_${normCode}_ENDPOINT`] && process.env[`CARBON_PARTNER_${normCode}_TOKEN`]);
     const initialStatus = liveEnabled ? 'PENDING' : 'UNCERTAIN';
     const errorCode = liveEnabled ? null : 'PROVIDER_NOT_CONFIGURED';
     const id = randomUUID();

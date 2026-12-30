@@ -13,6 +13,10 @@ export const CarbonCorporate: React.FC<Props> = ({ mode, api, accounts, onRefres
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [industry, setIndustry] = useState('');
+  const [contractAccountId, setContractAccountId] = useState('');
+  const [contractCode, setContractCode] = useState('');
+  const [rateBasis, setRateBasis] = useState<'PER_KG_RECEIVED' | 'PER_KG_PROCESSED' | 'PER_PICKUP' | 'FIXED_FEE'>('PER_KG_RECEIVED');
+  const [unitRateRp, setUnitRateRp] = useState('250');
 
   async function createAccount(e: React.FormEvent) {
     e.preventDefault();
@@ -26,6 +30,25 @@ export const CarbonCorporate: React.FC<Props> = ({ mode, api, accounts, onRefres
       onRefresh();
     } catch (err) {
       onStatus(err instanceof Error ? err.message : 'Gagal membuat akun pelanggan.');
+    }
+  }
+
+  async function createContract(e: React.FormEvent) {
+    e.preventDefault();
+    if (mode !== 'live' || !contractAccountId || !contractCode || !unitRateRp) return;
+    try {
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+      const res = await api.post(`/service-accounts/${contractAccountId}/contracts`, {
+        contractCode,
+        rateBasis,
+        unitRateRp: Number(unitRateRp),
+        validFrom: today,
+      });
+      setContractCode('');
+      onStatus(`Kontrak ${String(res.contractCode ?? contractCode)} v${String(res.version ?? 1)} dibuat (DRAFT, menunggu persetujuan pemeriksa berbeda).`);
+      onRefresh();
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : 'Gagal membuat kontrak layanan.');
     }
   }
 
@@ -45,6 +68,39 @@ export const CarbonCorporate: React.FC<Props> = ({ mode, api, accounts, onRefres
             <input className="border rounded-lg p-2 min-h-[44px]" required placeholder="Nama perusahaan" value={name} onChange={(e) => setName(e.target.value)} />
             <input className="border rounded-lg p-2 min-h-[44px]" placeholder="Industri (opsional)" value={industry} onChange={(e) => setIndustry(e.target.value)} />
             <button className="bg-emerald-700 text-white rounded-lg px-3 py-2 font-semibold min-h-[44px]">Tambah Pelanggan</button>
+          </form>
+        )}
+
+        {mode === 'live' && accounts.length > 0 && (
+          <form onSubmit={(e) => void createContract(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs pt-2 border-t">
+            <select
+              aria-label="Pilih akun pelanggan"
+              className="border rounded-lg p-2 min-h-[44px]"
+              required
+              value={contractAccountId}
+              onChange={(e) => setContractAccountId(e.target.value)}
+            >
+              <option value="">Pilih pelanggan</option>
+              {accounts.map((a) => (
+                <option key={String(a.id)} value={String(a.id)}>
+                  {String(a.name)} ({String(a.code)})
+                </option>
+              ))}
+            </select>
+            <input className="border rounded-lg p-2 min-h-[44px]" required placeholder="Kode kontrak" value={contractCode} onChange={(e) => setContractCode(e.target.value)} />
+            <select
+              aria-label="Basis tarif"
+              className="border rounded-lg p-2 min-h-[44px]"
+              value={rateBasis}
+              onChange={(e) => setRateBasis(e.target.value as 'PER_KG_RECEIVED' | 'PER_KG_PROCESSED' | 'PER_PICKUP' | 'FIXED_FEE')}
+            >
+              <option value="PER_KG_RECEIVED">Per kg diterima</option>
+              <option value="PER_KG_PROCESSED">Per kg diolah</option>
+              <option value="PER_PICKUP">Per pickup</option>
+              <option value="FIXED_FEE">Biaya tetap</option>
+            </select>
+            <input className="border rounded-lg p-2 min-h-[44px]" type="number" min={1} required placeholder="Tarif Rp" value={unitRateRp} onChange={(e) => setUnitRateRp(e.target.value)} />
+            <button className="border border-emerald-700 text-emerald-800 rounded-lg px-3 py-2 font-semibold min-h-[44px]">Buat Kontrak</button>
           </form>
         )}
       </div>

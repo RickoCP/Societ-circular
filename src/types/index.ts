@@ -305,7 +305,7 @@ export interface MaterialSale {
 
 export interface ProcessingBatch {
   sourceWeighingId?: string;
-  sourceInputs?: Array<{ weighingId: string; inputKg: number }>;
+  sourceInputs?: Array<{ weighingId: string; inputKg: number; quantityGram?: string }>;
   id: string;
   code: string;
   method: ProcessingMethod;

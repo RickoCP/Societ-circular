@@ -15,6 +15,7 @@ export const CarbonSponsorRewards: React.FC<Props> = ({ mode, api, programs, onR
   const [sponsorName, setSponsorName] = useState('');
   const [maxPoints, setMaxPoints] = useState('1000');
   const [bonusPoints, setBonusPoints] = useState('10');
+  const [summaryById, setSummaryById] = useState<Record<string, { awardsCount: number; uniqueHouseholdsReached: number }>>({});
 
   async function createProgram(e: React.FormEvent) {
     e.preventDefault();
@@ -26,7 +27,7 @@ export const CarbonSponsorRewards: React.FC<Props> = ({ mode, api, programs, onR
         sponsorName,
         maxPoints: Number(maxPoints),
         bonusPointsPerActivity: Number(bonusPoints),
-        validFrom: new Date().toISOString().slice(0, 10),
+        validFrom: new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }),
       });
       setCode('');
       setName('');
@@ -46,6 +47,23 @@ export const CarbonSponsorRewards: React.FC<Props> = ({ mode, api, programs, onR
       onRefresh();
     } catch (err) {
       onStatus(err instanceof Error ? err.message : 'Gagal menyetujui program (wajib maker-checker berbeda).');
+    }
+  }
+
+  async function loadSummary(id: string) {
+    if (mode !== 'live') return;
+    try {
+      const res = await api.get(`/reward-programs/${id}/summary`);
+      setSummaryById((prev) => ({
+        ...prev,
+        [id]: {
+          awardsCount: Number(res.awardsCount ?? 0),
+          uniqueHouseholdsReached: Number(res.uniqueHouseholdsReached ?? 0),
+        },
+      }));
+      onStatus('Ringkasan agregat non-PII berhasil dimuat.');
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : 'Gagal memuat ringkasan program.');
     }
   }
 
@@ -78,11 +96,13 @@ export const CarbonSponsorRewards: React.FC<Props> = ({ mode, api, programs, onR
         ) : (
           <ul className="space-y-2">
             {programs.map((p) => {
+              const id = String(p.id);
               const max = Number(p.maxPoints ?? 0);
               const used = Number(p.usedPoints ?? 0);
               const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
+              const sum = summaryById[id];
               return (
-                <li key={String(p.id)} className="border rounded-lg p-3 text-xs space-y-2">
+                <li key={id} className="border rounded-lg p-3 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-bold text-slate-900">
@@ -92,10 +112,17 @@ export const CarbonSponsorRewards: React.FC<Props> = ({ mode, api, programs, onR
                         Sponsor: {String(p.sponsorName)} · Bonus: {String(p.bonusPointsPerActivity)} poin · Status: <strong>{String(p.status)}</strong>
                       </p>
                     </div>
-                    {mode === 'live' && p.status === 'DRAFT' && (
-                      <button type="button" onClick={() => void approveProgram(String(p.id))} className="border border-emerald-700 text-emerald-800 rounded-lg px-3 py-1.5 font-semibold min-h-[40px]">
-                        Setujui
-                      </button>
+                    {mode === 'live' && (
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => void loadSummary(id)} className="border border-slate-300 text-slate-800 rounded-lg px-3 py-1.5 font-semibold min-h-[40px]">
+                          Lihat Ringkasan
+                        </button>
+                        {p.status === 'DRAFT' && (
+                          <button type="button" onClick={() => void approveProgram(id)} className="border border-emerald-700 text-emerald-800 rounded-lg px-3 py-1.5 font-semibold min-h-[40px]">
+                            Setujui
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                   <div className="space-y-1">
@@ -107,6 +134,11 @@ export const CarbonSponsorRewards: React.FC<Props> = ({ mode, api, programs, onR
                       <div className="h-full bg-emerald-600" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
+                  {sum && (
+                    <p className="text-[11px] text-emerald-900 bg-emerald-50 rounded-md px-2 py-1">
+                      Penyaluran tercatat: <strong>{sum.awardsCount}</strong> · Rumah tangga unik (agregat non-PII): <strong>{sum.uniqueHouseholdsReached}</strong>
+                    </p>
+                  )}
                 </li>
               );
             })}

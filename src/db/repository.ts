@@ -1403,7 +1403,7 @@ export class Tps3rDatabaseRepository {
       inputKg?: number;
       notes: string;
       sourceWeighingId?: string;
-      sourceInputs?: Array<{ weighingId: string; inputKg: number }>;
+      sourceInputs?: Array<{ weighingId: string; inputKg?: number; quantityGram?: number | string }>;
     },
     operatorName = 'Operator TPS'
   ): ProcessingBatch {
@@ -1413,13 +1413,13 @@ export class Tps3rDatabaseRepository {
     }
     const kind = params.method === 'COMPOST_AEROBIC' || params.method === 'MAGGOT_BSF' ? 'ORGANIC' : params.method === 'SHREDDING' ? 'RECYCLABLE' : 'RESIDUE';
     let totalInputKg = params.inputKg ?? 0;
-    let normalizedSourceInputs: Array<{ weighingId: string; inputKg: number }> | undefined;
+    let normalizedSourceInputs: Array<{ weighingId: string; inputKg: number; quantityGram: string }> | undefined;
     let singleSourceId: string | undefined;
 
     if (hasMulti) {
       const seen = new Set<string>();
       let sumGrams = 0;
-      const list: Array<{ weighingId: string; inputKg: number }> = [];
+      const list: Array<{ weighingId: string; inputKg: number; quantityGram: string }> = [];
       for (const si of params.sourceInputs!) {
         if (!si.weighingId || seen.has(si.weighingId)) {
           throw new Error('Duplikat atau ID penimbangan tidak valid pada sourceInputs');
@@ -1427,8 +1427,22 @@ export class Tps3rDatabaseRepository {
         seen.add(si.weighingId);
         const w = this.weighings.get(si.weighingId);
         if (!w) throw new Error(`Sumber penimbangan ${si.weighingId} tidak ditemukan`);
-        if (!Number.isFinite(si.inputKg) || si.inputKg <= 0) throw new Error('Berat input pada sourceInputs wajib positif');
-        const reqGrams = grams(si.inputKg);
+        let reqGrams: number;
+        if (si.quantityGram !== undefined) {
+          const parsedG = typeof si.quantityGram === 'string' ? (/^[1-9]\d{0,14}$/.test(si.quantityGram) ? Number(si.quantityGram) : NaN) : si.quantityGram;
+          if (!Number.isSafeInteger(parsedG) || parsedG <= 0) {
+            throw new Error('quantityGram pada sourceInputs wajib bilangan bulat positif');
+          }
+          reqGrams = parsedG;
+          if (si.inputKg !== undefined && grams(si.inputKg) !== reqGrams) {
+            throw new Error('Nilai inputKg dan quantityGram pada sourceInputs tidak cocok');
+          }
+        } else {
+          if (typeof si.inputKg !== 'number' || !Number.isFinite(si.inputKg) || si.inputKg <= 0) {
+            throw new Error('Berat input pada sourceInputs wajib positif');
+          }
+          reqGrams = grams(si.inputKg);
+        }
         if (!this.seedDemo) {
           if (w.wasteType !== kind) throw new Error('Jenis sampah tiket tidak sesuai metode batch');
           const alreadyAllocatedGrams = grams(this.batchInputKgForWeighing(w.id));
@@ -1443,7 +1457,7 @@ export class Tps3rDatabaseRepository {
           }
         }
         sumGrams += reqGrams;
-        list.push({ weighingId: w.id, inputKg: reqGrams / 1000 });
+        list.push({ weighingId: w.id, inputKg: reqGrams / 1000, quantityGram: String(reqGrams) });
       }
       totalInputKg = sumGrams / 1000;
       normalizedSourceInputs = list;

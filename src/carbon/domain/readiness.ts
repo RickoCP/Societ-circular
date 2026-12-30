@@ -93,7 +93,7 @@ export function computeReadinessScore(params: {
     band = 'NOT_ASSESSABLE';
   } else if (score >= 85) {
     band = 'READY_FOR_INTERNAL_REVIEW';
-  } else if (score >= 60) {
+  } else if (score >= 65) {
     band = 'NEEDS_IMPROVEMENT';
   } else {
     band = 'NEEDS_ASSISTANCE';

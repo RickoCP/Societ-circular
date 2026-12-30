@@ -358,6 +358,20 @@ const readyClean = computeReadinessScore({
 });
 assert.equal(readyClean.band, 'READY_FOR_INTERNAL_REVIEW');
 
+const below65 = computeReadinessScore({
+  components: [{ key: 'facilityMapping', label: 'Pemetaan', weight: 100, numerator: 6499, denominator: 10000 }],
+  blockers: [],
+});
+assert.equal(below65.score, 64.99);
+assert.equal(below65.band, 'NEEDS_ASSISTANCE');
+
+const exact65 = computeReadinessScore({
+  components: [{ key: 'facilityMapping', label: 'Pemetaan', weight: 100, numerator: 65, denominator: 100 }],
+  blockers: [],
+});
+assert.equal(exact65.score, 65);
+assert.equal(exact65.band, 'NEEDS_IMPROVEMENT');
+
 // v2.0: Exact 100 kg and 100,000 g -> 0.1 ton (BE 0.03, PE 5, LE 1 -> net -5.97, candidate 0)
 assert.equal(formatDecimal(convertQuantity('100', 'kg', 'ton')), '0.100000000');
 assert.equal(formatDecimal(convertQuantity('100000', 'g', 'ton')), '0.100000000');
