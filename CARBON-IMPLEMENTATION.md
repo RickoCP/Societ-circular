@@ -1,7 +1,7 @@
 # SOCIET Carbon — Laporan Implementasi & Kepatuhan
 
 **Baseline:** `RickoCP/Societ-circular` branch `main`, commit `f730704e907c98ef1aa124543c2e68279b57db41`  
-**Branch Implementasi Lokal:** `feat/societ-carbon` (tidak di-push atau di-merge)  
+**Target Branch:** `main` (digabungkan dari `feat/societ-carbon` sesuai instruksi user)  
 **Dokumen Acuan:** `Spesifikasi-Integrasi-SOCIET-Carbon-f730704_(1).md`  
 **Prinsip Utama:** Data operasional ≠ estimasi MRV ≠ terverifikasi ≠ diterbitkan resmi ≠ tersedia ≠ terjual ≠ retired. Fitur Carbon default **OFF** (`SOCIET_CARBON_ENABLED=false`). Semua adapter eksternal (SRUK / IDXCarbon) berjalan **manual-first** tanpa URL/kredensial/serial palsu.
 
@@ -31,7 +31,7 @@
 - `src/server/requestPolicy.ts`: izinkan `facilityId` opsional pada `POST/PATCH /tps/weighing`; kategori kas karbon tetap diblokir dari input manual kas umum.
 - `src/server/routes.ts`: meneruskan `facilityId` pada `POST /tps/weighing` dan me-mount `/api/carbon` setelah `authenticateToken` dan sebelum `tenantRepository`.
 - `src/App.tsx`, `src/components/LivePortal.tsx`, `src/components/Sidebar.tsx`, `src/components/FinanceView.tsx`, `src/components/WorkspaceRecords.tsx`, `src/components/TpsOperationsView.tsx`, `src/utils/rolePermissions.ts`, `src/components/AnalyticsView.tsx`: integrasi `CarbonWorkspace` mode **live** (LivePortal dengan cek `GET /api/carbon/access`, tetap menampilkan notice flag-off untuk manajer saat `SOCIET_CARBON_ENABLED=false`) dan mode **demo** (ber-watermark `TEST-ONLY`), label tampilan 6 kategori `CARBON_*` di `FinanceView` (tanpa menambahkannya ke dropdown kas manual), label field Indonesia di `WorkspaceRecords`, badge halus `Outbox Traceability Carbon` di `TpsOperationsView`, serta disclaimer eksplisit pada konstanta komposisi demo di `AnalyticsView.tsx`.
-- `package.json`, `.github/workflows/ci.yml`: tambah skrip `test:carbon`, `test:carbon:api`, `test:carbon:pg`, `test:carbon:e2e`, `test:carbon:mobile`, `carbon:worker`, dan langkah CI verifikasi backup/restore tabel Carbon.
+- `package.json`, `.github/workflows/ci.yml`: tambah skrip `test:carbon`, `test:carbon:api`, `test:carbon:pg`, `test:carbon:e2e`, `test:carbon:mobile`, `carbon:worker`, serta langkah CI `test:carbon:mobile` dan verifikasi backup/restore tabel Carbon.
 
 ### Penyempurnaan Penutupan Celah (Gap Closure)
 - **Project-Scoped Access & `GET /api/carbon/access`:** `resolveScopedProjectIds` membatasi `GET /dashboard`, `/facilities`, `/projects`, `/sources`, `/units`, dan `/audit` sesuai grant proyek; verifikator Proyek A mendapat `403` saat mengakses Proyek B atau dashboard Proyek B.

@@ -56,6 +56,7 @@ jobs:
       - run: npm run test:e2e
         env:
           SOCIET_E2E_DATABASE_URL: postgresql://societ:ci-only-password@localhost:5432/societ_test
+      - run: npm run test:carbon:mobile
       - name: Backup and restore smoke test
         env:
           PGHOST: localhost
