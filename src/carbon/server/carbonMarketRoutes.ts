@@ -11,6 +11,8 @@ import { assertExpectedVersion, assertIssuanceTransition, assertListingTransitio
 import { allocateRevenueRp, validateBenefitSplits } from '../domain/revenueSharing.ts';
 import { validateSettlementMath } from '../domain/settlement.ts';
 import { buildNonOfficialAiSuggestion } from '../domain/aiGuard.ts';
+import { assertIssuanceWithinVerifiedCapacity, assertNoSerialRangeOverlap } from '../services/verificationIssuanceService.ts';
+import { reconcileTradeGross } from '../services/marketFinanceService.ts';
 import type { CarbonBenefitSplit } from '../types.ts';
 import { assertCarbonAccess, isBuyerOnlyActor, loadActiveGrants, resolveScopedProjectIds } from './carbonAuth.ts';
 import {
@@ -296,6 +298,7 @@ carbonMarketRouter.post(
       {
         registryRecordId: isUuid,
         reportId: isUuid,
+        reviewId: isUuid,
         issuingAuthority: isShortText,
         certificateRef: isShortText,
         vintage: isPosInt,
@@ -317,20 +320,41 @@ carbonMarketRouter.post(
       await req.carbonCommitJson!(409, { error: 'Penerbitan resmi hanya dapat diajukan dari laporan MRV berstatus VERIFIED' });
       return;
     }
-    const regRes = await client.query<{ registry_system: string; lifecycle_status: string }>(
-      `SELECT registry_system, lifecycle_status FROM carbon_registry_records WHERE tenant_id = $1 AND id = $2`,
+    const regRes = await client.query<{ registry_system: string; lifecycle_status: string; project_id: string }>(
+      `SELECT registry_system, lifecycle_status, project_id FROM carbon_registry_records WHERE tenant_id = $1 AND id = $2`,
       [user.tenantId, body.registryRecordId]
     );
-    if (!regRes.rowCount || regRes.rows[0].lifecycle_status !== 'REGISTERED') {
-      await req.carbonCommitJson!(409, { error: 'Catatan registry proyek belum berstatus REGISTERED' });
+    if (!regRes.rowCount || regRes.rows[0].lifecycle_status !== 'REGISTERED' || regRes.rows[0].project_id !== req.params.id) {
+      await req.carbonCommitJson!(409, { error: 'Catatan registry proyek tidak ditemukan, lintas proyek, atau belum berstatus REGISTERED' });
       return;
+    }
+
+    // C10: Enforce issuance capacity <= verified_quantity (when positive review has verified_quantity)
+    let linkedReviewId: string | null = (body.reviewId as string | undefined) ?? null;
+    const revQtyCheck = await client.query<{ id: string; verified_quantity: string | null }>(
+      linkedReviewId
+        ? `SELECT id, verified_quantity::text FROM carbon_reviews WHERE tenant_id = $1 AND id = $2`
+        : `SELECT id, verified_quantity::text FROM carbon_reviews WHERE tenant_id = $1 AND report_id = $2 AND review_type = 'VERIFICATION' AND decision = 'VERIFIED' ORDER BY reviewed_at DESC LIMIT 1`,
+      [user.tenantId, linkedReviewId ?? body.reportId]
+    );
+    if (revQtyCheck.rowCount && revQtyCheck.rows[0].verified_quantity !== null) {
+      const cap = await assertIssuanceWithinVerifiedCapacity(client, {
+        tenantId: user.tenantId,
+        projectId: req.params.id,
+        reportId: String(body.reportId),
+        reviewId: revQtyCheck.rows[0].id,
+        requestedQty: String(body.eligibleQuantity),
+      });
+      linkedReviewId = cap.reviewId;
+    } else if (revQtyCheck.rowCount) {
+      linkedReviewId = revQtyCheck.rows[0].id;
     }
 
     const id = randomUUID();
     await client.query(
       `INSERT INTO carbon_issuances
-         (tenant_id, id, project_id, registry_record_id, registry_system, report_id, issuing_authority, certificate_ref, vintage, issue_date, eligible_quantity, restrictions, official_evidence_id, status, submitted_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12,$13,'PENDING_REGISTRY',$14)`,
+         (tenant_id, id, project_id, registry_record_id, registry_system, report_id, review_id, issuing_authority, certificate_ref, vintage, issue_date, eligible_quantity, restrictions, official_evidence_id, status, submitted_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::numeric,$13,$14,'PENDING_REGISTRY',$15)`,
       [
         user.tenantId,
         id,
@@ -338,6 +362,7 @@ carbonMarketRouter.post(
         body.registryRecordId,
         regRes.rows[0].registry_system,
         body.reportId,
+        linkedReviewId,
         body.issuingAuthority,
         body.certificateRef,
         body.vintage,
@@ -348,7 +373,7 @@ carbonMarketRouter.post(
         user.id,
       ]
     );
-    await req.carbonCommitJson!(201, { id, status: 'PENDING_REGISTRY', version: 1 });
+    await req.carbonCommitJson!(201, { id, status: 'PENDING_REGISTRY', reviewId: linkedReviewId, version: 1 });
   })
 );
 
@@ -365,6 +390,8 @@ carbonMarketRouter.post(
       req.body,
       {
         officialSerialKey: isShortText,
+        serialRangeStart: isShortText,
+        serialRangeEnd: isShortText,
         accountRef: isShortText,
         expectedVersion: isNonNegInt,
         reason: isRequiredText,
@@ -374,6 +401,8 @@ carbonMarketRouter.post(
     const issRes = await client.query<{
       id: string;
       project_id: string;
+      report_id: string;
+      review_id: string | null;
       registry_system: string;
       vintage: number;
       eligible_quantity: string;
@@ -394,6 +423,32 @@ carbonMarketRouter.post(
     assertIssuanceTransition(iss.status as 'PENDING_REGISTRY', 'CONFIRMED');
     assertMakerChecker(iss.submitted_by, user.id, 'konfirmasi penerbitan unit resmi');
 
+    // Re-check capacity cap excluding this issuance itself (never double-count on confirm!)
+    if (iss.review_id) {
+      const rvCheck = await client.query<{ verified_quantity: string | null }>(
+        `SELECT verified_quantity::text FROM carbon_reviews WHERE tenant_id = $1 AND id = $2`,
+        [user.tenantId, iss.review_id]
+      );
+      if (rvCheck.rowCount && rvCheck.rows[0].verified_quantity !== null) {
+        await assertIssuanceWithinVerifiedCapacity(client, {
+          tenantId: user.tenantId,
+          projectId: iss.project_id,
+          reportId: iss.report_id,
+          reviewId: iss.review_id,
+          requestedQty: iss.eligible_quantity,
+          excludeIssuanceId: iss.id,
+        });
+      }
+    }
+
+    await assertNoSerialRangeOverlap(
+      client,
+      iss.registry_system,
+      String(body.officialSerialKey),
+      (body.serialRangeStart as string | undefined) ?? null,
+      (body.serialRangeEnd as string | undefined) ?? null
+    );
+
     await client.query(
       `UPDATE carbon_issuances SET status = 'CONFIRMED', confirmed_by = $3, confirmed_at = now(), version = version + 1
        WHERE tenant_id = $1 AND id = $2`,
@@ -402,9 +457,21 @@ carbonMarketRouter.post(
     const lotId = randomUUID();
     await client.query(
       `INSERT INTO carbon_unit_lots
-         (tenant_id, id, issuance_id, registry_system, official_serial_key, vintage, account_ref, original_qty, available_qty, status, restrictions)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::numeric,$8::numeric,'AVAILABLE',$9)`,
-      [user.tenantId, lotId, iss.id, iss.registry_system, body.officialSerialKey, iss.vintage, body.accountRef, iss.eligible_quantity, iss.restrictions]
+         (tenant_id, id, issuance_id, registry_system, official_serial_key, serial_range_start, serial_range_end, vintage, account_ref, original_qty, available_qty, status, restrictions)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::numeric,$10::numeric,'AVAILABLE',$11)`,
+      [
+        user.tenantId,
+        lotId,
+        iss.id,
+        iss.registry_system,
+        body.officialSerialKey,
+        body.serialRangeStart ?? null,
+        body.serialRangeEnd ?? null,
+        iss.vintage,
+        body.accountRef,
+        iss.eligible_quantity,
+        iss.restrictions,
+      ]
     );
     await client.query(
       `INSERT INTO carbon_unit_events
@@ -549,7 +616,7 @@ carbonMarketRouter.get(
     const client = req.carbonClient!;
     const user = req.user!;
     const caps = ['PROJECT_MANAGER', 'REGISTRY_OPERATOR', 'MARKET_RECONCILER', 'FINANCE_APPROVER', 'VERIFIER'] as const;
-    const grants = await assertCarbonAccess(client, user, [...caps]);
+    const grants = await assertCarbonAccess(client, user, [...caps], { allowScopedList: true });
     const scopedProjectIds = resolveScopedProjectIds(user, grants, [...caps]);
     const lots =
       scopedProjectIds === null
@@ -832,8 +899,8 @@ carbonMarketRouter.post(
     const client = req.carbonClient!;
     const user = req.user!;
     const body = assertBodySchema(req.body, { reason: isRequiredText, expectedVersion: isNonNegInt }, ['reason', 'expectedVersion']);
-    const lRes = await client.query<{ id: string; unit_lot_id: string; qty: string; state: string; version: number }>(
-      `SELECT * FROM carbon_listings WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+    const lRes = await client.query<{ id: string; unit_lot_id: string; qty: string; filled_qty: string; state: string; version: number }>(
+      `SELECT id, unit_lot_id, qty::text, filled_qty::text, state, version FROM carbon_listings WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, req.params.id]
     );
     if (!lRes.rowCount) {
@@ -845,20 +912,30 @@ carbonMarketRouter.post(
     if (await tryReplayCarbonIdempotency(req, res)) return;
     assertExpectedVersion(listing.version, Number(body.expectedVersion), 'Listing');
     assertListingTransition(listing.state as 'REQUESTED', 'CANCELLED');
-    const mv = await postUnitMovement(client, {
-      tenantId: user.tenantId,
-      lotId: listing.unit_lot_id,
-      movementType: 'RELEASE_RESERVE',
-      qty: listing.qty,
-      postedBy: user.id,
-      idempotencyKey: `list_release:${listing.id}`,
-      notes: String(body.reason),
-    });
+    const remDec = parseDecimal(listing.qty) - parseDecimal(listing.filled_qty ?? '0');
+    let lotResult: unknown = null;
+    if (remDec > 0n) {
+      const mv = await postUnitMovement(client, {
+        tenantId: user.tenantId,
+        lotId: listing.unit_lot_id,
+        movementType: 'RELEASE_RESERVE',
+        qty: formatDecimal(remDec),
+        postedBy: user.id,
+        idempotencyKey: `list_release:${listing.id}`,
+        notes: String(body.reason),
+      });
+      lotResult = mv.lot;
+    }
     await client.query(`UPDATE carbon_listings SET state = 'CANCELLED', version = version + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2`, [
       user.tenantId,
       listing.id,
     ]);
-    await req.carbonCommitJson!(200, { id: listing.id, state: 'CANCELLED', lot: mv.lot });
+    await req.carbonCommitJson!(200, {
+      id: listing.id,
+      state: 'CANCELLED',
+      releasedQty: formatDecimal(remDec > 0n ? remDec : 0n),
+      lot: lotResult,
+    });
   })
 );
 
@@ -927,15 +1004,71 @@ carbonMarketRouter.post(
 );
 
 carbonMarketRouter.post(
-  '/trades/:id/reconcile',
+  '/trades/:id/adjustments',
   carbonHandler(async (req, res) => {
+    if (!isCarbonMarketEnabled()) {
+      await req.carbonCommitJson!(503, { error: 'Fitur Market Carbon belum diaktifkan' });
+      return;
+    }
     const client = req.carbonClient!;
     const user = req.user!;
     const body = assertBodySchema(
       req.body,
-      { status: oneOf('MATCHED_EVIDENCE', 'SETTLEMENT_PENDING', 'DISPUTED', 'CANCELLED'), expectedVersion: isNonNegInt },
-      ['status', 'expectedVersion']
+      { amountRp: isIntStrOrNum, reason: isRequiredText, evidenceId: isUuid },
+      ['amountRp', 'reason']
     );
+    await assertCarbonAccess(client, user, ['MARKET_RECONCILER', 'FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    const tRes = await client.query(`SELECT id FROM carbon_trades WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, [
+      user.tenantId,
+      req.params.id,
+    ]);
+    if (!tRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Trade tidak ditemukan' });
+      return;
+    }
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO carbon_trade_adjustments (tenant_id, id, trade_id, amount_rp, reason, evidence_id, status, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,'PENDING',$7)`,
+      [user.tenantId, id, req.params.id, String(body.amountRp), body.reason, body.evidenceId ?? null, user.id]
+    );
+    await req.carbonCommitJson!(201, { id, tradeId: req.params.id, status: 'PENDING' });
+  })
+);
+
+carbonMarketRouter.post(
+  '/trades/adjustments/:id/approve',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { decision: oneOf('APPROVED', 'REJECTED'), reason: isRequiredText }, ['decision', 'reason']);
+    const aRes = await client.query<{ id: string; created_by: string; status: string }>(
+      `SELECT id, created_by, status FROM carbon_trade_adjustments WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!aRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Penyesuaian trade tidak ditemukan' });
+      return;
+    }
+    await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertMakerChecker(aRes.rows[0].created_by, user.id, 'persetujuan penyesuaian nilai trade');
+    await client.query(
+      `UPDATE carbon_trade_adjustments SET status = $3, approved_by = $4, approved_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id, body.decision, user.id]
+    );
+    await req.carbonCommitJson!(200, { id: req.params.id, status: body.decision });
+  })
+);
+
+carbonMarketRouter.post(
+  '/trades/:id/dispute',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { reason: isRequiredText, expectedVersion: isNonNegInt }, ['reason', 'expectedVersion']);
     const tRes = await client.query<{ id: string; status: string; version: number }>(
       `SELECT id, status, version FROM carbon_trades WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, req.params.id]
@@ -947,13 +1080,106 @@ carbonMarketRouter.post(
     await assertCarbonAccess(client, user, ['MARKET_RECONCILER', 'FINANCE_APPROVER']);
     if (await tryReplayCarbonIdempotency(req, res)) return;
     assertExpectedVersion(tRes.rows[0].version, Number(body.expectedVersion), 'Trade');
-    assertTradeTransition(tRes.rows[0].status as 'REPORTED', body.status as 'MATCHED_EVIDENCE');
+    assertTradeTransition(tRes.rows[0].status as 'REPORTED', 'DISPUTED');
+    await client.query(
+      `UPDATE carbon_trades SET status = 'DISPUTED', version = version + 1 WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, req.params.id]
+    );
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'TRADE_DISPUTED',
+      entityType: 'Trade',
+      entityId: req.params.id,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: req.params.id, status: 'DISPUTED', version: tRes.rows[0].version + 1 });
+  })
+);
+
+carbonMarketRouter.post(
+  '/trades/:id/reconcile',
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(
+      req.body,
+      { status: oneOf('MATCHED_EVIDENCE', 'SETTLEMENT_PENDING', 'DISPUTED', 'CANCELLED'), expectedVersion: isNonNegInt },
+      ['status', 'expectedVersion']
+    );
+    const tRes = await client.query<{
+      id: string;
+      status: string;
+      version: number;
+      qty: string;
+      agreed_price_rp: string;
+      gross_rp: string;
+      listing_id: string | null;
+    }>(
+      `SELECT id, status, version, qty::text, agreed_price_rp::text, gross_rp::text, listing_id
+       FROM carbon_trades WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!tRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Trade tidak ditemukan' });
+      return;
+    }
+    const trade = tRes.rows[0];
+    await assertCarbonAccess(client, user, ['MARKET_RECONCILER', 'FINANCE_APPROVER']);
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertExpectedVersion(trade.version, Number(body.expectedVersion), 'Trade');
+    assertTradeTransition(trade.status as 'REPORTED', body.status as 'MATCHED_EVIDENCE');
+
+    // C11: Verify qty * agreedPriceRp + approved adjustments === grossRp before MATCHED_EVIDENCE
+    if (body.status === 'MATCHED_EVIDENCE') {
+      const adjRes = await client.query<{ total: string }>(
+        `SELECT COALESCE(SUM(amount_rp), 0)::text AS total FROM carbon_trade_adjustments
+         WHERE tenant_id = $1 AND trade_id = $2 AND status = 'APPROVED'`,
+        [user.tenantId, trade.id]
+      );
+      const recon = reconcileTradeGross({
+        qtyStr: trade.qty,
+        agreedPriceRp: BigInt(trade.agreed_price_rp),
+        reportedGrossRp: BigInt(trade.gross_rp),
+        approvedAdjustmentsRp: BigInt(adjRes.rows[0]?.total ?? '0'),
+      });
+      if (!recon.ok) {
+        await req.carbonCommitJson!(422, {
+          code: 'TRADE_GROSS_MISMATCH',
+          error: 'Nilai bruto berbeda dari jumlah unit dikali harga.',
+          expectedGrossRp: recon.expectedGrossRp,
+          reportedGrossRp: recon.reportedGrossRp,
+          differenceRp: recon.differenceRp,
+          canSettle: false,
+          correlationId: req.correlationId!,
+        });
+        return;
+      }
+      if (trade.listing_id) {
+        const lRes = await client.query<{ qty: string; filled_qty: string; state: string }>(
+          `SELECT qty::text, filled_qty::text, state FROM carbon_listings WHERE tenant_id = $1 AND id = $2 FOR SHARE`,
+          [user.tenantId, trade.listing_id]
+        );
+        if (!lRes.rowCount || ['CANCELLED', 'EXPIRED', 'FAILED', 'FILLED'].includes(lRes.rows[0].state)) {
+          await req.carbonCommitJson!(409, { error: 'Listing terkait sudah tidak tersedia untuk dicocokkan' });
+          return;
+        }
+        const rem = parseDecimal(lRes.rows[0].qty) - parseDecimal(lRes.rows[0].filled_qty ?? '0');
+        if (parseDecimal(trade.qty) > rem) {
+          await req.carbonCommitJson!(409, { error: 'Kuantitas trade melebihi sisa kuantitas listing' });
+          return;
+        }
+      }
+    }
+
     await client.query(
       `UPDATE carbon_trades SET status = $3, reconciled_by = $4, reconciled_at = now(), version = version + 1
        WHERE tenant_id = $1 AND id = $2`,
       [user.tenantId, req.params.id, body.status, user.id]
     );
-    await req.carbonCommitJson!(200, { id: req.params.id, status: body.status, version: tRes.rows[0].version + 1 });
+    await req.carbonCommitJson!(200, { id: req.params.id, status: body.status, version: trade.version + 1 });
   })
 );
 
@@ -981,6 +1207,28 @@ carbonMarketRouter.post(
     );
     await assertCarbonAccess(client, user, ['FINANCE_APPROVER', 'MARKET_RECONCILER']);
     if (await tryReplayCarbonIdempotency(req, res)) return;
+    const tRes = await client.query<{ id: string; status: string; gross_rp: string }>(
+      `SELECT id, status, gross_rp::text FROM carbon_trades WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!tRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Trade tidak ditemukan' });
+      return;
+    }
+    const trade = tRes.rows[0];
+    if (trade.status !== 'MATCHED_EVIDENCE') {
+      await req.carbonCommitJson!(409, {
+        error: `Settlement hanya dapat diajukan untuk trade berstatus MATCHED_EVIDENCE (saat ini ${trade.status})`,
+      });
+      return;
+    }
+    if (BigInt(String(body.grossRp)) !== BigInt(trade.gross_rp)) {
+      await req.carbonCommitJson!(422, {
+        code: 'SETTLEMENT_GROSS_MISMATCH',
+        error: 'Nilai bruto settlement harus sama dengan bruto trade yang telah dicocokkan.',
+      });
+      return;
+    }
     const math = validateSettlementMath({
       grossRp: BigInt(String(body.grossRp)),
       feeRp: BigInt(String(body.feeRp)),
@@ -1010,11 +1258,15 @@ carbonMarketRouter.post(
         user.id,
       ]
     );
+    await client.query(
+      `UPDATE carbon_trades SET status = 'SETTLEMENT_PENDING', version = version + 1 WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, trade.id]
+    );
     await req.carbonCommitJson!(201, { id, status: 'PENDING', netRp: String(body.netRp) });
   })
 );
 
-// Confirm settlement + consume reserved unit (if linked) + atomic cashflow bridge posting
+// Confirm settlement + server-derived reserve transfer + partial listing fill + atomic cashflow bridge
 carbonMarketRouter.post(
   '/settlements/:id/confirm',
   carbonHandler(async (req, res) => {
@@ -1047,21 +1299,32 @@ carbonMarketRouter.post(
     const settlement = sRes.rows[0];
     await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
     if (await tryReplayCarbonIdempotency(req, res)) return;
-    if (settlement.status === 'CONFIRMED') {
-      await req.carbonCommitJson!(409, { error: 'Settlement sudah dikonfirmasi' });
+    if (settlement.status !== 'PENDING') {
+      await req.carbonCommitJson!(409, { error: `Settlement sudah berstatus ${settlement.status}` });
       return;
     }
     assertMakerChecker(settlement.submitted_by, user.id, 'konfirmasi settlement & posting kas');
 
+    // Lock trade, listing, lot in consistent order
     const tradeRes = await client.query<{ id: string; unit_lot_id: string | null; qty: string; external_trade_id: string; listing_id: string | null }>(
       `SELECT id, unit_lot_id, qty::text, external_trade_id, listing_id FROM carbon_trades WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, settlement.trade_id]
     );
     const trade = tradeRes.rows[0];
 
+    let listingRow: { id: string; qty: string; filled_qty: string; state: string } | null = null;
+    if (trade?.listing_id) {
+      const lRes = await client.query<{ id: string; qty: string; filled_qty: string; state: string }>(
+        `SELECT id, qty::text, filled_qty::text, state FROM carbon_listings WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+        [user.tenantId, trade.listing_id]
+      );
+      listingRow = lRes.rows[0] ?? null;
+    }
+
     let unitEventId: string | null = null;
     if (trade?.unit_lot_id) {
-      const movementType = body.consumeReservedUnit === 'NO' ? 'TRANSFER_OUT' : 'TRANSFER_OUT_FROM_RESERVE';
+      // Server derives movement type from listing link (never blindly trusts client choice)
+      const movementType = trade.listing_id ? 'TRANSFER_OUT_FROM_RESERVE' : 'TRANSFER_OUT';
       const mv = await postUnitMovement(client, {
         tenantId: user.tenantId,
         lotId: trade.unit_lot_id,
@@ -1084,11 +1347,21 @@ carbonMarketRouter.post(
         user.tenantId,
         trade.id,
       ]);
-      if (trade.listing_id) {
-        await client.query(`UPDATE carbon_listings SET state = 'FILLED', version = version + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2`, [
-          user.tenantId,
-          trade.listing_id,
-        ]);
+      if (listingRow) {
+        await client.query(
+          `INSERT INTO carbon_listing_fills (tenant_id, id, listing_id, trade_id, filled_qty, recorded_by)
+           VALUES ($1,$2,$3,$4,$5::numeric,$6)
+           ON CONFLICT (tenant_id, trade_id) DO NOTHING`,
+          [user.tenantId, randomUUID(), listingRow.id, trade.id, trade.qty, user.id]
+        );
+        const newFilled = addDec(parseDecimal(listingRow.filled_qty ?? '0'), parseDecimal(trade.qty));
+        const totalQty = parseDecimal(listingRow.qty);
+        const nextState = newFilled >= totalQty ? 'FILLED' : 'PARTIALLY_FILLED';
+        await client.query(
+          `UPDATE carbon_listings SET filled_qty = $3::numeric, state = $4, version = version + 1, updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [user.tenantId, listingRow.id, formatDecimal(newFilled), nextState]
+        );
       }
     }
 
@@ -1191,33 +1464,96 @@ carbonMarketRouter.post(
     const client = req.carbonClient!;
     const user = req.user!;
     const body = assertBodySchema(req.body, { ruleId: isUuid }, ['ruleId']);
-    const sRes = await client.query<{ id: string; status: string; net_rp: string }>(
-      `SELECT id, status, net_rp FROM carbon_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+    const sRes = await client.query<{
+      id: string;
+      status: string;
+      net_rp: string;
+      trade_id: string;
+      confirmed_at: string | null;
+      created_at: string;
+    }>(
+      `SELECT id, status, net_rp, trade_id, confirmed_at::text, created_at::text
+       FROM carbon_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, req.params.id]
     );
     if (!sRes.rowCount || sRes.rows[0].status !== 'CONFIRMED') {
       await req.carbonCommitJson!(409, { error: 'Alokasi bagi hasil hanya dapat dihitung untuk settlement berstatus CONFIRMED' });
       return;
     }
-    const ruleRes = await client.query<{ id: string; status: string; splits_json: CarbonBenefitSplit[] }>(
-      `SELECT id, status, splits_json FROM carbon_benefit_rules WHERE tenant_id = $1 AND id = $2`,
+    const settlement = sRes.rows[0];
+    const ruleRes = await client.query<{
+      id: string;
+      project_id: string;
+      status: string;
+      effective_from: string;
+      effective_to: string | null;
+      splits_json: CarbonBenefitSplit[];
+    }>(
+      `SELECT id, project_id, status, effective_from::text, effective_to::text, splits_json
+       FROM carbon_benefit_rules WHERE tenant_id = $1 AND id = $2`,
       [user.tenantId, body.ruleId]
     );
     if (!ruleRes.rowCount || ruleRes.rows[0].status !== 'APPROVED') {
       await req.carbonCommitJson!(409, { error: 'Aturan bagi hasil belum berstatus APPROVED' });
       return;
     }
-    await assertCarbonAccess(client, user, ['FINANCE_APPROVER']);
+    const rule = ruleRes.rows[0];
+    await assertCarbonAccess(client, user, ['FINANCE_APPROVER'], { projectId: rule.project_id });
     if (await tryReplayCarbonIdempotency(req, res)) return;
 
-    const shares = allocateRevenueRp(BigInt(sRes.rows[0].net_rp), ruleRes.rows[0].splits_json);
+    const existingRun = await client.query<{ id: string }>(
+      `SELECT id FROM carbon_distribution_runs WHERE tenant_id = $1 AND settlement_id = $2 AND status = 'ACTIVE'`,
+      [user.tenantId, settlement.id]
+    );
+    if (existingRun.rowCount) {
+      await req.carbonCommitJson!(409, {
+        code: 'DISTRIBUTION_RUN_EXISTS',
+        error: 'Alokasi bagi hasil aktif sudah pernah dibuat untuk settlement ini.',
+        distributionRunId: existingRun.rows[0].id,
+      });
+      return;
+    }
+
+    const tradeProjRes = await client.query<{ project_id: string | null; trade_date: string }>(
+      `SELECT i.project_id, t.trade_date::text
+       FROM carbon_trades t
+       LEFT JOIN carbon_unit_lots u ON (u.tenant_id, u.id) = (t.tenant_id, t.unit_lot_id)
+       LEFT JOIN carbon_issuances i ON (i.tenant_id, i.id) = (u.tenant_id, u.issuance_id)
+       WHERE t.tenant_id = $1 AND t.id = $2`,
+      [user.tenantId, settlement.trade_id]
+    );
+    const linkedProjectId = tradeProjRes.rows[0]?.project_id ?? null;
+    if (linkedProjectId && linkedProjectId !== rule.project_id) {
+      await req.carbonCommitJson!(409, {
+        code: 'BENEFIT_RULE_PROJECT_MISMATCH',
+        error: 'Aturan bagi hasil tidak sesuai dengan proyek dari unit karbon pada trade ini.',
+      });
+      return;
+    }
+    const refDate = (settlement.confirmed_at ?? settlement.created_at).slice(0, 10);
+    if (refDate < rule.effective_from || (rule.effective_to && refDate > rule.effective_to)) {
+      await req.carbonCommitJson!(409, {
+        code: 'BENEFIT_RULE_OUT_OF_WINDOW',
+        error: `Tanggal referensi settlement (${refDate}) di luar masa berlaku aturan bagi hasil (${rule.effective_from}..${rule.effective_to ?? '∞'}).`,
+      });
+      return;
+    }
+
+    const distributionRunId = randomUUID();
+    await client.query(
+      `INSERT INTO carbon_distribution_runs (tenant_id, id, settlement_id, rule_id, distributable_rp, status, version, created_by)
+       VALUES ($1,$2,$3,$4,$5,'ACTIVE',1,$6)`,
+      [user.tenantId, distributionRunId, settlement.id, rule.id, settlement.net_rp, user.id]
+    );
+
+    const shares = allocateRevenueRp(BigInt(settlement.net_rp), rule.splits_json);
     const created: Array<Record<string, unknown>> = [];
     for (const share of shares) {
       const allocId = randomUUID();
       await client.query(
-        `INSERT INTO carbon_benefit_allocations (tenant_id, id, settlement_id, rule_id, party_id, party_name, basis_points, amount_rp, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING')`,
-        [user.tenantId, allocId, sRes.rows[0].id, ruleRes.rows[0].id, share.partyId, share.partyName, share.basisPoints, share.amountRp]
+        `INSERT INTO carbon_benefit_allocations (tenant_id, id, settlement_id, rule_id, distribution_run_id, party_id, party_name, basis_points, amount_rp, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING')`,
+        [user.tenantId, allocId, settlement.id, rule.id, distributionRunId, share.partyId, share.partyName, share.basisPoints, share.amountRp]
       );
       const payoutId = randomUUID();
       if (BigInt(share.amountRp) > 0n) {
@@ -1229,7 +1565,12 @@ carbonMarketRouter.post(
       }
       created.push({ allocationId: allocId, payoutId: BigInt(share.amountRp) > 0n ? payoutId : null, ...share });
     }
-    await req.carbonCommitJson!(201, { settlementId: sRes.rows[0].id, distributableRp: sRes.rows[0].net_rp, shares: created });
+    await req.carbonCommitJson!(201, {
+      settlementId: settlement.id,
+      distributionRunId,
+      distributableRp: settlement.net_rp,
+      shares: created,
+    });
   })
 );
 
@@ -1391,7 +1732,11 @@ carbonMarketRouter.post(
     }
     const client = req.carbonClient!;
     const user = req.user!;
-    const body = assertBodySchema(req.body, { expectedVersion: isNonNegInt, reversalDate: isIsoDate, reason: isRequiredText }, ['expectedVersion', 'reversalDate', 'reason']);
+    const body = assertBodySchema(
+      req.body,
+      { expectedVersion: isNonNegInt, reversalDate: isIsoDate, reason: isRequiredText, reversalEvidenceId: isUuid },
+      ['expectedVersion', 'reversalDate', 'reason']
+    );
     const pRes = await client.query<{ id: string; allocation_id: string; beneficiary: string; amount_rp: string; status: string; version: number }>(
       `SELECT id, allocation_id, beneficiary, amount_rp, status, version FROM carbon_payouts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, req.params.id]
@@ -1405,10 +1750,24 @@ carbonMarketRouter.post(
     if (await tryReplayCarbonIdempotency(req, res)) return;
     assertExpectedVersion(payout.version, Number(body.expectedVersion), 'Payout');
     assertPayoutTransition(payout.status as 'PAID', 'REVERSED');
-    await client.query(`UPDATE carbon_payouts SET status = 'REVERSED', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
-      user.tenantId,
-      payout.id,
-    ]);
+    if (body.reversalEvidenceId) {
+      const evRes = await client.query<{ status: string }>(
+        `SELECT status FROM carbon_evidence WHERE tenant_id = $1 AND id = $2`,
+        [user.tenantId, body.reversalEvidenceId]
+      );
+      if (!evRes.rowCount || evRes.rows[0].status !== 'ACCEPTED') {
+        await req.carbonCommitJson!(409, {
+          code: 'REVERSAL_EVIDENCE_INVALID',
+          error: 'Bukti reversal tidak ditemukan atau belum berstatus ACCEPTED.',
+        });
+        return;
+      }
+    }
+    await client.query(
+      `UPDATE carbon_payouts SET status = 'REVERSED', reversal_evidence_id = COALESCE($3, reversal_evidence_id), version = version + 1
+       WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, payout.id, body.reversalEvidenceId ?? null]
+    );
     await client.query(`UPDATE carbon_benefit_allocations SET status = 'REVERSED' WHERE tenant_id = $1 AND id = $2`, [
       user.tenantId,
       payout.allocation_id,
@@ -1433,11 +1792,16 @@ carbonMarketRouter.post(
       action: 'PAYOUT_REVERSED_BRIDGED',
       entityType: 'Payout',
       entityId: payout.id,
-      afterObj: { bridge },
+      afterObj: { bridge, reversalEvidenceId: body.reversalEvidenceId ?? null },
       reason: String(body.reason),
       correlationId: req.correlationId!,
     });
-    await req.carbonCommitJson!(200, { id: payout.id, status: 'REVERSED', financeBridge: bridge });
+    await req.carbonCommitJson!(200, {
+      id: payout.id,
+      status: 'REVERSED',
+      reversalEvidenceId: body.reversalEvidenceId ?? null,
+      financeBridge: bridge,
+    });
   })
 );
 
@@ -1499,16 +1863,23 @@ carbonMarketRouter.get(
     const client = req.carbonClient!;
     const user = req.user!;
     const grants = await loadActiveGrants(client, user.tenantId, user.id);
-    await assertCarbonAccess(client, user, ['ESG_VIEWER', 'PROJECT_MANAGER', 'FINANCE_APPROVER']);
+    await assertCarbonAccess(client, user, ['ESG_VIEWER', 'PROJECT_MANAGER', 'FINANCE_APPROVER'], { allowScopedList: true });
+    const scopedProjectIds = resolveScopedProjectIds(user, grants, ['ESG_VIEWER', 'PROJECT_MANAGER', 'FINANCE_APPROVER']);
     const buyerOnly = isBuyerOnlyActor(user, grants);
     const claims = buyerOnly
       ? await client.query(
-          `SELECT id, project_id AS "projectId", claim_type AS "claimType", beneficiary, scope_description AS "scopeDescription",
-                  period_start AS "periodStart", period_end AS "periodEnd", claim_copy AS "claimCopy", status
-           FROM carbon_claims
-           WHERE tenant_id = $1 AND status = 'APPROVED' AND buyer_actor_id = $2
-           ORDER BY created_at DESC LIMIT 100`,
-          [user.tenantId, user.id]
+          scopedProjectIds !== null
+            ? `SELECT id, project_id AS "projectId", claim_type AS "claimType", beneficiary, scope_description AS "scopeDescription",
+                      period_start AS "periodStart", period_end AS "periodEnd", claim_copy AS "claimCopy", status
+               FROM carbon_claims
+               WHERE tenant_id = $1 AND status = 'APPROVED' AND buyer_actor_id = $2 AND project_id = ANY($3::uuid[])
+               ORDER BY created_at DESC LIMIT 100`
+            : `SELECT id, project_id AS "projectId", claim_type AS "claimType", beneficiary, scope_description AS "scopeDescription",
+                      period_start AS "periodStart", period_end AS "periodEnd", claim_copy AS "claimCopy", status
+               FROM carbon_claims
+               WHERE tenant_id = $1 AND status = 'APPROVED' AND buyer_actor_id = $2
+               ORDER BY created_at DESC LIMIT 100`,
+          scopedProjectIds !== null ? [user.tenantId, user.id, scopedProjectIds] : [user.tenantId, user.id]
         )
       : await client.query(
           `SELECT id, project_id AS "projectId", claim_type AS "claimType", beneficiary, scope_description AS "scopeDescription",
@@ -1532,20 +1903,162 @@ carbonMarketRouter.post(
     const client = req.carbonClient!;
     const user = req.user!;
     const body = assertBodySchema(req.body, { prompt: isRequiredText, projectId: isUuid }, ['prompt']);
+    const projectId = body.projectId as string | undefined;
     await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER'], {
-      projectId: body.projectId as string | undefined,
+      projectId,
     });
     if (await tryReplayCarbonIdempotency(req, res)) return;
+
+    const structuredAnomalies: Array<{ code: string; ref: string; value: string; recommendedAction: string }> = [];
+
     const openFindings = await client.query<{ cnt: string }>(
-      `SELECT COUNT(*)::text AS cnt FROM carbon_qa_findings WHERE tenant_id = $1 AND status = 'OPEN'`,
+      projectId
+        ? `SELECT COUNT(*)::text AS cnt
+           FROM carbon_qa_findings f
+           JOIN carbon_periods p ON (p.tenant_id, p.id) = (f.tenant_id, f.period_id)
+           WHERE f.tenant_id = $1 AND f.status = 'OPEN' AND p.project_id = $2`
+        : `SELECT COUNT(*)::text AS cnt FROM carbon_qa_findings WHERE tenant_id = $1 AND status = 'OPEN'`,
+      projectId ? [user.tenantId, projectId] : [user.tenantId]
+    );
+
+    const waitingOutbox = await client.query<{ id: string; source_id: string }>(
+      `SELECT id::text, source_id FROM carbon_operational_outbox
+       WHERE tenant_id = $1 AND status = 'WAITING_MAPPING' ORDER BY created_at DESC LIMIT 20`,
       [user.tenantId]
     );
+    for (const row of waitingOutbox.rows) {
+      structuredAnomalies.push({
+        code: 'OUTBOX_WAITING_MAPPING',
+        ref: row.source_id,
+        value: 'WAITING_MAPPING',
+        recommendedAction: 'Setujui mapping fasilitas untuk merequeue tiket secara otomatis.',
+      });
+    }
+
+    const revConflicts = await client.query<{ physical_lot_key: string; conflict_gram: string }>(
+      `SELECT physical_lot_key, conflict_gram::text FROM carbon_lot_origins
+       WHERE tenant_id = $1 AND conflict_gram > 0 LIMIT 20`,
+      [user.tenantId]
+    );
+    for (const row of revConflicts.rows) {
+      structuredAnomalies.push({
+        code: 'LOT_REVISION_CONFLICT',
+        ref: row.physical_lot_key,
+        value: `${row.conflict_gram} g`,
+        recommendedAction: 'Sesuaikan alokasi sumber agar tidak melebihi revisi berat bersih.',
+      });
+    }
+
+    const processGaps = await client.query<{ activity_id: string; unexplained_gap_gram: string }>(
+      `SELECT activity_id, unexplained_gap_gram::text FROM carbon_process_events
+       WHERE tenant_id = $1 AND unexplained_gap_gram <> 0 LIMIT 20`,
+      [user.tenantId]
+    );
+    for (const row of processGaps.rows) {
+      structuredAnomalies.push({
+        code: 'MASS_BALANCE_GAP',
+        ref: row.activity_id,
+        value: `${row.unexplained_gap_gram} g`,
+        recommendedAction: 'Catat penjelasan susut/WIP/bukti kehilangan proses.',
+      });
+    }
+
+    const quarantinedObs = await client.query<{ id: string; parameter_code: string; value_decimal: string; unit: string }>(
+      projectId
+        ? `SELECT o.id::text, o.parameter_code, o.value_decimal::text, o.unit
+           FROM carbon_observations o
+           JOIN carbon_periods p ON (p.tenant_id, p.id) = (o.tenant_id, o.period_id)
+           WHERE o.tenant_id = $1 AND p.project_id = $2 AND o.quality_status = 'QUARANTINED' LIMIT 20`
+        : `SELECT id::text, parameter_code, value_decimal::text, unit FROM carbon_observations
+           WHERE tenant_id = $1 AND quality_status = 'QUARANTINED' LIMIT 20`,
+      projectId ? [user.tenantId, projectId] : [user.tenantId]
+    );
+    for (const row of quarantinedObs.rows) {
+      structuredAnomalies.push({
+        code: 'OBSERVATION_QUARANTINED',
+        ref: row.id,
+        value: `${row.parameter_code}=${row.value_decimal} ${row.unit}`,
+        recommendedAction: 'Tinjau satuan, kalibrasi perangkat, dan bukti pengukuran.',
+      });
+    }
+
+    // 1000x unit jump heuristic across same parameter within tenant/project
+    const unitJumps = await client.query<{ parameter_code: string; min_val: string; max_val: string }>(
+      projectId
+        ? `SELECT o.parameter_code, MIN(o.value_decimal)::text AS min_val, MAX(o.value_decimal)::text AS max_val
+           FROM carbon_observations o
+           JOIN carbon_periods p ON (p.tenant_id, p.id) = (o.tenant_id, o.period_id)
+           WHERE o.tenant_id = $1 AND p.project_id = $2 AND o.value_decimal > 0 AND o.status <> 'SUPERSEDED'
+           GROUP BY o.parameter_code
+           HAVING MAX(o.value_decimal) >= MIN(o.value_decimal) * 1000`
+        : `SELECT parameter_code, MIN(value_decimal)::text AS min_val, MAX(value_decimal)::text AS max_val
+           FROM carbon_observations
+           WHERE tenant_id = $1 AND value_decimal > 0 AND status <> 'SUPERSEDED'
+           GROUP BY parameter_code
+           HAVING MAX(value_decimal) >= MIN(value_decimal) * 1000`,
+      projectId ? [user.tenantId, projectId] : [user.tenantId]
+    );
+    for (const row of unitJumps.rows) {
+      structuredAnomalies.push({
+        code: 'UNIT_SCALE_JUMP_1000X',
+        ref: row.parameter_code,
+        value: `${row.min_val}..${row.max_val}`,
+        recommendedAction: 'Periksa kemungkinan salah satuan (kg vs g atau kg vs ton).',
+      });
+    }
+
+    const expDevices = await client.query<{ id: string; serial: string; calibration_status: string }>(
+      `SELECT id::text, serial, calibration_status FROM carbon_devices
+       WHERE tenant_id = $1 AND calibration_status IN ('EXPIRED','REVOKED','UNCALIBRATED') LIMIT 20`,
+      [user.tenantId]
+    );
+    for (const row of expDevices.rows) {
+      structuredAnomalies.push({
+        code: 'DEVICE_CALIBRATION_ISSUE',
+        ref: row.serial,
+        value: row.calibration_status,
+        recommendedAction: 'Perbarui sertifikat kalibrasi perangkat atau ganti perangkat.',
+      });
+    }
+
+    const reportedTrades = await client.query<{
+      id: string;
+      external_trade_id: string;
+      qty: string;
+      agreed_price_rp: string;
+      gross_rp: string;
+    }>(
+      `SELECT id::text, external_trade_id, qty::text, agreed_price_rp::text, gross_rp::text
+       FROM carbon_trades WHERE tenant_id = $1 AND status = 'REPORTED' LIMIT 20`,
+      [user.tenantId]
+    );
+    for (const t of reportedTrades.rows) {
+      const recon = reconcileTradeGross({
+        qtyStr: t.qty,
+        agreedPriceRp: BigInt(t.agreed_price_rp),
+        reportedGrossRp: BigInt(t.gross_rp),
+        approvedAdjustmentsRp: 0n,
+      });
+      if (!recon.ok) {
+        structuredAnomalies.push({
+          code: 'TRADE_GROSS_MISMATCH',
+          ref: t.external_trade_id,
+          value: `selisih Rp ${recon.differenceRp}`,
+          recommendedAction: 'Cocokkan nilai bruto statement atau ajukan penyesuaian berpersetujuan.',
+        });
+      }
+    }
+
     const suggestion = buildNonOfficialAiSuggestion({
       prompt: String(body.prompt),
       missingFields: [],
       openFindingsCount: Number(openFindings.rows[0]?.cnt ?? 0),
-      anomalies: [],
+      anomalies: structuredAnomalies.map((a) => `${a.code} (${a.ref}: ${a.value}) — ${a.recommendedAction}`),
     });
-    await req.carbonCommitJson!(200, suggestion);
+    await req.carbonCommitJson!(200, {
+      ...suggestion,
+      deterministicChecks: true,
+      anomalies: structuredAnomalies,
+    });
   })
 );

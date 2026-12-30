@@ -110,6 +110,14 @@ export async function migrateEntityStore(client:pg.PoolClient){
  await client.query('ALTER TABLE societ_residue_allocations ADD COLUMN IF NOT EXISTS allocation_order integer NOT NULL DEFAULT 0 CHECK(allocation_order>=0)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_sale_alloc_deposit_idx ON societ_sale_allocations(tenant_id,deposit_id)');
  await client.query('CREATE INDEX IF NOT EXISTS societ_residue_alloc_source_idx ON societ_residue_allocations(tenant_id,source_key)');
+ await client.query(`CREATE TABLE IF NOT EXISTS societ_batch_inputs (
+   tenant_id varchar(64) NOT NULL, batch_id text NOT NULL, weighing_id text NOT NULL,
+   input_kg numeric NOT NULL CHECK(input_kg>0),
+   PRIMARY KEY(tenant_id,batch_id,weighing_id),
+   FOREIGN KEY(tenant_id,batch_id) REFERENCES societ_v2_batches(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+   FOREIGN KEY(tenant_id,weighing_id) REFERENCES societ_v2_weighings(tenant_id,id) DEFERRABLE INITIALLY DEFERRED
+ )`);
+ await client.query('CREATE INDEX IF NOT EXISTS societ_batch_inputs_weighing_idx ON societ_batch_inputs(tenant_id,weighing_id)');
  await migrateNormalizedFields(client);
 }
 function rowsFor(state:Record<string,unknown>,entry:Collection){
@@ -130,10 +138,20 @@ export async function saveEntities(client:pg.PoolClient,tenant:string,state:Reco
   const rows=rowsFor(state,entry),name=table(entry[1]);
   if(entry[0]==='routes')for(const row of rows){const {stops:_,...payload}=row.payload;row.payload=payload as Entity;}
   if(entry[0]==='materialSales'||entry[0]==='residueTransfers')for(const row of rows){const {allocations,...payload}=row.payload;row.payload={...payload,allocationRecorded:Array.isArray(allocations)} as Entity;}
+  if(entry[0]==='batches')for(const row of rows){const {sourceInputs,...payload}=row.payload;row.payload=Array.isArray(sourceInputs)?{...payload,sourceInputsRecorded:true} as Entity:payload as Entity;}
   await client.query('INSERT INTO '+name+' (tenant_id,id,ordinal,payload) SELECT $1,id,ordinal,payload FROM jsonb_to_recordset($2::jsonb) AS x(id text,ordinal integer,payload jsonb) ON CONFLICT(tenant_id,id) DO UPDATE SET ordinal=EXCLUDED.ordinal,payload=EXCLUDED.payload WHERE ('+name+'.ordinal,'+name+'.payload) IS DISTINCT FROM (EXCLUDED.ordinal,EXCLUDED.payload)',[tenant,JSON.stringify(rows)]);
   await client.query('DELETE FROM '+name+' WHERE tenant_id=$1 AND NOT(id=ANY($2::text[]))',[tenant,rows.map(r=>r.id)]);
   await saveNormalizedRows(client,tenant,entry[1],rows.map(r=>r.payload));
  }
+ const batchInputs=rowsFor(state,collections.find(e=>e[0]==='batches')!).flatMap(row=>{
+  if(!Array.isArray(row.payload.sourceInputs))return [];
+  return (row.payload.sourceInputs as Array<{weighingId:string;inputKg:number}>).map(i=>({batch_id:row.id,weighing_id:i.weighingId,input_kg:i.inputKg}));
+ });
+ await client.query(`INSERT INTO societ_batch_inputs(tenant_id,batch_id,weighing_id,input_kg)
+ SELECT $1,batch_id,weighing_id,input_kg FROM jsonb_to_recordset($2::jsonb) AS x(batch_id text,weighing_id text,input_kg numeric)
+ ON CONFLICT(tenant_id,batch_id,weighing_id) DO UPDATE SET input_kg=EXCLUDED.input_kg
+ WHERE societ_batch_inputs.input_kg IS DISTINCT FROM EXCLUDED.input_kg`,[tenant,JSON.stringify(batchInputs)]);
+ await client.query(`DELETE FROM societ_batch_inputs bi WHERE tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS x(batch_id text,weighing_id text) WHERE (bi.batch_id,bi.weighing_id)=(x.batch_id,x.weighing_id))`,[tenant,JSON.stringify(batchInputs)]);
  const stops=rowsFor(state,collections.find(e=>e[0]==='routes')!).flatMap(row=>{
   if(!Array.isArray(row.payload.stops))throw new Error('Invalid route stops');
   return row.payload.stops.map(s=>{
@@ -191,10 +209,14 @@ export async function loadEntities(client:pg.PoolClient,tenant:string,row:{entit
  if(row.entity_version>=5){
   const sales=await client.query('SELECT sale_id,deposit_id,weight_grams,cost_rp FROM societ_sale_allocations WHERE tenant_id=$1 ORDER BY allocation_order,deposit_id',[tenant]);
   const residues=await client.query('SELECT transfer_id,source_key,weight_grams FROM societ_residue_allocations WHERE tenant_id=$1 ORDER BY allocation_order,source_key',[tenant]);
+  const batchInputRows=await client.query('SELECT batch_id,weighing_id,input_kg FROM societ_batch_inputs WHERE tenant_id=$1 ORDER BY batch_id,weighing_id',[tenant]);
   const groupedSales=new Map<string,{sourceId:string;weightKg:number;costRp:number}[]>();
   const groupedResidue=new Map<string,{sourceId:string;weightKg:number}[]>();
+  const groupedBatchInputs=new Map<string,{weighingId:string;inputKg:number}[]>();
   for(const x of sales.rows){const list=groupedSales.get(x.sale_id)||[];list.push({sourceId:x.deposit_id,weightKg:Number(x.weight_grams)/1000,costRp:Number(x.cost_rp)});groupedSales.set(x.sale_id,list);}
   for(const x of residues.rows){const list=groupedResidue.get(x.transfer_id)||[];list.push({sourceId:x.source_key,weightKg:Number(x.weight_grams)/1000});groupedResidue.set(x.transfer_id,list);}
+  for(const x of batchInputRows.rows){const list=groupedBatchInputs.get(x.batch_id)||[];list.push({weighingId:x.weighing_id,inputKg:Number(x.input_kg)});groupedBatchInputs.set(x.batch_id,list);}
+  for(const [,payload] of state.batches as [string,Record<string,unknown>][]){if(payload.sourceInputsRecorded===true){payload.sourceInputs=groupedBatchInputs.get(String(payload.id))||[];delete payload.sourceInputsRecorded;}}
   for(const x of state.materialSales as Entity[]){if(x.allocationRecorded===true){const list=groupedSales.get(x.id)||[];if(list.reduce((n,a)=>n+grams(a.weightKg),0)!==grams(Number(x.weightKg))||list.reduce((n,a)=>n+a.costRp,0)!==Number(x.cogsRp))throw new Error('Sale allocation mismatch');x.allocations=list;}else if(groupedSales.has(x.id))throw new Error('Unexpected sale allocation');delete x.allocationRecorded;}
   for(const x of state.residueTransfers as Entity[]){if(x.allocationRecorded===true){const list=groupedResidue.get(x.id)||[];if(list.reduce((n,a)=>n+grams(a.weightKg),0)!==grams(Number(x.weightKg)))throw new Error('Residue allocation mismatch');x.allocations=list;}else if(groupedResidue.has(x.id))throw new Error('Unexpected residue allocation');delete x.allocationRecorded;}
  }

@@ -15,7 +15,9 @@ import { validateClaimRequest } from '../src/carbon/domain/claims.ts';
 import { allocateRevenueRp, validateBenefitSplits } from '../src/carbon/domain/revenueSharing.ts';
 import { validateSettlementMath } from '../src/carbon/domain/settlement.ts';
 import { buildNonOfficialAiSuggestion, redactPiiForAi } from '../src/carbon/domain/aiGuard.ts';
-import { sanitizeCsvCell } from '../src/carbon/domain/decimal.ts';
+import { formatDecimal, sanitizeCsvCell } from '../src/carbon/domain/decimal.ts';
+import { computeReadinessScore, READINESS_WEIGHTS_V1 } from '../src/carbon/domain/readiness.ts';
+import { computeExpectedGrossRp, reconcileTradeGross } from '../src/carbon/services/marketFinanceService.ts';
 
 // T01: gross 150kg - tare 50kg = 100,000g; negatives and tare > gross rejected
 assert.equal(computeNetWeightGrams(150, 50), 100_000n);
@@ -323,4 +325,74 @@ assert.equal(aiRes.suggestionOnly, true);
 assert.equal(aiRes.autoApprovalBlocked, true);
 assert.equal(sanitizeCsvCell('=CMD|calc'), "'=CMD|calc");
 
-console.log('Carbon domain tests passed: T01–T08, T17–T19, P3 device/AI/CSV guards');
+// v2.0: Readiness scoring weights sum to 100, zero denominator -> NOT_ASSESSABLE, blocker overrides score 99
+const totalWeight = Object.values(READINESS_WEIGHTS_V1).reduce((s, w) => s + w, 0);
+assert.equal(totalWeight, 100);
+
+const notAssessable = computeReadinessScore({
+  components: [
+    { key: 'facilityMapping', label: 'Pemetaan', weight: 20, numerator: 0, denominator: 0 },
+    { key: 'sourceIntegrity', label: 'Sumber', weight: 20, numerator: 0, denominator: 0 },
+  ],
+  blockers: [],
+});
+assert.equal(notAssessable.score, null);
+assert.equal(notAssessable.band, 'NOT_ASSESSABLE');
+
+const blockedAt99 = computeReadinessScore({
+  components: [
+    { key: 'facilityMapping', label: 'Pemetaan', weight: 99, numerator: 99, denominator: 100 },
+    { key: 'financeControls', label: 'Keuangan', weight: 1, numerator: 1, denominator: 1 },
+  ],
+  blockers: [{ code: 'LOT_REVISION_CONFLICT', message: 'Konflik 1 kg', targetType: 'PROJECT', targetId: 'p1' }],
+});
+assert.equal(blockedAt99.score, 99.01);
+assert.equal(blockedAt99.band, 'BLOCKED');
+
+const readyClean = computeReadinessScore({
+  components: [
+    { key: 'facilityMapping', label: 'Pemetaan', weight: 20, numerator: 1, denominator: 1 },
+    { key: 'sourceIntegrity', label: 'Sumber', weight: 20, numerator: 9, denominator: 10 },
+  ],
+  blockers: [],
+});
+assert.equal(readyClean.band, 'READY_FOR_INTERNAL_REVIEW');
+
+// v2.0: Exact 100 kg and 100,000 g -> 0.1 ton (BE 0.03, PE 5, LE 1 -> net -5.97, candidate 0)
+assert.equal(formatDecimal(convertQuantity('100', 'kg', 'ton')), '0.100000000');
+assert.equal(formatDecimal(convertQuantity('100000', 'g', 'ton')), '0.100000000');
+const exact100kg = calculateEmissions({
+  periodId: 'p_100',
+  projectVersionId: 'pv1',
+  methodologyVersionId: 'mv1',
+  methodologyStatus: 'APPROVED',
+  baselineId: 'b1',
+  baselineStatus: 'LOCKED',
+  factorSetId: 'fs1',
+  factorSetStatus: 'APPROVED',
+  factorSetIsSandbox: false,
+  rightsApproved: true,
+  periodFrozen: true,
+  hasCriticalQaFindings: false,
+  hasExcludedOrDemoSources: false,
+  mode: 'MRV_CANDIDATE',
+  factors: [{ parameterCode: 'EF_TEST', value: '0.300000000', unit: 'tCO2e/ton', referenceDoc: 'REF' }],
+  activities: [
+    { category: 'BE', parameterCode: 'ORGANIC_INPUT', activityValue: '100', activityUnit: 'kg', factorCode: 'EF_TEST' },
+    { category: 'PE', parameterCode: 'PE_DIRECT', directEmissionTco2e: '5' },
+    { category: 'LE', parameterCode: 'LE_DIRECT', directEmissionTco2e: '1' },
+  ],
+});
+assert.equal(exact100kg.baselineEmissions, '0.030000000');
+assert.equal(exact100kg.netReduction, '-5.970000000');
+assert.equal(exact100kg.candidateCreditQty, '0.000000000');
+
+// v2.0: Trade gross reconciliation (6 * 100000 = 600000 vs reported 500000 -> -100000 diff)
+assert.equal(computeExpectedGrossRp('6.000000000', 100000n), 600000n);
+const badGross = reconcileTradeGross({ qtyStr: '6.000000000', agreedPriceRp: 100000n, reportedGrossRp: 500000n, approvedAdjustmentsRp: 0n });
+assert.equal(badGross.ok, false);
+assert.equal(badGross.differenceRp, '-100000');
+const okGross = reconcileTradeGross({ qtyStr: '6.000000000', agreedPriceRp: 100000n, reportedGrossRp: 600000n, approvedAdjustmentsRp: 0n });
+assert.equal(okGross.ok, true);
+
+console.log('Carbon domain tests passed: T01–T08, T17–T19, P3 device/AI/CSV guards, v2.0 readiness/100kg/trade-gross');

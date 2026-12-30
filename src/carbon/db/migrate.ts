@@ -12,6 +12,16 @@ const MIGRATION_FILES = [
   '002_mrv.sql',
   '003_registry_ledger.sql',
   '004_market_finance.sql',
+  '005_source_integrity.sql',
+  '006_monitoring_snapshots.sql',
+  '007_verified_quantities.sql',
+  '008_financial_controls.sql',
+  '009_service_passports.sql',
+  '010_corporate_services.sql',
+  '011_readiness.sql',
+  '012_portfolio.sql',
+  '013_sponsored_rewards.sql',
+  '014_partner_packets.sql',
 ] as const;
 
 export async function migrateCarbonStore(client: pg.PoolClient): Promise<{ applied: string[]; skipped: string[] }> {

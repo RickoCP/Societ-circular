@@ -137,6 +137,7 @@ export const normalizedFields:Record<string,Record<string,'text'|'numeric'|'bool
  },
  "batches": {
   "sourceWeighingId": "text",
+  "sourceInputsRecorded": "boolean",
   "code": "text",
   "method": "text",
   "inputKg": "numeric",
@@ -157,7 +158,10 @@ export const normalizedFields:Record<string,Record<string,'text'|'numeric'|'bool
   "status": "text",
   "timestamp": "text",
   "cancelledAt": "text",
-  "cancellationReason": "text"
+  "cancellationReason": "text",
+  "partnerCode": "text",
+  "externalRef": "text",
+  "exchangeStatus": "text"
  },
  "complaints": {
   "ticketNo": "text",
@@ -181,6 +185,7 @@ export const normalizedFields:Record<string,Record<string,'text'|'numeric'|'bool
   "capacityAtDispatchKg": "numeric",
   "tpsId": "text",
   "facilityId": "text",
+  "externalTicketRef": "text",
   "vehiclePlate": "text",
   "collectorName": "text",
   "routeZone": "text",
@@ -392,7 +397,10 @@ export const normalizedFields:Record<string,Record<string,'text'|'numeric'|'bool
   "balanceAfter": "numeric",
   "reason": "text",
   "timestamp": "text",
-  "relatedRequestId": "text"
+  "relatedRequestId": "text",
+  "sourceOrigin": "text",
+  "programId": "text",
+  "sourceActivityId": "text"
  },
  "route_stops": {
   "routeId": "text",

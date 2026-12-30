@@ -242,6 +242,9 @@ export interface GreenPointTransaction {
   reason: string;
   timestamp: string;
   relatedRequestId?: string;
+  sourceOrigin?: 'REGULAR' | 'SPONSORED';
+  programId?: string;
+  sourceActivityId?: string;
 }
 
 export interface RewardCatalogItem {
@@ -265,6 +268,9 @@ export interface RewardRedemption {
   timestamp: string;
   cancelledAt?:string;
   cancellationReason?:string;
+  partnerCode?: string;
+  externalRef?: string;
+  exchangeStatus?: string;
 }
 
 export interface Offtaker {
@@ -299,6 +305,7 @@ export interface MaterialSale {
 
 export interface ProcessingBatch {
   sourceWeighingId?: string;
+  sourceInputs?: Array<{ weighingId: string; inputKg: number }>;
   id: string;
   code: string;
   method: ProcessingMethod;
@@ -333,6 +340,7 @@ export interface WeighingRecord {
   id: string;
   tpsId: string;
   facilityId?: string;
+  externalTicketRef?: string;
   vehiclePlate: string;
   collectorName: string;
   routeZone: string;

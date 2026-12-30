@@ -32,9 +32,50 @@ export async function assertWeighingNotCarbonFrozen(
   }
 }
 
+const ALLOWED_OUTBOX_FIELDS = [
+  'id',
+  'facilityId',
+  'tpsId',
+  'wasteType',
+  'netKg',
+  'grossKg',
+  'tareKg',
+  'weighedAt',
+  'method',
+  'inputKg',
+  'outputKg',
+  'residueKg',
+  'sourceWeighingId',
+  'sourceInputs',
+  'startDate',
+  'actualHarvestedAt',
+  'weightKg',
+  'transferredAt',
+  'netWeightKg',
+  'timestamp',
+  'routeId',
+  'externalTicketRef',
+  'vehiclePlate',
+  'destinationTpa',
+  'materialId',
+  'salePricePerKg',
+  'paymentStatus',
+] as const;
+
+function sanitizeOutboxPayload(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of ALLOWED_OUTBOX_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(raw, field) && raw[field] !== undefined) {
+      out[field] = raw[field];
+    }
+  }
+  return out;
+}
+
 /**
  * Atomically emits transactional outbox events inside the SAME PostgreSQL transaction
  * as the operational state write so Carbon workers can ingest without split commits.
+ * Strips personal data (household names, addresses, phones, GPS) via explicit allowlist.
  */
 export async function emitCarbonOutbox(
   client: pg.PoolClient,
@@ -51,47 +92,47 @@ export async function emitCarbonOutbox(
   if (routePath === '/tps/weighing' && method === 'POST' && body.record && typeof body.record === 'object') {
     const r = body.record as Record<string, unknown>;
     if (typeof r.id === 'string') {
-      candidates.push({ sourceType: 'WEIGHING', sourceId: r.id, eventType: 'weighing.committed', payload: r });
+      candidates.push({ sourceType: 'WEIGHING', sourceId: r.id, eventType: 'weighing.committed', payload: sanitizeOutboxPayload(r) });
     }
   } else if (routePath.startsWith('/tps/weighing/') && method === 'PATCH' && body.record && typeof body.record === 'object') {
     const r = body.record as Record<string, unknown>;
     if (typeof r.id === 'string') {
-      candidates.push({ sourceType: 'WEIGHING', sourceId: r.id, eventType: 'weighing.corrected', payload: r });
+      candidates.push({ sourceType: 'WEIGHING', sourceId: r.id, eventType: 'weighing.corrected', payload: sanitizeOutboxPayload(r) });
     }
   } else if (routePath === '/tps/batches' && method === 'POST' && body.batch && typeof body.batch === 'object') {
     const b = body.batch as Record<string, unknown>;
     if (typeof b.id === 'string') {
-      candidates.push({ sourceType: 'BATCH_OUTPUT', sourceId: b.id, eventType: 'batch.started', payload: b });
+      candidates.push({ sourceType: 'BATCH_OUTPUT', sourceId: b.id, eventType: 'batch.started', payload: sanitizeOutboxPayload(b) });
     }
   } else if (routePath.endsWith('/harvest') && method === 'POST' && body.batch && typeof body.batch === 'object') {
     const b = body.batch as Record<string, unknown>;
     if (typeof b.id === 'string') {
-      candidates.push({ sourceType: 'BATCH_OUTPUT', sourceId: b.id, eventType: 'batch.harvested', payload: b });
+      candidates.push({ sourceType: 'BATCH_OUTPUT', sourceId: b.id, eventType: 'batch.harvested', payload: sanitizeOutboxPayload(b) });
     }
   } else if (routePath === '/tps/residue-transfer' && method === 'POST' && body.transfer && typeof body.transfer === 'object') {
     const t = body.transfer as Record<string, unknown>;
     if (typeof t.id === 'string') {
-      candidates.push({ sourceType: 'RESIDUE', sourceId: t.id, eventType: 'residue.transferred', payload: t });
+      candidates.push({ sourceType: 'RESIDUE', sourceId: t.id, eventType: 'residue.transferred', payload: sanitizeOutboxPayload(t) });
     }
   } else if (routePath === '/waste-bank/transactions' && method === 'POST' && body.transaction && typeof body.transaction === 'object') {
     const tx = body.transaction as Record<string, unknown>;
     if (typeof tx.id === 'string') {
-      candidates.push({ sourceType: 'BANK_DEPOSIT', sourceId: tx.id, eventType: 'bank.deposit.created', payload: tx });
+      candidates.push({ sourceType: 'BANK_DEPOSIT', sourceId: tx.id, eventType: 'bank.deposit.created', payload: sanitizeOutboxPayload(tx) });
     }
   } else if (routePath.startsWith('/waste-bank/transactions/') && routePath.endsWith('/void') && method === 'POST' && body.transaction && typeof body.transaction === 'object') {
     const tx = body.transaction as Record<string, unknown>;
     if (typeof tx.id === 'string') {
-      candidates.push({ sourceType: 'BANK_DEPOSIT', sourceId: tx.id, eventType: 'bank.deposit.voided', payload: tx });
+      candidates.push({ sourceType: 'BANK_DEPOSIT', sourceId: tx.id, eventType: 'bank.deposit.voided', payload: sanitizeOutboxPayload(tx) });
     }
   } else if (routePath === '/offtakers/sales' && method === 'POST' && body.sale && typeof body.sale === 'object') {
     const s = body.sale as Record<string, unknown>;
     if (typeof s.id === 'string') {
-      candidates.push({ sourceType: 'MATERIAL_SALE', sourceId: s.id, eventType: 'sale.recorded', payload: s });
+      candidates.push({ sourceType: 'MATERIAL_SALE', sourceId: s.id, eventType: 'sale.recorded', payload: sanitizeOutboxPayload(s) });
     }
   } else if (routePath.startsWith('/offtakers/sales/') && routePath.endsWith('/settle') && method === 'POST' && body.sale && typeof body.sale === 'object') {
     const s = body.sale as Record<string, unknown>;
     if (typeof s.id === 'string') {
-      candidates.push({ sourceType: 'MATERIAL_SALE', sourceId: s.id, eventType: 'sale.settled', payload: s });
+      candidates.push({ sourceType: 'MATERIAL_SALE', sourceId: s.id, eventType: 'sale.settled', payload: sanitizeOutboxPayload(s) });
     }
   }
 

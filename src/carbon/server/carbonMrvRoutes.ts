@@ -1,14 +1,19 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { isCarbonMrvEnabled } from '../config.ts';
 import { tryReplayCarbonIdempotency } from '../db/carbonTransaction.ts';
 import { appendCarbonAudit } from '../db/carbonRepository.ts';
 import { canonicalJson, sha256Hex } from '../domain/decimal.ts';
-import { evaluatePeriodQa, validateObservation } from '../domain/monitoring.ts';
+import { validateObservation } from '../domain/monitoring.ts';
 import { calculateEmissions } from '../domain/calculation.ts';
 import type { CalcActivityLineInput, CalcFactorEntry } from '../domain/calculation.ts';
 import { assertExpectedVersion, assertMakerChecker, assertPeriodTransition, assertReportTransition } from '../domain/projectState.ts';
 import { assertCarbonAccess, assertIndependentVerifier } from './carbonAuth.ts';
+import { requireCarbonFeature } from './carbonFeatureGuard.ts';
+import {
+  buildCandidateActivitiesFromSnapshot,
+  freezePeriodWithSnapshot,
+  runPeriodQa,
+} from '../services/mrvSnapshotService.ts';
 import {
   arrOf,
   assertBodySchema,
@@ -18,6 +23,7 @@ import {
   isIsoTimestamp,
   isNonNegInt,
   isObj,
+  isPosDecimalStr,
   isRequiredText,
   isSha256,
   isShortText,
@@ -30,20 +36,7 @@ import type { CarbonReportStatus } from '../types.ts';
 import { carbonHandler } from './carbonHandler.ts';
 
 export const carbonMrvRouter = Router({ caseSensitive: true, strict: true });
-
-carbonMrvRouter.use((req, res, next) => {
-  if (!isCarbonMrvEnabled() && req.method !== 'GET') {
-    const cReq = req as import('../db/carbonTransaction.ts').CarbonRequest;
-    const payload = { error: 'Fitur MRV Carbon belum diaktifkan (SOCIET_CARBON_MRV_ENABLED=false)' };
-    if (cReq.carbonCommitJson) {
-      void cReq.carbonCommitJson(503, payload);
-    } else {
-      res.status(503).json(payload);
-    }
-    return;
-  }
-  next();
-});
+const mrvGuard = requireCarbonFeature('MRV');
 
 // --- Methodologies & Factor Sets ---
 carbonMrvRouter.get(
@@ -70,6 +63,7 @@ carbonMrvRouter.get(
 
 carbonMrvRouter.post(
   '/methodologies',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -107,6 +101,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/methodologies/:id/versions',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -152,6 +147,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/methodologies/versions/:id/approve',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -215,6 +211,7 @@ carbonMrvRouter.get(
 
 carbonMrvRouter.post(
   '/factor-sets',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -278,6 +275,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/factor-sets/:id/approve',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -315,6 +313,7 @@ carbonMrvRouter.post(
 // --- Baselines & Monitoring Plans ---
 carbonMrvRouter.post(
   '/projects/:id/baselines',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -358,6 +357,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/baselines/:id/approve',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -395,6 +395,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/projects/:id/monitoring-plans',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -441,6 +442,7 @@ carbonMrvRouter.post(
 // --- Devices & Calibrations (P3 foundation) ---
 carbonMrvRouter.post(
   '/devices',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -469,6 +471,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/devices/:id/calibrations',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -517,6 +520,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/devices/:id/telemetry',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -647,6 +651,7 @@ carbonMrvRouter.post(
 // --- Periods, Observations, QA & Freeze ---
 carbonMrvRouter.post(
   '/projects/:id/periods',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -706,6 +711,7 @@ carbonMrvRouter.get(
 
 carbonMrvRouter.post(
   '/periods/:id/observations',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -850,6 +856,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/observations/:id/reviews',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -881,11 +888,12 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/periods/:id/qa',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
-    const pRes = await client.query<{ id: string; project_id: string; project_version_id: string; status: string }>(
-      `SELECT id, project_id, project_version_id, status FROM carbon_periods WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+    const pRes = await client.query<{ id: string; project_id: string; status: string }>(
+      `SELECT id, project_id, status FROM carbon_periods WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, req.params.id]
     );
     if (!pRes.rowCount) {
@@ -894,38 +902,7 @@ carbonMrvRouter.post(
     }
     await assertCarbonAccess(client, user, ['MRV_ANALYST', 'MRV_REVIEWER', 'PROJECT_MANAGER'], { projectId: pRes.rows[0].project_id });
     if (await tryReplayCarbonIdempotency(req, res)) return;
-    const plan = await client.query<{ parameter_code: string }>(
-      `SELECT parameter_code FROM carbon_monitoring_plans WHERE tenant_id = $1 AND project_version_id = $2 AND mandatory = true`,
-      [user.tenantId, pRes.rows[0].project_version_id]
-    );
-    const obs = await client.query<{ id: string; parameter_code: string; status: string; quality_status: string; has_ev: boolean }>(
-      `SELECT o.id, o.parameter_code, o.status, o.quality_status,
-              EXISTS(SELECT 1 FROM carbon_evidence_links l WHERE l.tenant_id = o.tenant_id AND l.target_type = 'OBSERVATION' AND l.target_id = o.id::text) AS has_ev
-       FROM carbon_observations o WHERE o.tenant_id = $1 AND o.period_id = $2`,
-      [user.tenantId, req.params.id]
-    );
-
-    const qa = evaluatePeriodQa({
-      mandatoryParameters: plan.rows.map((p) => p.parameter_code),
-      observations: obs.rows.map((o) => ({
-        parameterCode: o.parameter_code,
-        status: o.status,
-        qualityStatus: o.quality_status,
-        hasEvidence: o.has_ev,
-      })),
-    });
-
-    await client.query(`DELETE FROM carbon_qa_findings WHERE tenant_id = $1 AND period_id = $2 AND status = 'OPEN'`, [
-      user.tenantId,
-      req.params.id,
-    ]);
-    for (const f of qa.findings) {
-      await client.query(
-        `INSERT INTO carbon_qa_findings (tenant_id, id, period_id, severity, rule_code, source_ref, message, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'OPEN')`,
-        [user.tenantId, randomUUID(), req.params.id, f.severity, f.ruleCode, f.sourceRef ?? null, f.message]
-      );
-    }
+    const qa = await runPeriodQa(client, user.tenantId, req.params.id, user.id);
     if (pRes.rows[0].status === 'OPEN') {
       await client.query(`UPDATE carbon_periods SET status = 'QA_REVIEW', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
         user.tenantId,
@@ -937,7 +914,135 @@ carbonMrvRouter.post(
 );
 
 carbonMrvRouter.post(
+  '/periods/:id/return',
+  mrvGuard,
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { expectedVersion: isNonNegInt, reason: isRequiredText }, ['expectedVersion', 'reason']);
+    const pRes = await client.query<{ id: string; project_id: string; status: string; version: number }>(
+      `SELECT id, project_id, status, version FROM carbon_periods WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!pRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Periode tidak ditemukan' });
+      return;
+    }
+    const period = pRes.rows[0];
+    await assertCarbonAccess(client, user, ['MRV_REVIEWER', 'PROJECT_MANAGER'], { projectId: period.project_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    assertExpectedVersion(period.version, Number(body.expectedVersion), 'Period');
+    if (period.status !== 'QA_REVIEW') {
+      await req.carbonCommitJson!(409, { error: `Periode berstatus ${period.status}; hanya QA_REVIEW yang dapat dikembalikan` });
+      return;
+    }
+    await client.query(`UPDATE carbon_periods SET status = 'OPEN', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
+      user.tenantId,
+      period.id,
+    ]);
+    await client.query(
+      `INSERT INTO carbon_tasks
+         (tenant_id, id, project_id, target_type, target_id, rule_code, title, description, severity, status, created_by)
+       VALUES ($1,$2,$3,'PERIOD',$4,'PERIOD_RETURNED','Perbaikan data periode MRV',$5,'MAJOR','OPEN',$6)
+       ON CONFLICT DO NOTHING`,
+      [user.tenantId, randomUUID(), period.project_id, period.id, String(body.reason), user.id]
+    );
+    await appendCarbonAudit(client, {
+      tenantId: user.tenantId,
+      projectId: period.project_id,
+      actorId: user.id,
+      actorRole: user.role,
+      action: 'PERIOD_RETURNED_TO_OPEN',
+      entityType: 'Period',
+      entityId: period.id,
+      entityVersion: period.version + 1,
+      reason: String(body.reason),
+      correlationId: req.correlationId!,
+    });
+    await req.carbonCommitJson!(200, { id: period.id, status: 'OPEN', version: period.version + 1 });
+  })
+);
+
+carbonMrvRouter.post(
+  '/periods/:id/reopen-requests',
+  mrvGuard,
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { reason: isRequiredText, impactSummary: isRequiredText }, ['reason', 'impactSummary']);
+    const pRes = await client.query<{ id: string; project_id: string; status: string }>(
+      `SELECT id, project_id, status FROM carbon_periods WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+      [user.tenantId, req.params.id]
+    );
+    if (!pRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Periode tidak ditemukan' });
+      return;
+    }
+    const period = pRes.rows[0];
+    await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_ANALYST'], { projectId: period.project_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    if (!['FROZEN', 'REPORT_SUBMITTED', 'VERIFIED'].includes(period.status)) {
+      await req.carbonCommitJson!(409, { error: 'Pembukaan ulang hanya berlaku untuk periode yang sudah dikunci' });
+      return;
+    }
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO carbon_period_reopen_requests (tenant_id, id, period_id, reason, impact_summary, status, requested_by)
+       VALUES ($1,$2,$3,$4,$5,'PENDING',$6)`,
+      [user.tenantId, id, period.id, body.reason, body.impactSummary, user.id]
+    );
+    await req.carbonCommitJson!(201, { id, periodId: period.id, status: 'PENDING' });
+  })
+);
+
+carbonMrvRouter.post(
+  '/reopen-requests/:id/decide',
+  mrvGuard,
+  carbonHandler(async (req, res) => {
+    const client = req.carbonClient!;
+    const user = req.user!;
+    const body = assertBodySchema(req.body, { decision: oneOf('APPROVED', 'REJECTED'), decisionNotes: isRequiredText }, ['decision', 'decisionNotes']);
+    const rrRes = await client.query<{ id: string; period_id: string; requested_by: string; status: string; project_id: string }>(
+      `SELECT rr.id, rr.period_id, rr.requested_by, rr.status, per.project_id
+       FROM carbon_period_reopen_requests rr
+       JOIN carbon_periods per ON (per.tenant_id, per.id) = (rr.tenant_id, rr.period_id)
+       WHERE rr.tenant_id = $1 AND rr.id = $2 FOR UPDATE OF rr`,
+      [user.tenantId, req.params.id]
+    );
+    if (!rrRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Permintaan reopen tidak ditemukan' });
+      return;
+    }
+    const rr = rrRes.rows[0];
+    await assertCarbonAccess(client, user, ['MRV_REVIEWER', 'PROJECT_MANAGER'], { projectId: rr.project_id });
+    if (await tryReplayCarbonIdempotency(req, res)) return;
+    if (rr.status !== 'PENDING') {
+      await req.carbonCommitJson!(409, { error: `Permintaan sudah berstatus ${rr.status}` });
+      return;
+    }
+    assertMakerChecker(rr.requested_by, user.id, 'keputusan reopen periode MRV');
+    await client.query(
+      `UPDATE carbon_period_reopen_requests SET status = $3, decided_by = $4, decision_notes = $5, decided_at = now()
+       WHERE tenant_id = $1 AND id = $2`,
+      [user.tenantId, rr.id, body.decision, user.id, body.decisionNotes]
+    );
+    if (body.decision === 'APPROVED') {
+      await client.query(`UPDATE carbon_periods SET status = 'OPEN', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
+        user.tenantId,
+        rr.period_id,
+      ]);
+      await client.query(`UPDATE carbon_period_snapshots SET status = 'SUPERSEDED' WHERE tenant_id = $1 AND period_id = $2 AND status = 'LOCKED'`, [
+        user.tenantId,
+        rr.period_id,
+      ]);
+    }
+    await req.carbonCommitJson!(200, { id: rr.id, status: body.decision, periodId: rr.period_id });
+  })
+);
+
+carbonMrvRouter.post(
   '/periods/:id/freeze',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -956,37 +1061,12 @@ carbonMrvRouter.post(
     assertExpectedVersion(period.version, Number(body.expectedVersion), 'Period');
     assertPeriodTransition(period.status as 'QA_REVIEW', 'FROZEN');
 
-    const crit = await client.query<{ cnt: string }>(
-      `SELECT COUNT(*)::text AS cnt FROM carbon_qa_findings
-       WHERE tenant_id = $1 AND period_id = $2 AND severity = 'CRITICAL' AND status = 'OPEN'`,
-      [user.tenantId, period.id]
-    );
-    if (Number(crit.rows[0]?.cnt ?? 0) > 0) {
-      await req.carbonCommitJson!(409, { error: 'Tidak dapat mengunci periode: masih ada temuan QA CRITICAL terbuka' });
-      return;
-    }
-
-    const obs = await client.query(
-      `SELECT id, source_lot_id, parameter_code, value_decimal::text, unit, observed_at
-       FROM carbon_observations WHERE tenant_id = $1 AND period_id = $2 AND status = 'ACCEPTED' ORDER BY id`,
-      [user.tenantId, period.id]
-    );
-    const freezeHash = sha256Hex(canonicalJson({ periodId: period.id, observations: obs.rows }));
-
-    // Freeze linked source lots so legacy weighing PATCH is rejected (T09)
-    const lotIds = obs.rows.map((o) => o.source_lot_id).filter(Boolean);
-    if (lotIds.length > 0) {
-      await client.query(
-        `UPDATE carbon_source_lots SET is_frozen = true, eligibility_status = 'FROZEN'
-         WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
-        [user.tenantId, lotIds]
-      );
-    }
+    const snap = await freezePeriodWithSnapshot(client, user.tenantId, period.id, user.id, String(body.reason));
 
     await client.query(
       `UPDATE carbon_periods SET status = 'FROZEN', freeze_hash = $3, frozen_by = $4, frozen_at = now(), version = version + 1
        WHERE tenant_id = $1 AND id = $2`,
-      [user.tenantId, period.id, freezeHash, user.id]
+      [user.tenantId, period.id, snap.freezeHash, user.id]
     );
     await appendCarbonAudit(client, {
       tenantId: user.tenantId,
@@ -997,33 +1077,43 @@ carbonMrvRouter.post(
       entityType: 'Period',
       entityId: period.id,
       entityVersion: period.version + 1,
-      afterObj: { freezeHash },
+      afterObj: { freezeHash: snap.freezeHash, snapshotId: snap.snapshotId, snapshotVersion: snap.snapshotVersion },
       reason: String(body.reason),
       correlationId: req.correlationId!,
     });
-    await req.carbonCommitJson!(200, { id: period.id, status: 'FROZEN', freezeHash, version: period.version + 1 });
+    await req.carbonCommitJson!(200, {
+      id: period.id,
+      status: 'FROZEN',
+      freezeHash: snap.freezeHash,
+      snapshotId: snap.snapshotId,
+      snapshotVersion: snap.snapshotVersion,
+      version: period.version + 1,
+    });
   })
 );
 
 // --- Calculations ---
 carbonMrvRouter.post(
   '/periods/:id/calculations',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
     const body = assertBodySchema(
       req.body,
       {
+        mode: oneOf('SANDBOX', 'MRV_CANDIDATE'),
+        snapshotId: isUuid,
+        expectedVersion: isNonNegInt,
         methodologyVersionId: isUuid,
         baselineId: isUuid,
         factorSetId: isUuid,
-        mode: oneOf('SANDBOX', 'MRV_CANDIDATE'),
         activities: arrOf(isObj, 200),
       },
-      ['methodologyVersionId', 'factorSetId', 'mode', 'activities']
+      ['mode']
     );
-    const pRes = await client.query<{ id: string; project_id: string; project_version_id: string; status: string }>(
-      `SELECT id, project_id, project_version_id, status FROM carbon_periods WHERE tenant_id = $1 AND id = $2`,
+    const pRes = await client.query<{ id: string; project_id: string; project_version_id: string; status: string; version: number }>(
+      `SELECT id, project_id, project_version_id, status, version FROM carbon_periods WHERE tenant_id = $1 AND id = $2`,
       [user.tenantId, req.params.id]
     );
     if (!pRes.rowCount) {
@@ -1034,32 +1124,101 @@ carbonMrvRouter.post(
     await assertCarbonAccess(client, user, ['PROJECT_MANAGER', 'MRV_ANALYST', 'MRV_REVIEWER'], { projectId: period.project_id });
     if (await tryReplayCarbonIdempotency(req, res)) return;
 
+    const mode = body.mode as 'SANDBOX' | 'MRV_CANDIDATE';
+    let snapshotId: string | null = null;
+    let snapshotManifest: Record<string, unknown> | null = null;
+
+    if (mode === 'MRV_CANDIDATE') {
+      // C08: Reject free-form client activities or directEmissionTco2e on MRV_CANDIDATE
+      if (body.activities !== undefined) {
+        await req.carbonCommitJson!(422, {
+          code: 'CLIENT_ACTIVITIES_REJECTED',
+          error: 'Perhitungan MRV_CANDIDATE wajib memakai snapshotId terkunci server; input activities bebas ditolak.',
+        });
+        return;
+      }
+      if (!body.snapshotId) {
+        await req.carbonCommitJson!(422, {
+          code: 'SNAPSHOT_REQUIRED',
+          error: 'snapshotId wajib untuk perhitungan mode MRV_CANDIDATE.',
+        });
+        return;
+      }
+      if (body.expectedVersion !== undefined) {
+        assertExpectedVersion(period.version, Number(body.expectedVersion), 'Period');
+      }
+      const sRes = await client.query<{ id: string; manifest: Record<string, unknown>; status: string }>(
+        `SELECT id, manifest, status FROM carbon_period_snapshots WHERE tenant_id = $1 AND id = $2 AND period_id = $3`,
+        [user.tenantId, body.snapshotId, period.id]
+      );
+      if (!sRes.rowCount || sRes.rows[0].status !== 'LOCKED') {
+        await req.carbonCommitJson!(409, { error: 'Snapshot periode tidak ditemukan atau sudah SUPERSEDED' });
+        return;
+      }
+      snapshotId = sRes.rows[0].id;
+      snapshotManifest = sRes.rows[0].manifest;
+    } else if (!body.activities) {
+      await req.carbonCommitJson!(422, { error: 'activities wajib untuk perhitungan mode SANDBOX' });
+      return;
+    }
+
+    const methodVersionId =
+      (body.methodologyVersionId as string | undefined) ??
+      (snapshotManifest?.methodologyVersionId as string | undefined);
+    if (!methodVersionId) {
+      await req.carbonCommitJson!(422, { error: 'methodologyVersionId wajib tersedia' });
+      return;
+    }
+
     const mv = await client.query<{ status: string }>(`SELECT status FROM carbon_method_versions WHERE tenant_id = $1 AND id = $2`, [
       user.tenantId,
-      body.methodologyVersionId,
+      methodVersionId,
     ]);
+    let factorSetId = body.factorSetId as string | undefined;
+    if (!factorSetId) {
+      const latestFs = await client.query<{ id: string }>(
+        `SELECT id FROM carbon_factor_sets WHERE tenant_id = $1 AND methodology_version_id = $2 AND status = 'APPROVED' AND is_sandbox = false ORDER BY effective_from DESC LIMIT 1`,
+        [user.tenantId, methodVersionId]
+      );
+      factorSetId = latestFs.rows[0]?.id;
+    }
+    if (!mv.rowCount || !factorSetId) {
+      await req.carbonCommitJson!(404, { error: 'Metodologi atau factor set APPROVED tidak ditemukan' });
+      return;
+    }
+
     const fsRes = await client.query<{ status: string; is_sandbox: boolean }>(
       `SELECT status, is_sandbox FROM carbon_factor_sets WHERE tenant_id = $1 AND id = $2`,
-      [user.tenantId, body.factorSetId]
+      [user.tenantId, factorSetId]
     );
-    if (!mv.rowCount || !fsRes.rowCount) {
-      await req.carbonCommitJson!(404, { error: 'Metodologi atau factor set tidak ditemukan' });
+    if (!fsRes.rowCount) {
+      await req.carbonCommitJson!(404, { error: 'Factor set tidak ditemukan' });
       return;
     }
 
     const factorsRes = await client.query<{ parameter_code: string; value: string; unit: string; reference_doc: string }>(
       `SELECT parameter_code, value_decimal::text AS value, unit, reference_doc
        FROM carbon_factors WHERE tenant_id = $1 AND set_id = $2`,
-      [user.tenantId, body.factorSetId]
+      [user.tenantId, factorSetId]
     );
+
+    let baselineId = (body.baselineId as string | undefined) ?? null;
     let baselineStatus: string | undefined;
-    if (body.baselineId) {
+    if (!baselineId && mode === 'MRV_CANDIDATE') {
+      const latestBl = await client.query<{ id: string; status: string }>(
+        `SELECT id, status FROM carbon_baselines WHERE tenant_id = $1 AND project_id = $2 AND status = 'APPROVED' ORDER BY created_at DESC LIMIT 1`,
+        [user.tenantId, period.project_id]
+      );
+      baselineId = latestBl.rows[0]?.id ?? null;
+      baselineStatus = latestBl.rows[0]?.status;
+    } else if (baselineId) {
       const bRes = await client.query<{ status: string }>(`SELECT status FROM carbon_baselines WHERE tenant_id = $1 AND id = $2`, [
         user.tenantId,
-        body.baselineId,
+        baselineId,
       ]);
       baselineStatus = bRes.rows[0]?.status;
     }
+
     const rightsRes = await client.query<{ cnt: string }>(
       `SELECT COUNT(*)::text AS cnt FROM carbon_rights WHERE tenant_id = $1 AND project_id = $2 AND status = 'APPROVED'`,
       [user.tenantId, period.project_id]
@@ -1075,38 +1234,43 @@ carbonMrvRouter.post(
       unit: f.unit,
       referenceDoc: f.reference_doc,
     }));
-    const activities = (body.activities as unknown[]).map((raw) => {
-      const a = assertBodySchema(
-        raw,
-        {
-          category: oneOf('BE', 'PE', 'LE', 'DEDUCTION'),
-          parameterCode: isShortText,
-          directEmissionTco2e: isDecimalStr,
-          activityValue: isDecimalStr,
-          activityUnit: isShortText,
-          factorCode: isShortText,
-          sourceRef: isShortText,
-        },
-        ['category', 'parameterCode']
-      );
-      return a as unknown as CalcActivityLineInput;
-    });
 
+    const activities: CalcActivityLineInput[] =
+      mode === 'MRV_CANDIDATE' && snapshotManifest
+        ? buildCandidateActivitiesFromSnapshot(snapshotManifest, factors)
+        : (body.activities as unknown[]).map((raw) => {
+            const a = assertBodySchema(
+              raw,
+              {
+                category: oneOf('BE', 'PE', 'LE', 'DEDUCTION'),
+                parameterCode: isShortText,
+                directEmissionTco2e: isDecimalStr,
+                activityValue: isDecimalStr,
+                activityUnit: isShortText,
+                factorCode: isShortText,
+                sourceRef: isShortText,
+              },
+              ['category', 'parameterCode']
+            );
+            return a as unknown as CalcActivityLineInput;
+          });
+
+    const hasExcludedOrDemoSources = Boolean(snapshotManifest?.hasExcludedOrDemoSources);
     const calc = calculateEmissions({
       periodId: period.id,
       projectVersionId: period.project_version_id,
-      methodologyVersionId: String(body.methodologyVersionId),
+      methodologyVersionId: methodVersionId,
       methodologyStatus: mv.rows[0].status as 'APPROVED',
-      baselineId: (body.baselineId as string | undefined) ?? null,
+      baselineId,
       baselineStatus,
-      factorSetId: String(body.factorSetId),
+      factorSetId,
       factorSetStatus: fsRes.rows[0].status as 'APPROVED',
       factorSetIsSandbox: fsRes.rows[0].is_sandbox,
       rightsApproved: Number(rightsRes.rows[0]?.cnt ?? 0) > 0,
       periodFrozen: period.status === 'FROZEN',
       hasCriticalQaFindings: Number(critRes.rows[0]?.cnt ?? 0) > 0,
-      hasExcludedOrDemoSources: false,
-      mode: body.mode as 'SANDBOX' | 'MRV_CANDIDATE',
+      hasExcludedOrDemoSources,
+      mode,
       factors,
       activities,
     });
@@ -1116,24 +1280,25 @@ carbonMrvRouter.post(
       [user.tenantId, period.id, calc.inputHash, calc.mode]
     );
     if (existingRun.rowCount && existingRun.rowCount > 0) {
-      await req.carbonCommitJson!(200, { id: existingRun.rows[0].id, reused: true, ...calc });
+      await req.carbonCommitJson!(200, { id: existingRun.rows[0].id, reused: true, snapshotId, ...calc });
       return;
     }
 
     const runId = randomUUID();
     await client.query(
       `INSERT INTO carbon_calc_runs
-         (tenant_id, id, period_id, methodology_version_id, baseline_id, factor_set_id, engine_version, mode, input_hash,
+         (tenant_id, id, period_id, snapshot_id, methodology_version_id, baseline_id, factor_set_id, engine_version, mode, input_hash,
           baseline_emissions, project_emissions, leakage_emissions, gross_reduction, deductions, net_reduction,
           candidate_credit_qty, status, blocking_findings, excluded_lots, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::numeric,$11::numeric,$12::numeric,$13::numeric,$14::numeric,$15::numeric,$16::numeric,$17,$18::jsonb,$19::jsonb,$20)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12::numeric,$13::numeric,$14::numeric,$15::numeric,$16::numeric,$17::numeric,$18,$19::jsonb,$20::jsonb,$21)`,
       [
         user.tenantId,
         runId,
         period.id,
-        body.methodologyVersionId,
-        body.baselineId ?? null,
-        body.factorSetId,
+        snapshotId,
+        methodVersionId,
+        baselineId,
+        factorSetId,
         calc.engineVersion,
         calc.mode,
         calc.inputHash,
@@ -1169,7 +1334,7 @@ carbonMrvRouter.post(
         ]
       );
     }
-    await req.carbonCommitJson!(calc.status === 'BLOCKED' ? 422 : 201, { id: runId, reused: false, ...calc });
+    await req.carbonCommitJson!(calc.status === 'BLOCKED' ? 422 : 201, { id: runId, reused: false, snapshotId, ...calc });
   })
 );
 
@@ -1206,6 +1371,7 @@ carbonMrvRouter.get(
 // --- MRV Reports, Verifier Portal, Findings & Exports ---
 carbonMrvRouter.post(
   '/periods/:id/reports',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -1247,6 +1413,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/reports/:id/submit',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -1283,6 +1450,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/reports/:id/assign-verifier',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -1330,6 +1498,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/reports/:id/findings',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -1364,6 +1533,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/findings/:id/resolve',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -1409,6 +1579,7 @@ carbonMrvRouter.post(
 
 carbonMrvRouter.post(
   '/reports/:id/verification-record',
+  mrvGuard,
   carbonHandler(async (req, res) => {
     const client = req.carbonClient!;
     const user = req.user!;
@@ -1421,54 +1592,87 @@ carbonMrvRouter.post(
         signedEvidenceId: isUuid,
         summary: isRequiredText,
         verifierOrgRef: isShortText,
+        verifiedQuantity: isPosDecimalStr,
+        verifiedUnit: oneOf('tCO2e'),
+        exceptionReason: isText,
       },
       ['reviewType', 'decision', 'summary', 'verifierOrgRef']
     );
-    const rRes = await client.query<{ id: string; period_id: string; status: string; prepared_by: string; submitted_by: string | null }>(
-      `SELECT id, period_id, status, prepared_by, submitted_by FROM carbon_mrv_reports WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+    const rRes = await client.query<{ id: string; period_id: string; status: string; version: number; prepared_by: string; submitted_by: string | null }>(
+      `SELECT id, period_id, status, version, prepared_by, submitted_by FROM carbon_mrv_reports WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
       [user.tenantId, req.params.id]
     );
     if (!rRes.rowCount) {
       await req.carbonCommitJson!(404, { error: 'Laporan MRV tidak ditemukan' });
       return;
     }
+    const report = rRes.rows[0];
     const pRes = await client.query<{ id: string; project_id: string; proponent_ref: string }>(
       `SELECT per.id, p.id AS project_id, p.proponent_ref FROM carbon_periods per
        JOIN carbon_projects p ON (p.tenant_id, p.id) = (per.tenant_id, per.project_id)
        WHERE per.tenant_id = $1 AND per.id = $2`,
-      [user.tenantId, rRes.rows[0].period_id]
+      [user.tenantId, report.period_id]
     );
-    await assertCarbonAccess(client, user, ['VERIFIER'], { projectId: pRes.rows[0].project_id });
+    const grants = await assertCarbonAccess(client, user, ['VERIFIER'], { projectId: pRes.rows[0].project_id });
+    const activeGrant = grants.find(
+      (g) => g.capability === 'VERIFIER' && (!g.projectId || g.projectId === pRes.rows[0].project_id)
+    );
     if (await tryReplayCarbonIdempotency(req, res)) return;
-    try {
-      assertReportTransition(rRes.rows[0].status as CarbonReportStatus, body.decision as CarbonReportStatus);
-    } catch (e) {
-      await req.carbonCommitJson!(409, { error: e instanceof Error ? e.message : 'Transisi laporan tidak valid' });
-      return;
-    }
     assertIndependentVerifier({
       verifierActorId: user.id,
       verifierOrgRef: String(body.verifierOrgRef),
       projectProponentRef: pRes.rows[0].proponent_ref,
-      reportSubmitterId: rRes.rows[0].submitted_by ?? '',
-      reportPreparerId: rRes.rows[0].prepared_by,
+      reportSubmitterId: report.submitted_by ?? '',
+      reportPreparerId: report.prepared_by,
     });
-    if (body.decision === 'VERIFIED') {
-      const openCrit = await client.query<{ cnt: string }>(
-        `SELECT COUNT(*)::text AS cnt FROM carbon_corrective_actions
-         WHERE tenant_id = $1 AND report_id = $2 AND severity = 'CRITICAL' AND status <> 'CLOSED'`,
-        [user.tenantId, req.params.id]
-      );
-      if (Number(openCrit.rows[0]?.cnt ?? 0) > 0) {
-        await req.carbonCommitJson!(409, { error: 'Tidak dapat memverifikasi: masih ada temuan CRITICAL belum ditutup' });
+
+    if (body.reviewType === 'VALIDATION' && body.verifiedQuantity !== undefined) {
+      await req.carbonCommitJson!(422, {
+        error: 'Keputusan VALIDATION tidak boleh menetapkan kuantitas terverifikasi (verifiedQuantity).',
+      });
+      return;
+    }
+
+    if (body.reviewType === 'VERIFICATION') {
+      try {
+        assertReportTransition(report.status as CarbonReportStatus, body.decision as CarbonReportStatus);
+      } catch (e) {
+        await req.carbonCommitJson!(409, { error: e instanceof Error ? e.message : 'Transisi laporan tidak valid' });
         return;
       }
+      if (body.decision === 'VERIFIED') {
+        const openCrit = await client.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM carbon_corrective_actions
+           WHERE tenant_id = $1 AND report_id = $2 AND severity = 'CRITICAL' AND status <> 'CLOSED'`,
+          [user.tenantId, req.params.id]
+        );
+        if (Number(openCrit.rows[0]?.cnt ?? 0) > 0) {
+          await req.carbonCommitJson!(409, { error: 'Tidak dapat memverifikasi: masih ada temuan CRITICAL belum ditutup' });
+          return;
+        }
+        if (body.signedEvidenceId) {
+          const evCheck = await client.query<{ status: string }>(
+            `SELECT status FROM carbon_evidence WHERE tenant_id = $1 AND id = $2`,
+            [user.tenantId, body.signedEvidenceId]
+          );
+          if (!evCheck.rowCount || !['SCANNED', 'ACCEPTED'].includes(evCheck.rows[0].status)) {
+            await req.carbonCommitJson!(422, { error: 'Bukti tanda tangan verifikasi harus berstatus SCANNED atau ACCEPTED' });
+            return;
+          }
+        }
+      }
     }
+
     const id = randomUUID();
+    const verifiedQty =
+      body.reviewType === 'VERIFICATION' && body.decision === 'VERIFIED'
+        ? (body.verifiedQuantity as string | undefined) ?? null
+        : null;
+
     await client.query(
       `INSERT INTO carbon_reviews
-         (tenant_id, id, report_id, verifier_actor_id, verifier_org_ref, review_type, decision, signed_ref, signed_evidence_id, summary)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+         (tenant_id, id, report_id, verifier_actor_id, verifier_org_ref, review_type, decision, signed_ref, signed_evidence_id, summary, verified_quantity, verified_unit, grant_id, report_version, period_id, exception_reason)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12,$13,$14,$15,$16)`,
       [
         user.tenantId,
         id,
@@ -1480,31 +1684,48 @@ carbonMrvRouter.post(
         body.signedRef ?? null,
         body.signedEvidenceId ?? null,
         body.summary,
+        verifiedQty,
+        body.verifiedUnit ?? 'tCO2e',
+        activeGrant?.id ?? null,
+        report.version,
+        report.period_id,
+        body.exceptionReason ?? null,
       ]
     );
-    await client.query(
-      `UPDATE carbon_mrv_reports SET status = $3, verified_at = CASE WHEN $3 = 'VERIFIED' THEN now() ELSE verified_at END, version = version + 1
-       WHERE tenant_id = $1 AND id = $2`,
-      [user.tenantId, req.params.id, body.decision]
-    );
-    if (body.decision === 'VERIFIED') {
-      await client.query(`UPDATE carbon_periods SET status = 'VERIFIED', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
-        user.tenantId,
-        rRes.rows[0].period_id,
-      ]);
+
+    if (body.reviewType === 'VERIFICATION') {
+      await client.query(
+        `UPDATE carbon_mrv_reports SET status = $3, verified_at = CASE WHEN $3 = 'VERIFIED' THEN now() ELSE verified_at END, version = version + 1
+         WHERE tenant_id = $1 AND id = $2`,
+        [user.tenantId, req.params.id, body.decision]
+      );
+      if (body.decision === 'VERIFIED') {
+        await client.query(`UPDATE carbon_periods SET status = 'VERIFIED', version = version + 1 WHERE tenant_id = $1 AND id = $2`, [
+          user.tenantId,
+          report.period_id,
+        ]);
+      }
     }
+
     await appendCarbonAudit(client, {
       tenantId: user.tenantId,
       projectId: pRes.rows[0].project_id,
       actorId: user.id,
       actorRole: 'VERIFIER',
-      action: `REPORT_${String(body.decision)}`,
+      action: `${String(body.reviewType)}_${String(body.decision)}`,
       entityType: 'MRVReport',
       entityId: req.params.id,
+      afterObj: { reviewType: body.reviewType, decision: body.decision, verifiedQuantity: verifiedQty },
       reason: String(body.summary),
       correlationId: req.correlationId!,
     });
-    await req.carbonCommitJson!(201, { id, reportId: req.params.id, decision: body.decision });
+    await req.carbonCommitJson!(201, {
+      id,
+      reportId: req.params.id,
+      reviewType: body.reviewType,
+      decision: body.decision,
+      verifiedQuantity: verifiedQty,
+    });
   })
 );
 

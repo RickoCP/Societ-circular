@@ -82,10 +82,34 @@ export function readEvidenceObject(tenantId: string, objectKey: string): Buffer 
   return fs.readFileSync(fullPath);
 }
 
-export function scanEvidenceBytes(data: Buffer): { scanState: 'CLEAN' | 'QUARANTINED'; reason?: string } {
+export function scanEvidenceBytes(
+  data: Buffer,
+  mimeType?: string
+): { scanState: 'CLEAN' | 'QUARANTINED'; reason?: string } {
   const textSample = data.subarray(0, Math.min(data.length, 4096)).toString('utf8');
   if (textSample.includes(EICAR_SIGNATURE)) {
     return { scanState: 'QUARANTINED', reason: 'Terdeteksi signature uji malware (EICAR) — file dikarantina' };
+  }
+  if (mimeType === 'application/pdf') {
+    const header = data.subarray(0, 5).toString('ascii');
+    if (header !== '%PDF-') {
+      return { scanState: 'QUARANTINED', reason: 'Format file tidak sesuai signature PDF (%PDF-) — file dikarantina' };
+    }
+  } else if (mimeType === 'image/png') {
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (data.length < 8 || !data.subarray(0, 8).equals(pngSig)) {
+      return { scanState: 'QUARANTINED', reason: 'Format file tidak sesuai signature PNG — file dikarantina' };
+    }
+  } else if (mimeType === 'image/jpeg') {
+    if (data.length < 3 || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) {
+      return { scanState: 'QUARANTINED', reason: 'Format file tidak sesuai signature JPEG — file dikarantina' };
+    }
+  } else if (mimeType === 'application/json') {
+    try {
+      JSON.parse(data.toString('utf8'));
+    } catch {
+      return { scanState: 'QUARANTINED', reason: 'Isi JSON tidak valid — file dikarantina' };
+    }
   }
   return { scanState: 'CLEAN' };
 }

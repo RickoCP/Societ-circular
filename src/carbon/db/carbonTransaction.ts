@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { databasePool } from '../../db/pool.ts';
 import { isDemoMode, type AuthenticatedRequest } from '../../server/authMiddleware.ts';
 import { Tps3rDatabaseRepository } from '../../db/repository.ts';
-import { isCarbonEnabled } from '../config.ts';
+import { isCarbonEnabled, isTenantCarbonAllowed } from '../config.ts';
 import { canonicalJson, sha256Hex } from '../domain/decimal.ts';
 
 const emptyOperationalState = () => JSON.stringify(new Tps3rDatabaseRepository(false).exportState());
@@ -36,6 +36,13 @@ export function carbonTransaction(req: CarbonRequest, res: Response, next: NextF
   }
   if (!req.user) {
     res.status(401).json({ error: 'Autentikasi diperlukan' });
+    return;
+  }
+  if (!isTenantCarbonAllowed(req.user.tenantId)) {
+    res.status(403).json({
+      error: 'Tenant ini belum diaktifkan dalam daftar pilot SOCIET Carbon.',
+      code: 'TENANT_CARBON_DISABLED',
+    });
     return;
   }
   if (isDemoMode()) {

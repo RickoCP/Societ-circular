@@ -49,14 +49,15 @@ export function hasCarbonCapability(
   user: Principal,
   grants: ActiveCarbonGrant[],
   required: CarbonCapability[],
-  scope?: { projectId?: string | null; facilityId?: string | null }
+  scope?: { projectId?: string | null; facilityId?: string | null; allowScopedList?: boolean }
 ): boolean {
   // Check explicit non-expired, non-revoked project/facility grants
   const grantMatch = grants.some((g) => {
     if (!required.includes(g.capability)) return false;
     if (g.projectId && scope?.projectId && g.projectId !== scope.projectId) return false;
-    if (g.projectId && !scope?.projectId) return true;
+    if (g.projectId && !scope?.projectId && !scope?.allowScopedList) return false;
     if (g.facilityId && scope?.facilityId && g.facilityId !== scope.facilityId) return false;
+    if (g.facilityId && !scope?.facilityId && !scope?.allowScopedList) return false;
     return true;
   });
   if (grantMatch) return true;
@@ -75,14 +76,20 @@ export function hasCarbonCapability(
       'REGISTRY_OPERATOR',
       'MARKET_RECONCILER',
       'FINANCE_APPROVER',
+      'PORTFOLIO_PUBLISHER',
+      'PACKET_APPROVER',
+      'SPONSOR_MANAGER',
     ];
     return required.some((r) => managerAllowed.includes(r));
   }
   if (user.role === 'TREASURER') {
     return required.some((r) => ['FINANCE_APPROVER', 'MARKET_RECONCILER'].includes(r));
   }
+  if (user.role === 'WASTE_BANK_OPERATOR') {
+    return required.some((r) => ['SPONSOR_MANAGER'].includes(r));
+  }
   if (user.role === 'TPS_OPERATOR') {
-    return required.includes('MRV_ANALYST') && false; // Requires explicit site grant for writes
+    return false; // Requires explicit site grant for writes
   }
   return false;
 }
@@ -91,7 +98,7 @@ export async function assertCarbonAccess(
   client: pg.PoolClient,
   user: Principal,
   required: CarbonCapability[],
-  scope?: { projectId?: string | null; facilityId?: string | null }
+  scope?: { projectId?: string | null; facilityId?: string | null; allowScopedList?: boolean }
 ): Promise<ActiveCarbonGrant[]> {
   const grants = await loadActiveGrants(client, user.tenantId, user.id);
   if (!hasCarbonCapability(user, grants, required, scope)) {
@@ -100,6 +107,32 @@ export async function assertCarbonAccess(
     throw err;
   }
   return grants;
+}
+
+export function resolveScopedFacilityIds(
+  user: Principal,
+  grants: ActiveCarbonGrant[],
+  allowedCapabilities?: CarbonCapability[]
+): string[] | null {
+  const matching = allowedCapabilities
+    ? grants.filter((g) => allowedCapabilities.includes(g.capability))
+    : grants;
+
+  if (matching.some((g) => g.facilityId === null)) {
+    return null;
+  }
+
+  const bootstrapTenantWide = ['TPS_MANAGER', 'SUPER_ADMIN', 'TREASURER'].includes(user.role);
+  const onlyVerifierRequired =
+    allowedCapabilities !== undefined &&
+    allowedCapabilities.length === 1 &&
+    allowedCapabilities[0] === 'VERIFIER';
+
+  if (bootstrapTenantWide && !onlyVerifierRequired) {
+    return null;
+  }
+
+  return Array.from(new Set(matching.map((g) => g.facilityId).filter((id): id is string => Boolean(id))));
 }
 
 export function assertIndependentVerifier(params: {

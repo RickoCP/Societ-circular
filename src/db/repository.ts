@@ -1295,6 +1295,7 @@ export class Tps3rDatabaseRepository {
       tareKg: number;
       routeId?: string;
       facilityId?: string;
+      externalTicketRef?: string;
     },
     operatorName = 'Operator Timbang TPS'
   ): WeighingRecord {
@@ -1318,6 +1319,7 @@ export class Tps3rDatabaseRepository {
       id: `wgh_${randomUUID()}`,
       tpsId: 'tps_001',
       ...(params.facilityId ? { facilityId: params.facilityId } : {}),
+      ...(params.externalTicketRef ? { externalTicketRef: params.externalTicketRef } : {}),
       vehiclePlate: params.vehiclePlate,
       collectorName: route?.collectorName||params.collectorName,
       routeZone: route?.zone||params.routeZone,
@@ -1343,14 +1345,35 @@ export class Tps3rDatabaseRepository {
     return record;
   }
 
+  private batchInputKgForWeighing(weighingId: string): number {
+    let totalGrams = 0;
+    for (const b of this.batches.values()) {
+      if (Array.isArray(b.sourceInputs) && b.sourceInputs.length > 0) {
+        for (const si of b.sourceInputs) {
+          if (si.weighingId === weighingId) totalGrams += grams(si.inputKg);
+        }
+      } else if (b.sourceWeighingId === weighingId) {
+        totalGrams += grams(b.inputKg);
+      }
+    }
+    return totalGrams / 1000;
+  }
+
+  private batchReferencesWeighing(batch: ProcessingBatch, weighingId: string): boolean {
+    if (Array.isArray(batch.sourceInputs) && batch.sourceInputs.length > 0) {
+      return batch.sourceInputs.some((si) => si.weighingId === weighingId);
+    }
+    return batch.sourceWeighingId === weighingId;
+  }
+
   public updateTruckWeighing(
     id: string,
-    patch: Partial<Pick<WeighingRecord, 'vehiclePlate' | 'collectorName' | 'routeZone' | 'wasteType' | 'grossKg' | 'tareKg' | 'facilityId'>>,
+    patch: Partial<Pick<WeighingRecord, 'vehiclePlate' | 'collectorName' | 'routeZone' | 'wasteType' | 'grossKg' | 'tareKg' | 'facilityId' | 'externalTicketRef'>>,
     operatorName = 'Operator Timbang TPS'
   ): WeighingRecord {
     const existing = this.weighings.get(id);
     if (!existing) throw new Error('Data timbangan tidak ditemukan');
-    if(!this.seedDemo&&(existing.routeId||Array.from(this.batches.values()).some(b=>b.sourceWeighingId===id)||this.residueTransfers.some(t=>t.allocations?.some(a=>a.sourceId==='weighing:'+id)||!t.allocations)))throw new Error('Penimbangan terhubung tidak dapat diubah tanpa prosedur koreksi');
+    if(!this.seedDemo&&(existing.routeId||Array.from(this.batches.values()).some(b=>this.batchReferencesWeighing(b,id))||this.residueTransfers.some(t=>t.allocations?.some(a=>a.sourceId==='weighing:'+id)||!t.allocations)))throw new Error('Penimbangan terhubung tidak dapat diubah tanpa prosedur koreksi');
     const grossKg = patch.grossKg ?? existing.grossKg;
     const tareKg = patch.tareKg ?? existing.tareKg;
     if (!Number.isFinite(grossKg) || !Number.isFinite(tareKg) || tareKg < 0 || grossKg < tareKg) throw new Error('Gross weight tidak boleh lebih kecil dari Tare weight');
@@ -1377,29 +1400,80 @@ export class Tps3rDatabaseRepository {
   public startProcessingBatch(
     params: {
       method: ProcessingBatch['method'];
-      inputKg: number;
+      inputKg?: number;
       notes: string;
       sourceWeighingId?: string;
+      sourceInputs?: Array<{ weighingId: string; inputKg: number }>;
     },
     operatorName = 'Operator TPS'
   ): ProcessingBatch {
-    const source=params.sourceWeighingId?this.weighings.get(params.sourceWeighingId):undefined;
-    if(!this.seedDemo){
-      if(!source)throw new Error('Sumber penimbangan wajib dipilih');
-      const kind=params.method==='COMPOST_AEROBIC'||params.method==='MAGGOT_BSF'?'ORGANIC':params.method==='SHREDDING'?'RECYCLABLE':'RESIDUE';
-      if(source.wasteType!==kind||!Number.isFinite(params.inputKg)||params.inputKg<=0)throw new Error('Jenis atau berat batch tidak valid');
-      const allocated=Array.from(this.batches.values()).filter(b=>b.sourceWeighingId===source.id).reduce((sum,b)=>sum+b.inputKg,0);
-      if(allocated+params.inputKg>source.netKg+1e-8)throw new Error('Berat batch melebihi stok penimbangan');
-      grams(params.inputKg);
-      if(kind==='RESIDUE'){const raw=this.residueSources().find(s=>s.id==='weighing:'+source.id);if(!raw||grams(params.inputKg)>grams(raw.capacityKg)-grams(raw.usedKg))throw new Error('Sumber residu mentah tidak cukup');}
+    const hasMulti = Array.isArray(params.sourceInputs) && params.sourceInputs.length > 0;
+    if (hasMulti && params.sourceWeighingId) {
+      throw new Error('Pilih salah satu: sourceWeighingId atau sourceInputs (tidak boleh keduanya)');
     }
+    const kind = params.method === 'COMPOST_AEROBIC' || params.method === 'MAGGOT_BSF' ? 'ORGANIC' : params.method === 'SHREDDING' ? 'RECYCLABLE' : 'RESIDUE';
+    let totalInputKg = params.inputKg ?? 0;
+    let normalizedSourceInputs: Array<{ weighingId: string; inputKg: number }> | undefined;
+    let singleSourceId: string | undefined;
+
+    if (hasMulti) {
+      const seen = new Set<string>();
+      let sumGrams = 0;
+      const list: Array<{ weighingId: string; inputKg: number }> = [];
+      for (const si of params.sourceInputs!) {
+        if (!si.weighingId || seen.has(si.weighingId)) {
+          throw new Error('Duplikat atau ID penimbangan tidak valid pada sourceInputs');
+        }
+        seen.add(si.weighingId);
+        const w = this.weighings.get(si.weighingId);
+        if (!w) throw new Error(`Sumber penimbangan ${si.weighingId} tidak ditemukan`);
+        if (!Number.isFinite(si.inputKg) || si.inputKg <= 0) throw new Error('Berat input pada sourceInputs wajib positif');
+        const reqGrams = grams(si.inputKg);
+        if (!this.seedDemo) {
+          if (w.wasteType !== kind) throw new Error('Jenis sampah tiket tidak sesuai metode batch');
+          const alreadyAllocatedGrams = grams(this.batchInputKgForWeighing(w.id));
+          if (alreadyAllocatedGrams + reqGrams > grams(w.netKg)) {
+            throw new Error(`Berat alokasi melebihi sisa stok penimbangan ${w.id}`);
+          }
+          if (kind === 'RESIDUE') {
+            const raw = this.residueSources().find((s) => s.id === 'weighing:' + w.id);
+            if (!raw || reqGrams > grams(raw.capacityKg) - grams(raw.usedKg)) {
+              throw new Error(`Sumber residu mentah ${w.id} tidak cukup`);
+            }
+          }
+        }
+        sumGrams += reqGrams;
+        list.push({ weighingId: w.id, inputKg: reqGrams / 1000 });
+      }
+      totalInputKg = sumGrams / 1000;
+      normalizedSourceInputs = list;
+    } else {
+      const source = params.sourceWeighingId ? this.weighings.get(params.sourceWeighingId) : undefined;
+      if (!Number.isFinite(totalInputKg) || totalInputKg <= 0) {
+        throw new Error('inputKg wajib positif');
+      }
+      if (!this.seedDemo) {
+        if (!source) throw new Error('Sumber penimbangan wajib dipilih');
+        if (source.wasteType !== kind) throw new Error('Jenis atau berat batch tidak valid');
+        const reqGrams = grams(totalInputKg);
+        const allocatedGrams = grams(this.batchInputKgForWeighing(source.id));
+        if (allocatedGrams + reqGrams > grams(source.netKg)) throw new Error('Berat batch melebihi stok penimbangan');
+        if (kind === 'RESIDUE') {
+          const raw = this.residueSources().find((s) => s.id === 'weighing:' + source.id);
+          if (!raw || reqGrams > grams(raw.capacityKg) - grams(raw.usedKg)) throw new Error('Sumber residu mentah tidak cukup');
+        }
+      }
+      singleSourceId = source?.id;
+    }
+
     const code = `BATCH-${params.method.replace('_', '-')}-${randomUUID().slice(0,12)}`;
     const newBatch: ProcessingBatch = {
-      sourceWeighingId:source?.id,
+      ...(singleSourceId ? { sourceWeighingId: singleSourceId } : {}),
+      ...(normalizedSourceInputs ? { sourceInputs: normalizedSourceInputs } : {}),
       id: `batch_${randomUUID()}`,
       code,
       method: params.method,
-      inputKg: params.inputKg,
+      inputKg: totalInputKg,
       outputKg: 0,
       residueKg: 0,
       startDate: new Date().toISOString().split('T')[0],
@@ -1408,7 +1482,7 @@ export class Tps3rDatabaseRepository {
       notes: params.notes,
     };
     this.batches.set(newBatch.id, newBatch);
-    this.recordAudit(operatorName, 'TPS_OPERATOR', 'START_BATCH', 'ProcessingBatch', `Memulai batch ${code} (${params.inputKg}kg)`);
+    this.recordAudit(operatorName, 'TPS_OPERATOR', 'START_BATCH', 'ProcessingBatch', `Memulai batch ${code} (${totalInputKg}kg)`);
     return newBatch;
   }
 
@@ -1419,7 +1493,8 @@ export class Tps3rDatabaseRepository {
   ): ProcessingBatch {
     const existing = this.batches.get(id);
     if (!existing) throw new Error('Batch pengolahan tidak ditemukan');
-    if(!this.seedDemo&&existing.sourceWeighingId&&(patch.inputKg!==undefined||patch.method!==undefined))throw new Error('Alokasi sumber dan metode tidak dapat diubah');
+    const hasSourceLink = Boolean(existing.sourceWeighingId || (existing.sourceInputs && existing.sourceInputs.length > 0));
+    if(!this.seedDemo&&hasSourceLink&&(patch.inputKg!==undefined||patch.method!==undefined))throw new Error('Alokasi sumber dan metode tidak dapat diubah');
     const updated: ProcessingBatch = { ...existing, ...patch };
     if(existing.status==='HARVESTED'||updated.inputKg<updated.outputKg+updated.residueKg)throw new Error('Batch tidak dapat diubah');
     this.batches.set(id, updated);
@@ -1434,11 +1509,24 @@ export class Tps3rDatabaseRepository {
     if(!this.seedDemo){grams(outputKg);grams(residueKg);}
     const updated: ProcessingBatch = { ...existing, outputKg, residueKg, actualHarvestedAt: new Date().toISOString(), status: 'HARVESTED' };
     this.batches.set(batchId, updated);
-    if(existing.sourceWeighingId){
-      const source=this.weighings.get(existing.sourceWeighingId);
-      const batches=Array.from(this.batches.values()).filter(b=>b.sourceWeighingId===source?.id);
-      if(source?.routeId&&batches.every(b=>b.status==='HARVESTED')&&Math.abs(batches.reduce((s,b)=>s+b.inputKg,0)-source.netKg)<1e-8){
-        const route=this.routes.get(source.routeId);for(const stop of route?.stops||[]){const p=this.pickupRequests.get(stop.pickupRequestId);if(p?.status==='WEIGHED')p.status='PROCESSED';}
+    const affectedWeighingIds = existing.sourceInputs?.length
+      ? existing.sourceInputs.map((si) => si.weighingId)
+      : existing.sourceWeighingId
+        ? [existing.sourceWeighingId]
+        : [];
+    for (const wId of affectedWeighingIds) {
+      const source = this.weighings.get(wId);
+      const linked = Array.from(this.batches.values()).filter((b) => this.batchReferencesWeighing(b, wId));
+      if (
+        source?.routeId &&
+        linked.every((b) => b.status === 'HARVESTED') &&
+        Math.abs(this.batchInputKgForWeighing(wId) - source.netKg) < 1e-8
+      ) {
+        const route = this.routes.get(source.routeId);
+        for (const stop of route?.stops || []) {
+          const p = this.pickupRequests.get(stop.pickupRequestId);
+          if (p?.status === 'WEIGHED') p.status = 'PROCESSED';
+        }
       }
     }
     this.recordAudit(operatorName, 'TPS_OPERATOR', 'HARVEST_BATCH', 'ProcessingBatch', `Panen batch ${updated.code}: Output ${outputKg}kg, Residu ${residueKg}kg`);
@@ -1461,7 +1549,7 @@ export class Tps3rDatabaseRepository {
     if(this.residueTransfers.some(t=>!t.allocations))throw new Error('Transfer residu lama perlu rekonsiliasi sumber');
     const transferred=this.residueTransfers.flatMap(t=>t.allocations||[]);
     const used=(id:string)=>transferred.filter(a=>a.sourceId===id).reduce((s,a)=>s+grams(a.weightKg),0);
-    const raw=Array.from(this.weighings.values()).filter(w=>w.wasteType==='RESIDUE').sort((a,b)=>a.weighedAt.localeCompare(b.weighedAt)||a.id.localeCompare(b.id)).map(w=>({id:'weighing:'+w.id,capacityKg:w.netKg,usedKg:(used('weighing:'+w.id)+Array.from(this.batches.values()).filter(b=>b.sourceWeighingId===w.id).reduce((s,b)=>s+grams(b.inputKg),0))/1000}));
+    const raw=Array.from(this.weighings.values()).filter(w=>w.wasteType==='RESIDUE').sort((a,b)=>a.weighedAt.localeCompare(b.weighedAt)||a.id.localeCompare(b.id)).map(w=>({id:'weighing:'+w.id,capacityKg:w.netKg,usedKg:(used('weighing:'+w.id)+grams(this.batchInputKgForWeighing(w.id)))/1000}));
     const processed=Array.from(this.batches.values()).filter(b=>b.status==='HARVESTED').sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.id.localeCompare(b.id)).map(b=>({id:'batch:'+b.id,capacityKg:(grams(b.residueKg)+(b.method==='RESIDUE_BALING'?grams(b.outputKg):0))/1000,usedKg:used('batch:'+b.id)/1000}));
     return [...raw,...processed];
   }
@@ -1554,6 +1642,45 @@ export class Tps3rDatabaseRepository {
       throw new Error('Mutasi bridge karbon sudah tercatat');
     }
     return this.addCashflowEntry(params, actorName, actorRole);
+  }
+
+  public recordSponsoredGreenPoints(params: {
+    householdId: string;
+    pointsChange: number;
+    reason: string;
+    programId: string;
+    sourceActivityId: string;
+    timestamp?: string;
+  }): GreenPointTransaction {
+    if (!Number.isSafeInteger(params.pointsChange) || params.pointsChange <= 0) {
+      throw new Error('Poin sponsor wajib bilangan bulat positif');
+    }
+    const existing = this.pointTransactions.find(
+      (t) =>
+        t.sourceOrigin === 'SPONSORED' &&
+        t.programId === params.programId &&
+        t.sourceActivityId === params.sourceActivityId &&
+        t.householdId === params.householdId
+    );
+    if (existing) return existing;
+    const h = this.households.get(params.householdId);
+    if (!h) throw new Error(`Rumah tangga ${params.householdId} tidak ditemukan`);
+    h.greenPoints += params.pointsChange;
+    const tx: GreenPointTransaction = {
+      id: `gpt_sp_${randomUUID()}`,
+      householdId: h.id,
+      householdCode: h.code,
+      householdName: h.headName,
+      pointsChange: params.pointsChange,
+      balanceAfter: h.greenPoints,
+      reason: params.reason,
+      timestamp: params.timestamp ?? new Date().toISOString(),
+      sourceOrigin: 'SPONSORED',
+      programId: params.programId,
+      sourceActivityId: params.sourceActivityId,
+    };
+    this.pointTransactions.unshift(tx);
+    return tx;
   }
 
   public reverseCashflowEntry(id:string,reason:string,actor:string,role:UserRole){
@@ -1873,17 +2000,25 @@ export class Tps3rDatabaseRepository {
     const transfers=this.residueTransfers.flatMap(t=>t.allocations||[]);
     const allocatedTo=(id:string)=>transfers.filter(a=>a.sourceId===id).reduce((s,a)=>s+a.weightKg,0);
     const rows=Array.from(this.weighings.values()).map(w=>{
-      const linked=batches.filter(b=>b.sourceWeighingId===w.id);
-      const allocatedKg=linked.reduce((s,b)=>s+b.inputKg,0),directResidueKg=allocatedTo('weighing:'+w.id);
+      const linked=batches.filter(b=>this.batchReferencesWeighing(b,w.id));
+      const shareOf=(b:ProcessingBatch)=>{
+        if(Array.isArray(b.sourceInputs)&&b.sourceInputs.length>0){
+          const si=b.sourceInputs.find(x=>x.weighingId===w.id);
+          return si?si.inputKg:0;
+        }
+        return b.sourceWeighingId===w.id?b.inputKg:0;
+      };
+      const ratioOf=(b:ProcessingBatch)=>b.inputKg>0?shareOf(b)/b.inputKg:0;
+      const allocatedKg=linked.reduce((s,b)=>s+shareOf(b),0),directResidueKg=allocatedTo('weighing:'+w.id);
       const harvested=linked.filter(b=>b.status==='HARVESTED');
-      const workInProcessKg=linked.filter(b=>b.status!=='HARVESTED').reduce((s,b)=>s+b.inputKg,0);
-      const outputKg=harvested.reduce((s,b)=>s+b.outputKg,0),residueKg=harvested.reduce((s,b)=>s+b.residueKg,0);
-      const processDifferenceKg=harvested.reduce((s,b)=>s+b.inputKg-b.outputKg-b.residueKg,0);
+      const workInProcessKg=linked.filter(b=>b.status!=='HARVESTED').reduce((s,b)=>s+shareOf(b),0);
+      const outputKg=harvested.reduce((s,b)=>s+b.outputKg*ratioOf(b),0),residueKg=harvested.reduce((s,b)=>s+b.residueKg*ratioOf(b),0);
+      const processDifferenceKg=harvested.reduce((s,b)=>s+shareOf(b)-b.outputKg*ratioOf(b)-b.residueKg*ratioOf(b),0);
       const pendingAllocationKg=w.netKg-allocatedKg-directResidueKg;
-      const transferredBatchResidueKg=harvested.reduce((s,b)=>s+allocatedTo('batch:'+b.id),0);
+      const transferredBatchResidueKg=harvested.reduce((s,b)=>s+allocatedTo('batch:'+b.id)*ratioOf(b),0);
       return {id:w.id,vehiclePlate:w.vehiclePlate,wasteType:w.wasteType,weighedAt:w.weighedAt,netKg:w.netKg,allocatedKg,directResidueKg,workInProcessKg,outputKg,residueKg,processDifferenceKg,pendingAllocationKg,transferredBatchResidueKg,status:pendingAllocationKg < -0.000001||processDifferenceKg < -0.000001?'REVIEW':pendingAllocationKg>0.000001||workInProcessKg>0?'IN_PROGRESS':'ALLOCATED'};
     });
-    return {rows,unlinkedBatches:batches.filter(b=>!b.sourceWeighingId).map(b=>b.id),unallocatedTransfers:this.residueTransfers.filter(t=>!t.allocations).map(t=>t.id),scope:'weighing and processing only; bank deposits are a separate inventory stream; process differences are not verified loss'};
+    return {rows,unlinkedBatches:batches.filter(b=>!b.sourceWeighingId&&!(b.sourceInputs&&b.sourceInputs.length>0)).map(b=>b.id),unallocatedTransfers:this.residueTransfers.filter(t=>!t.allocations).map(t=>t.id),scope:'weighing and processing only; bank deposits are a separate inventory stream; process differences are not verified loss'};
   }
 
   public getDiversionMetrics() {

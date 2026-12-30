@@ -122,8 +122,8 @@ evidenceRouter.put(
           await req.carbonCommitJson!(403, { error: 'Token upload bukti tidak valid atau kedaluwarsa' });
           return;
         }
-        const evRes = await client.query<{ id: string; object_key: string; byte_count: string; status: string }>(
-          `SELECT id, object_key, byte_count, status FROM carbon_evidence WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+        const evRes = await client.query<{ id: string; object_key: string; byte_count: string; status: string; mime_type: string }>(
+          `SELECT id, object_key, byte_count, status, mime_type FROM carbon_evidence WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
           [user.tenantId, req.params.id]
         );
         if (!evRes.rowCount) {
@@ -150,7 +150,7 @@ evidenceRouter.put(
         }
 
         const stored = writeEvidenceObject(user.tenantId, ev.object_key, payloadBuf);
-        const scan = scanEvidenceBytes(payloadBuf);
+        const scan = scanEvidenceBytes(payloadBuf, ev.mime_type);
         const nextStatus = scan.scanState === 'CLEAN' ? 'SCANNED' : 'QUARANTINED';
 
         await client.query(

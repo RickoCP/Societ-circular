@@ -6,7 +6,11 @@ export type CarbonCapability =
   | 'REGISTRY_OPERATOR'
   | 'MARKET_RECONCILER'
   | 'FINANCE_APPROVER'
-  | 'ESG_VIEWER';
+  | 'ESG_VIEWER'
+  | 'SERVICE_VIEWER'
+  | 'PORTFOLIO_PUBLISHER'
+  | 'PACKET_APPROVER'
+  | 'SPONSOR_MANAGER';
 
 export type CarbonProjectType =
   | 'COMPOST_AEROBIC'
@@ -200,6 +204,12 @@ export interface CarbonDashboardSummary {
   settledCashRp: string | null;
   openCriticalFindings: number;
   pendingOutboxEvents: number;
+  waitingMappingEvents?: number;
   unreconciledCount: number;
+  timezone?: string;
+  asOfDate?: string;
+  lastSyncAt?: string | null;
+  periodFlows?: Record<string, string | number | null>;
+  balancesAsOf?: Record<string, string | number | null>;
   kpis: CarbonDashboardKpi[];
 }

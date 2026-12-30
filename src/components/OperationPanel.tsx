@@ -50,7 +50,7 @@ const actions:Action[]=[
  {label:'Perbarui kontrak pengepul',path:'/offtakers/:id',method:'PATCH',roles:[...bank,'TREASURER'],fields:[id('Pengepul'),choice('contractStatus','Status kontrak',['ACTIVE','TRIAL','EXPIRED']),text('paymentTerm','Termin pembayaran',true),{key:'materialsAccepted',label:'Kode/nama/kategori material (pisahkan koma)',type:'list',optional:true}]},
  {label:'Penjualan material',path:'/offtakers/sales',roles:[...bank,'TREASURER'],fields:[select('offtakerId','Pengepul','Pengepul',r=>r.contractStatus==='ACTIVE'),select('materialId','Material','Material'),n('weightKg','Berat kg',0.01),n('salePricePerKg','Harga Rp/kg',1,'1'),choice('paymentMode','Pembayaran',['CASH','CREDIT']),text('paymentReference','Referensi (jika ada)',true)]},
  {label:'Pelunasan piutang pengepul',path:'/offtakers/sales/:id/settle',roles:money,fields:[id('Penjualan',r=>r.paymentStatus==='UNPAID'),text('reference','Referensi pembayaran')]},
- {label:'Penimbangan TPS',path:'/tps/weighing',roles:tps,fields:[{...select('routeId','Rute selesai (opsional)','Rute',status('COMPLETED')),optional:true},text('vehiclePlate','Nomor polisi'),text('collectorName','Petugas'),text('routeZone','Zona'),choice('wasteType','Jenis sampah',waste),n('grossKg','Bruto kg',0.01),n('tareKg','Tara kg')]},
+ {label:'Penimbangan TPS',path:'/tps/weighing',roles:tps,fields:[{...select('routeId','Rute selesai (opsional)','Rute',status('COMPLETED')),optional:true},text('vehiclePlate','Nomor polisi'),text('collectorName','Petugas'),text('routeZone','Zona'),choice('wasteType','Jenis sampah',waste),n('grossKg','Bruto kg',0.01),n('tareKg','Tara kg'),text('externalTicketRef','No. tiket eksternal (opsional)',true)]},
  {label:'Mulai batch pengolahan',path:'/tps/batches',roles:tps,fields:[select('sourceWeighingId','Sumber penimbangan','Penimbangan'),choice('method','Metode',batch),n('inputKg','Berat masuk kg',0.01),text('notes','Catatan')]},
  {label:'Panen batch',path:'/tps/batches/:id/harvest',roles:tps,fields:[id('Batch',r=>r.status!=='HARVESTED'),n('outputKg','Hasil kg'),n('residueKg','Residu kg')]},
  {label:'Pengiriman residu',path:'/tps/residue-transfer',roles:tps,fields:[n('weightKg','Berat kg',0.01),text('vehiclePlate','Nomor polisi'),text('destinationTpa','Tujuan TPA'),text('notes','Catatan',true)]},
@@ -77,6 +77,32 @@ const actions:Action[]=[
 const accountRoles=['FIELD_COORDINATOR','COLLECTOR','TPS_OPERATOR','WASTE_BANK_OPERATOR','TREASURER','CITIZEN','BUSINESS_PARTNER'];
 const input='w-full border rounded-lg bg-white p-3';
 function rowLabel(r:Row){return String(r.headName||r.householdName||r.rewardName||r.name||r.companyName||r.ticketNo||r.code||r.plateNumber||r.materialName||r.id)+' · '+String(r.status||r.role||r.wasteType||'');}
+function MultiTicketBatchForm({weighings,busy,online,submit}:{weighings:Row[];busy:boolean;online:boolean;submit:(path:string,body:Record<string,unknown>,method:string,offline:boolean)=>Promise<boolean>}){
+ const [method,setMethod]=useState('COMPOST_AEROBIC');
+ const [notes,setNotes]=useState('');
+ const [rows,setRows]=useState<Array<{weighingId:string;inputKg:string}>>([{weighingId:'',inputKg:''},{weighingId:'',inputKg:''}]);
+ const [msg,setMsg]=useState('');
+ async function onSubmit(e:FormEvent){
+  e.preventDefault();setMsg('');
+  const valid=rows.filter(r=>r.weighingId&&Number(r.inputKg)>0).map(r=>({weighingId:r.weighingId,inputKg:Number(r.inputKg)}));
+  if(valid.length===0){setMsg('Tambahkan minimal satu tiket penimbangan dengan berat positif.');return;}
+  if(new Set(valid.map(r=>r.weighingId)).size!==valid.length){setMsg('Tiket penimbangan tidak boleh duplikat.');return;}
+  const ok=await submit('/tps/batches',{method,notes:notes||'-',sourceInputs:valid},'POST',false);
+  if(ok){setNotes('');setRows([{weighingId:'',inputKg:''},{weighingId:'',inputKg:''}]);}
+ }
+ return <form onSubmit={onSubmit} className="border rounded-xl p-4 space-y-3"><h3 className="font-semibold">Mulai batch multi-tiket</h3>
+  <p className="text-xs text-slate-600">Gabungkan beberapa tiket penimbangan ke satu batch pengolahan dengan alokasi berat per tiket.</p>
+  <label className="block text-sm">Metode<select className={input} value={method} onChange={e=>setMethod(e.target.value)}>{batch.map(m=><option key={m} value={m}>{m}</option>)}</select></label>
+  <div className="space-y-2">{rows.map((r,idx)=><div key={idx} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+   <select className={input+' sm:col-span-2'} value={r.weighingId} onChange={e=>setRows(prev=>prev.map((x,i)=>i===idx?{...x,weighingId:e.target.value}:x))}><option value="">Pilih tiket timbang</option>{weighings.map(w=><option key={String(w.id)} value={String(w.id)}>{String(w.vehiclePlate)} · {String(w.wasteType)} · Netto {String(w.netKg)} kg</option>)}</select>
+   <input className={input} type="number" min={0.01} step="any" placeholder="Berat kg" value={r.inputKg} onChange={e=>setRows(prev=>prev.map((x,i)=>i===idx?{...x,inputKg:e.target.value}:x))}/>
+  </div>)}</div>
+  <div className="flex flex-wrap gap-2"><button type="button" className="border rounded-lg px-3 py-2 text-xs min-h-[44px]" onClick={()=>setRows(prev=>[...prev,{weighingId:'',inputKg:''}])}>+ Tambah tiket</button>{rows.length>1&&<button type="button" className="border rounded-lg px-3 py-2 text-xs min-h-[44px]" onClick={()=>setRows(prev=>prev.slice(0,-1))}>Hapus baris terakhir</button>}</div>
+  <label className="block text-sm">Catatan<input className={input} value={notes} onChange={e=>setNotes(e.target.value)} required/></label>
+  {msg&&<p role="alert" className="text-xs text-red-700">{msg}</p>}
+  <button disabled={busy||!online} className="w-full sm:w-auto rounded-lg bg-emerald-700 text-white p-3 font-semibold disabled:opacity-50">Simpan batch multi-tiket</button>
+ </form>;
+}
 function ActionForm({action,data,busy,online,consent,submit}:{action:Action;data:Record<string,Row[]>;busy:boolean;online:boolean;consent:boolean;submit:(path:string,body:Record<string,unknown>,method:string,offline:boolean)=>Promise<boolean>}){
  const [message,setMessage]=useState('');
  const [role,setRole]=useState('FIELD_COORDINATOR');
@@ -116,13 +142,14 @@ export function OperationPanel({role,data,busy,online,consent,submit}:{role:stri
   available.push({label:'Aktifkan / nonaktifkan akun',path:'/accounts/:id',method:'PATCH',roles:root,fields:[id('Akun'),{key:'active',label:'Aktif',type:'bool'}]});
   available.push({label:'Reset kata sandi akun',path:'/accounts/:id',method:'PATCH',roles:root,fields:[id('Akun'),{key:'password',label:'Kata sandi baru',type:'password'}]});
  }
- const [selected,setSelected]=useState(''),[group,setGroup]=useState('Semua'),[query,setQuery]=useState('');
+ const [selected,setSelected]=useState(''),[group,setGroup]=useState('Semua'),[query,setQuery]=useState(''),[multiBatch,setMultiBatch]=useState(false);
  const module=(a:Action)=>a.path.startsWith('/accounts')?'Akun':/^\/(households|complaints)/.test(a.path)?'Warga & pengaduan':/^\/(pickups|routes|vehicles|collectors|maintenance|safety-checks|operations)/.test(a.path)?'Pengangkutan':/^\/(materials|price-changes|waste-bank|offtakers)/.test(a.path)?'Bank sampah':a.path.startsWith('/finance')?'Keuangan':a.path.startsWith('/tps')?'TPS & gudang':'Reward';
  const groups=['Semua',...new Set(available.map(module))];const filtered=available.filter(a=>(group==='Semua'||module(a)===group)&&a.label.toLowerCase().includes(query.toLowerCase()));
  const action=available.find(a=>a.label===selected);
  if(!available.length)return null;
  return <section className="bg-white rounded-xl p-4 space-y-3"><h2 className="font-bold text-lg">Tindakan operasional</h2>
- <div className="flex gap-2 flex-wrap" aria-label="Kategori pekerjaan">{groups.map(g=><button key={g} className={'rounded-full px-3 py-2 text-sm border '+(group===g?'bg-emerald-700 text-white':'bg-white')} onClick={()=>{setGroup(g);setSelected('');}} aria-pressed={group===g}>{g}</button>)}</div><label className="block text-sm">Cari tindakan<input type="search" className={input} value={query} onChange={e=>{setQuery(e.target.value);setSelected('');}}/></label><label className="block text-sm">Pilih pekerjaan<select className={input} value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy}><option value="">Pilih tindakan</option>{filtered.map(a=><option key={a.label}>{a.label}</option>)}</select></label>
- {action&&<ActionForm key={action.label} action={action} data={data} busy={busy} online={online} consent={consent} submit={submit}/>}
+ <div className="flex gap-2 flex-wrap" aria-label="Kategori pekerjaan">{groups.map(g=><button key={g} className={'rounded-full px-3 py-2 text-sm border '+(group===g?'bg-emerald-700 text-white':'bg-white')} onClick={()=>{setGroup(g);setSelected('');}} aria-pressed={group===g}>{g}</button>)}</div><label className="block text-sm">Cari tindakan<input type="search" className={input} value={query} onChange={e=>{setQuery(e.target.value);setSelected('');}}/></label><label className="block text-sm">Pilih pekerjaan<select className={input} value={selected} onChange={e=>{setSelected(e.target.value);setMultiBatch(false);}} disabled={busy}><option value="">Pilih tindakan</option>{filtered.map(a=><option key={a.label}>{a.label}</option>)}</select></label>
+ {action?.path==='/tps/batches'&&<label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={multiBatch} onChange={e=>setMultiBatch(e.target.checked)}/>Gunakan mode multi-tiket (sourceInputs)</label>}
+ {action&&(action.path==='/tps/batches'&&multiBatch?<MultiTicketBatchForm weighings={data['Penimbangan']||[]} busy={busy} online={online} submit={submit}/>:<ActionForm key={action.label} action={action} data={data} busy={busy} online={online} consent={consent} submit={submit}/>)}
  </section>;
 }

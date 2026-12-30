@@ -57,6 +57,9 @@ jobs:
         env:
           SOCIET_E2E_DATABASE_URL: postgresql://societ:ci-only-password@localhost:5432/societ_test
       - run: npm run test:carbon:mobile
+      - run: npm run test:carbon:live
+        env:
+          SOCIET_E2E_DATABASE_URL: postgresql://societ:ci-only-password@localhost:5432/societ_test
       - name: Backup and restore smoke test
         env:
           PGHOST: localhost
@@ -65,10 +68,28 @@ jobs:
           PGPASSWORD: ci-only-password
           PGDATABASE: societ_test
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          pg_dump --version
+          pg_restore --version
+          psql -v ON_ERROR_STOP=1 -c 'SHOW server_version;'
           bash scripts/backup-db.sh "$RUNNER_TEMP/societ.dump"
           createdb societ_restore_test
           PGDATABASE=societ_restore_test SOCIET_RESTORE_CONFIRM=societ_restore_test bash scripts/restore-db.sh "$RUNNER_TEMP/societ.dump"
-          PGDATABASE=societ_restore_test psql -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM societ_tenant_state; SELECT count(*) FROM carbon_audit_events; SELECT count(*) FROM carbon_unit_lots;'
+          PGDATABASE=societ_restore_test psql -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM societ_tenant_state; SELECT count(*) FROM carbon_audit_events; SELECT count(*) FROM carbon_unit_lots; SELECT count(*) FROM carbon_period_snapshots; SELECT count(*) FROM carbon_distribution_runs;'
+          EV_SRC="$RUNNER_TEMP/evidence_src"
+          EV_BAK="$RUNNER_TEMP/evidence_bak"
+          mkdir -p "$EV_SRC/sample-tenant" "$EV_BAK"
+          printf '%%PDF-1.4\nsynthetic-restore-check\n' > "$EV_SRC/sample-tenant/proof.pdf"
+          (cd "$EV_SRC" && find . -type f | sort | xargs sha256sum) > "$RUNNER_TEMP/evidence.sha256"
+          cp -a "$EV_SRC/." "$EV_BAK/"
+          (cd "$EV_BAK" && sha256sum -c "$RUNNER_TEMP/evidence.sha256")
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -55,8 +55,21 @@ export const CarbonOverview: React.FC<Props> = ({
             <h3 className="font-bold text-slate-900 text-sm">Status Siklus Karbon (Terpisah, Tidak Dijumlahkan)</h3>
             <p className="text-xs text-slate-600">Data operasional ≠ Estimasi MRV ≠ Terverifikasi ≠ Diterbitkan ≠ Tersedia ≠ Terjual ≠ Retired.</p>
           </div>
-          <span className="text-xs text-slate-500">Pembaruan: {new Date(summary.generatedAt).toLocaleString('id-ID')}</span>
+          <div className="text-right text-[11px] text-slate-500">
+            <p>Pembaruan: {new Date(summary.generatedAt).toLocaleString('id-ID')}</p>
+            <p>
+              Zona waktu: <strong>{summary.timezone ?? 'Asia/Jakarta'}</strong>
+              {summary.asOfDate ? ` · Posisi: ${summary.asOfDate}` : ''}
+              {summary.lastSyncAt ? ` · Sinkronisasi: ${new Date(summary.lastSyncAt).toLocaleString('id-ID')}` : ''}
+            </p>
+          </div>
         </div>
+
+        {(summary.waitingMappingEvents ?? 0) > 0 && (
+          <div role="alert" className="bg-amber-50 border border-amber-300 text-amber-950 rounded-lg p-3 text-xs">
+            <strong>{summary.waitingMappingEvents} tiket menunggu pemetaan fasilitas.</strong> Setujui pemetaan fasilitas di tab Proyek agar tiket otomatis diproses ulang tanpa hilang.
+          </div>
+        )}
 
         {mode === 'live' && onFilterChange && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t">
@@ -121,6 +134,39 @@ export const CarbonOverview: React.FC<Props> = ({
         ))}
       </div>
 
+      {(summary.periodFlows || summary.balancesAsOf) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {summary.periodFlows && (
+            <div className="bg-white border rounded-xl p-3 space-y-1 text-xs">
+              <h4 className="font-bold text-slate-900">Arus Periode ({filterFrom || 'Awal'} s.d. {filterTo || 'Hari ini'})</h4>
+              <p className="text-[11px] text-slate-500">Mutasi yang terjadi selama rentang filter terpilih.</p>
+              <dl className="grid grid-cols-2 gap-2 pt-1">
+                {Object.entries(summary.periodFlows).map(([k, v]) => (
+                  <div key={k} className="bg-slate-50 rounded-lg p-2">
+                    <dt className="text-[11px] text-slate-600 break-words">{k}</dt>
+                    <dd className="font-bold text-slate-900 break-words">{v !== null && v !== undefined ? String(v) : 'Belum tersedia'}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+          {summary.balancesAsOf && (
+            <div className="bg-white border rounded-xl p-3 space-y-1 text-xs">
+              <h4 className="font-bold text-slate-900">Saldo Posisi per Tanggal ({summary.asOfDate ?? 'Hari ini'})</h4>
+              <p className="text-[11px] text-slate-500">Posisi kumulatif unit/stok, tidak dijumlahkan dengan arus periode.</p>
+              <dl className="grid grid-cols-2 gap-2 pt-1">
+                {Object.entries(summary.balancesAsOf).map(([k, v]) => (
+                  <div key={k} className="bg-emerald-50 rounded-lg p-2">
+                    <dt className="text-[11px] text-emerald-900 break-words">{k}</dt>
+                    <dd className="font-bold text-emerald-950 break-words">{v !== null && v !== undefined ? String(v) : 'Belum tersedia'}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
         <div className="bg-white border rounded-xl p-3">
           <p className="text-xs text-slate-600">Kas Settlement Bersih</p>
@@ -136,7 +182,10 @@ export const CarbonOverview: React.FC<Props> = ({
         </div>
         <div className="bg-white border rounded-xl p-3">
           <p className="text-xs text-slate-600">Antrean Outbox</p>
-          <p className="text-base font-bold text-slate-900">{summary.pendingOutboxEvents}</p>
+          <p className="text-base font-bold text-slate-900">
+            {summary.pendingOutboxEvents}
+            {(summary.waitingMappingEvents ?? 0) > 0 ? ` (+${summary.waitingMappingEvents} tunggu mapping)` : ''}
+          </p>
         </div>
         <div className="bg-white border rounded-xl p-3">
           <p className="text-xs text-slate-600">Perlu Rekonsiliasi</p>

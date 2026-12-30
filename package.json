@@ -21,6 +21,7 @@
     "test:carbon:api": "node --import tsx tests/carbon-api.ts",
     "test:carbon:pg": "node --import tsx tests/carbon-postgres.ts",
     "test:carbon:e2e": "playwright test tests/browser/carbon.spec.ts",
+    "test:carbon:live": "playwright test --config=playwright.carbon-live.config.ts",
     "test:carbon:mobile": "playwright test --config=playwright.mobile.config.ts tests/mobile/carbon-responsive.spec.ts",
     "carbon:worker": "node --import tsx scripts/run-carbon-worker.ts"
   },

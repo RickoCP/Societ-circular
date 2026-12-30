@@ -457,9 +457,9 @@ apiRouter.post(
   authorizeRoles('TPS_OPERATOR', 'TPS_MANAGER'),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId, facilityId } = req.body;
+      const { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId, facilityId, externalTicketRef } = req.body;
       const record = req.repository!.recordTruckWeighing(
-        { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId, facilityId },
+        { vehiclePlate, collectorName, routeZone, wasteType, grossKg, tareKg, routeId, facilityId, externalTicketRef },
         req.user?.name
       );
       res.status(201).json({ success: true, record });
